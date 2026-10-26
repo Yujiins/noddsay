@@ -1,3 +1,10 @@
 .githooks/* text eol=lf
 scripts/*.sh text eol=lf
 tests/*.sh text eol=lf
+
+# Keep Unity serialized assets readable in Git diffs.
+*.cs text eol=lf
+*.meta text eol=lf
+*.unity text eol=lf
+*.prefab text eol=lf
+*.asset text eol=lf
