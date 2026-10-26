@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using Nodyssey.Core;
+using Noddsay.Core;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -9,12 +9,12 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace Nodyssey.Editor
+namespace Noddsay.Editor
 {
     public static class ProjectSetup
     {
         public const string BootstrapScene = "Assets/_Project/Scenes/Bootstrap.unity";
-        public const string WindowsExecutable = "Builds/Windows/NODYSSEY.exe";
+        public const string WindowsExecutable = "Builds/Windows/noddsay.exe";
         private const string RulesPath = "Assets/_Project/Settings/GameRules.asset";
 
         // The active target lives in Library, so each checkout applies the shared Windows default.
@@ -34,22 +34,22 @@ namespace Nodyssey.Editor
             EditorApplication.update -= EnsureWindowsTarget;
             if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64) return;
 
-            const string attemptKey = "Nodyssey.Windows64.AutoSwitch.v1";
+            const string attemptKey = "Noddsay.Windows64.AutoSwitch.v1";
             // Avoid repeated attempts or reimport loops if switching fails in this Editor session.
             if (SessionState.GetBool(attemptKey, false)) return;
             SessionState.SetBool(attemptKey, true);
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
             {
-                Debug.LogWarning("NODYSSEY requires Windows 64-bit support. Install Windows Build Support (Mono), then use NODYSSEY > Switch To Windows.");
+                Debug.LogWarning("noddsay requires Windows 64-bit support. Install Windows Build Support (Mono), then use noddsay > Switch To Windows.");
                 return;
             }
             ConfigureWindowsPlayer();
             AssetDatabase.SaveAssets();
             if (!EditorUserBuildSettings.SwitchActiveBuildTargetAsync(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
-                Debug.LogWarning("NODYSSEY could not select Windows 64-bit automatically. Use NODYSSEY > Switch To Windows.");
+                Debug.LogWarning("noddsay could not select Windows 64-bit automatically. Use noddsay > Switch To Windows.");
         }
 
-        [MenuItem("NODYSSEY/Initialize Project")]
+        [MenuItem("noddsay/Initialize Project")]
         public static void Initialize()
         {
             string[] folders =
@@ -68,7 +68,7 @@ namespace Nodyssey.Editor
             // Reset state between Play sessions while the team learns Unity.
             EditorSettings.enterPlayModeOptionsEnabled = false;
             PlayerSettings.companyName = "A206";
-            PlayerSettings.productName = "NODYSSEY";
+            PlayerSettings.productName = "noddsay";
             ConfigureWindowsPlayer();
 
             if (AssetDatabase.LoadAssetAtPath<GameRules>(RulesPath) == null)
@@ -101,11 +101,13 @@ namespace Nodyssey.Editor
                 scenes.Insert(0, new EditorBuildSettingsScene(BootstrapScene, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             AssetDatabase.SaveAssets();
-            Debug.Log("NODYSSEY initialization complete: " + BootstrapScene);
+            Debug.Log("noddsay initialization complete: " + BootstrapScene);
         }
 
         private static void ConfigureWindowsPlayer()
         {
+            PlayerSettings.productName = "noddsay";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "com.a206.noddsay");
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
@@ -115,7 +117,7 @@ namespace Nodyssey.Editor
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
         }
 
-        [MenuItem("NODYSSEY/Switch To Windows")]
+        [MenuItem("noddsay/Switch To Windows")]
         public static void SwitchToWindows()
         {
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
@@ -126,12 +128,12 @@ namespace Nodyssey.Editor
             AssetDatabase.SaveAssets();
         }
 
-        [MenuItem("NODYSSEY/Build Windows")]
+        [MenuItem("noddsay/Build Windows")]
         public static void BuildWindows()
         {
             if (!File.Exists(BootstrapScene)) throw new InvalidOperationException("Initialize the project first.");
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
-                throw new InvalidOperationException("Use NODYSSEY > Switch To Windows first, or pass -buildTarget Win64 in batch mode.");
+                throw new InvalidOperationException("Use noddsay > Switch To Windows first, or pass -buildTarget Win64 in batch mode.");
             ConfigureWindowsPlayer();
             AssetDatabase.SaveAssets();
             string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
@@ -146,7 +148,7 @@ namespace Nodyssey.Editor
             });
             if (result.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException("Windows build failed: " + result.summary.result);
-            Debug.Log("NODYSSEY Windows 64-bit build succeeded: " + WindowsExecutable);
+            Debug.Log("noddsay Windows 64-bit build succeeded: " + WindowsExecutable);
         }
     }
 }

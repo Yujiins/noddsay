@@ -1,4 +1,4 @@
-package com.nodyssey.backend.common;
+package com.noddsay.backend.common;
 
 import java.util.List;
 

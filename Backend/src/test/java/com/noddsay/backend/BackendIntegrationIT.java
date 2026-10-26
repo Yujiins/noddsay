@@ -1,4 +1,4 @@
-package com.nodyssey.backend;
+package com.noddsay.backend;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -29,7 +29,10 @@ class BackendIntegrationIT {
     @Test
     void healthUsesRealPostgresAndDoesNotExposeDetails() throws Exception {
         assertThat(jdbc.queryForObject("select version()", String.class)).startsWith("PostgreSQL");
-        assertThat(jdbc.queryForObject("select count(*) from pg_namespace where nspname = 'nodyssey'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from pg_namespace where nspname = 'noddsay'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from public.flyway_schema_history where version = '3' and success", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_name = 'flyway_schema_history' and table_schema <> 'public'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema = 'noddsay' and table_name in ('accounts', 'teams', 'auth_sessions', 'access_tokens', 'refresh_tokens')", Integer.class)).isEqualTo(5);
         assertThat(jdbc.queryForObject("select count(*) from public.flyway_schema_history where version = '1' and success", Integer.class)).isEqualTo(1);
         for (String path : new String[]{"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"}) {
             var response = get(path);

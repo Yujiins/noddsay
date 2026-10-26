@@ -15,7 +15,7 @@ from referencing.jsonschema import DRAFT4
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = yaml.safe_load((ROOT / "docs/api/openapi.yaml").read_text(encoding="utf-8"))
-URI = "urn:nodyssey:api"
+URI = "urn:noddsay:api"
 REGISTRY = Registry().with_resource(
     URI, Resource.from_contents(SPEC, default_specification=DRAFT4)
 )

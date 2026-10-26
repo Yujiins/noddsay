@@ -1,6 +1,6 @@
 using System;
 
-namespace Nodyssey.Motion
+namespace Noddsay.Motion
 {
     public enum OarSide { Left, Right }
     public enum StrokeDirection { Forward, Backward }

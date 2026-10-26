@@ -1,9 +1,9 @@
 spring:
   application:
-    name: nodyssey-backend
+    name: noddsay-backend
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/nodyssey}
-    username: ${DB_USERNAME:nodyssey}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/noddsay}
+    username: ${DB_USERNAME:noddsay}
     password: ${DB_PASSWORD}
     hikari:
       maximum-pool-size: 10
@@ -11,11 +11,23 @@ spring:
       connection-timeout: 3000
   flyway:
     enabled: true
+    default-schema: public
     clean-disabled: true
     validate-on-migrate: true
   sql:
     init:
       mode: never
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+    mapper:
+      allow-coercion-of-scalars: false
+
+app:
+  auth:
+    access-ttl: ${AUTH_ACCESS_TTL:PT15M}
+    refresh-ttl: ${AUTH_REFRESH_TTL:P7D}
+    requests-per-minute: ${AUTH_REQUESTS_PER_MINUTE:60}
 
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}

@@ -1,4 +1,4 @@
-namespace Nodyssey.Core
+namespace Noddsay.Core
 {
     // PC screen flow. Each phase's completion conditions are implemented later.
     public enum GamePhase

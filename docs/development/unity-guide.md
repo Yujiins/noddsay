@@ -1,4 +1,4 @@
-# NODYSSEY Unity 개발 안내
+# noddsay Unity 개발 안내
 
 > 이 안내는 현재 저장소의 Windows 빌드 구성을 설명한다. [최신 MVP 범위](../planning/mvp-scope.md)의 실제 카메라·백엔드 연동은 후속 구현에서 검증한다. 서버 연동 초안은 [API 계약](../api/mvp-api-contract.md)을 참고한다.
 
@@ -59,7 +59,7 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 | `Scripts/Core/GameRules.cs` | 인원과 준비·보정·튜토리얼·긴급 탈출 시간의 데이터 구조와 기본값을 정의한다. 설정 항목을 추가할 때 수정한다. |
 | `Settings/GameRules.asset` | Inspector에서 규칙 값을 조정하는 설정 데이터다. 팀과 공유할 값 변경은 `.asset` 파일을 함께 커밋한다. |
 | `Scripts/Motion/StrokeEvent.cs` | 기존 폰·서버 구조의 이벤트 초안이다. 1차 로컬 입력 계약은 플레이어 식별·공통 시각 기준을 검증한 뒤 정하며 이 초안을 확정 명세로 사용하지 않는다. |
-| `Editor/ProjectSetup.cs` | `NODYSSEY` 메뉴로 초기 폴더·설정·시작 씬 구성과 Windows 64비트 빌드를 실행하는 Editor 전용 도구다. |
+| `Editor/ProjectSetup.cs` | `noddsay` 메뉴로 초기 폴더·설정·시작 씬 구성과 Windows 64비트 빌드를 실행하는 Editor 전용 도구다. |
 
 현재 기본값은 2인 1팀이다. 팀 수를 바꾸는 것만으로 대전 기능이 완성되지는 않으며 매칭·동기화·승패 판정 등의 구현이 필요하다. 긴급 탈출 쿨타임 15초는 초기 설정용 임시 값이므로 최종 값은 기획에서 정하고 함께 반영한다.
 
@@ -87,9 +87,9 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 
 | Unity 메뉴 | 사용 시점 |
 | --- | --- |
-| `NODYSSEY > Initialize Project` | 누락된 초기 폴더·규칙 에셋·시작 씬을 생성하고 Windows용 공통 Player 설정을 적용한다. 기존 씬 내용과 규칙 에셋 값은 유지한다. |
-| `NODYSSEY > Switch To Windows` | 현재 Editor의 빌드 대상을 Windows 64비트로 전환하고 공통 Player 설정을 적용한다. |
-| `NODYSSEY > Build Windows` | `Builds/Windows/NODYSSEY.exe`와 필요한 데이터·런타임 파일을 생성한다. 결과물은 Git에서 제외한다. |
+| `noddsay > Initialize Project` | 누락된 초기 폴더·규칙 에셋·시작 씬을 생성하고 Windows용 공통 Player 설정을 적용한다. 기존 씬 내용과 규칙 에셋 값은 유지한다. |
+| `noddsay > Switch To Windows` | 현재 Editor의 빌드 대상을 Windows 64비트로 전환하고 공통 Player 설정을 적용한다. |
+| `noddsay > Build Windows` | `Builds/Windows/noddsay.exe`와 필요한 데이터·런타임 파일을 생성한다. 결과물은 Git에서 제외한다. |
 
 빌드는 `Switch To Windows`로 대상을 맞춘 뒤 `Build Windows`로 실행한다. 메뉴에서 플랫폼을 전환하면 임포트·컴파일이 끝난 뒤 빌드한다. Unity 기본 창에서는 `File > Build Profiles`에서 `Windows`, 아키텍처 `Intel 64-bit / x86_64`를 선택한다. 표시 문구는 Editor UI에 따라 다를 수 있다.
 
@@ -100,19 +100,19 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 - 공유되는 항목: Windows용 Player 설정, 빌드 스크립트, 시작 씬, 패키지와 Editor 자동 전환 코드다. MR 병합 후 `develop`을 pull하고 Unity를 열면 임포트·컴파일 완료 뒤 Windows 64비트를 자동 선택한다. 이미 열려 있던 Editor도 변경된 스크립트가 로드되면 적용한다.
 - 활성 플랫폼은 원래 PC별 `Library/EditorUserBuildSettings.asset`에 저장된다. 이 파일이나 `UserSettings`를 Git에 추가하지 않고, 공유 Editor 코드가 각 PC에서 기본 타깃을 적용한다. 일반 Editor에서만 자동 전환하며 배치 빌드는 `-buildTarget Win64`를 명시한다.
 - Hub의 플랫폼 드롭다운도 해당 PC의 로컬 상태다. **Git pull만으로 닫혀 있는 프로젝트의 Hub 표시까지 즉시 바뀌지는 않는다.** 프로젝트를 한 번 열어 자동 전환이 끝난 뒤 Hub 목록을 새로고침하거나 Hub를 다시 열어 표시를 확인한다. 처음 열 때부터 Windows로 시작하려면 Hub 드롭다운에서 `Windows 64-bit`를 선택한다.
-- Windows 빌드 지원이 없거나 전환이 실패하면 Console에 안내하고 같은 Editor 세션에서 자동 재시도를 반복하지 않는다. 필요한 지원을 설치한 뒤 `NODYSSEY > Switch To Windows`를 실행한다.
+- Windows 빌드 지원이 없거나 전환이 실패하면 Console에 안내하고 같은 Editor 세션에서 자동 재시도를 반복하지 않는다. 필요한 지원을 설치한 뒤 `noddsay > Switch To Windows`를 실행한다.
 - Unity가 직렬화한 `ProjectSettings`에 다른 플랫폼 항목이 남아 있어도 해당 플랫폼으로 배포한다는 뜻은 아니다.
 
 명령줄에서는 프로젝트를 연 Editor를 닫고 해당 버전의 Unity.exe에 다음 인자를 사용한다.
 
 ```text
--batchmode -quit -projectPath <저장소 절대 경로> -buildTarget Win64 -executeMethod Nodyssey.Editor.ProjectSetup.BuildWindows -logFile <로그 절대 경로>
+-batchmode -quit -projectPath <저장소 절대 경로> -buildTarget Win64 -executeMethod Noddsay.Editor.ProjectSetup.BuildWindows -logFile <로그 절대 경로>
 ```
 
 ### 실행과 배포
 
-1. 빌드 후 `Builds/Windows/NODYSSEY.exe`를 실행한다. 현재는 빈 시작 씬이므로 게임 화면·카메라 입력은 후속 구현이 필요하다.
-2. 배포할 때는 `.exe` 하나만 전달하지 않고 `NODYSSEY_Data`, `UnityPlayer.dll`, `MonoBleedingEdge` 등 생성된 필수 파일을 포함한 **Windows 빌드 폴더**를 ZIP 등으로 묶는다. 이름에 `BackUpThisFolder_ButDontShipItWithYourGame`이 붙은 디버그 백업 폴더는 배포에서 제외한다.
+1. 빌드 후 `Builds/Windows/noddsay.exe`를 실행한다. 현재는 빈 시작 씬이므로 게임 화면·카메라 입력은 후속 구현이 필요하다.
+2. 배포할 때는 `.exe` 하나만 전달하지 않고 `noddsay_Data`, `UnityPlayer.dll`, `MonoBleedingEdge` 등 생성된 필수 파일을 포함한 **Windows 빌드 폴더**를 ZIP 등으로 묶는다. 이름에 `BackUpThisFolder_ButDontShipItWithYourGame`이 붙은 디버그 백업 폴더는 배포에서 제외한다.
 3. 다른 Windows 64비트 PC에서 압축을 풀고 실행을 확인한다. 실제 게임에는 기록·랭킹 API 주소와 필요한 인식 모델·라이브러리 배포도 포함한다.
 4. 기존 로컬 `Builds/Web` 결과물은 현재 배포 대상이 아니다. 빌드 결과와 캐시는 Git에 추가하지 않는다.
 

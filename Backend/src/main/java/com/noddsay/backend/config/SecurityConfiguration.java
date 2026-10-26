@@ -1,6 +1,10 @@
-package com.nodyssey.backend.config;
+package com.noddsay.backend.config;
 
-import com.nodyssey.backend.common.ApiErrorWriter;
+import com.noddsay.backend.common.ApiErrorWriter;
+import com.noddsay.backend.auth.AuthService;
+import com.noddsay.backend.auth.AuthRateLimiter;
+import com.noddsay.backend.auth.AuthRequestFilter;
+import com.noddsay.backend.auth.BearerAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -10,11 +14,13 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 
 @Configuration
 public class SecurityConfiguration {
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors, AuthService auth,
+            AuthRateLimiter limiter) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -22,10 +28,14 @@ public class SecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterBefore(new BearerAuthenticationFilter(auth, errors), AnonymousAuthenticationFilter.class)
+                .addFilterBefore(new AuthRequestFilter(limiter, errors), BearerAuthenticationFilter.class)
                 .authorizeHttpRequests(access -> access
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
                                 "/actuator/health/readiness").permitAll()
-                        // Enable each API only when its authentication/authorization is implemented.
+                        .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
+                        // Enable other APIs only when their authorization is implemented.
                         .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, failure) -> errors.write(request, response,
@@ -37,7 +47,7 @@ public class SecurityConfiguration {
 
     @Bean
     UserDetailsService userDetailsService() {
-        // Suppress Boot's generated development user; no temporary account or password.
-        return username -> { throw new UsernameNotFoundException("Authentication is not implemented yet"); };
+        // AuthService owns password verification; do not enable a default Basic/form user.
+        return username -> { throw new UsernameNotFoundException("Use the authentication API"); };
     }
 }

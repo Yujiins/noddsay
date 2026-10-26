@@ -1,13 +1,13 @@
-package com.nodyssey.backend;
+package com.noddsay.backend;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class NodysseyBackendApplication {
+public class NoddsayBackendApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(NodysseyBackendApplication.class, args);
+		SpringApplication.run(NoddsayBackendApplication.class, args);
 	}
 
 }
