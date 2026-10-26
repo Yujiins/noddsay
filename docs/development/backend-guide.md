@@ -9,13 +9,13 @@
 
 | 구현됨 | 아직 구현되지 않음 |
 | --- | --- |
-| Spring Boot 기동, PostgreSQL 연결, Flyway 이력·앱 스키마 초기화 | 회원·팀 테이블, 회원가입·로그인·토큰 발급 |
+| Spring Boot 기동, PostgreSQL 연결, Flyway 이력·앱 스키마 초기화 | 이메일 인증·비밀번호 재설정·탈퇴 |
 | DB를 포함한 readiness, 프로세스 liveness | 방·맵·판·로그·결과·랭킹 업무 API |
-| 요청 ID 생성·로그 문맥, 미인증 요청의 공통 JSON 오류 | 업무별 검증·권한·예외 매핑 |
-| 기본 API 접근 차단, 임시 계정·자동 비밀번호 미생성 | Unity·실제 카메라와의 연동 |
+| 요청 ID 생성·로그 문맥, 인증 입력 검증·공통 JSON 오류 | 게임 업무별 검증·권한·예외 매핑 |
+| 회원·팀, 가입·로그인·갱신·로그아웃·내 정보 조회 | Unity·실제 카메라와의 연동 |
 | 로컬 Compose 구성, Dockerfile, HTTPS 설정 템플릿 | 운영 도메인·인증서·443 배포 적용 |
 
-현재 `/api/v1/**`는 미인증 401을 반환한다. API 계약의 성공 응답을 흉내 내거나 로그인 기능이 완료됐다고 표시하지 않는다. 업무 API를 구현할 때 공개 경로·Bearer 검증·소유권 검증을 함께 적용한다. 지금은 세션 쿠키를 사용하지 않는 상태 없는 서버로 설정했다.
+인증 Story S15P31A206-114에서 인증 API 5개를 구현했다. [인증 API 연동 안내](auth-guide.md)에 실제 요청과 개발 기본값을 정리했다. HTTP 세션 쿠키는 사용하지 않으며 Bearer 토큰의 해시·로그인 세션 상태를 PostgreSQL에서 확인한다. 아직 구현하지 않은 API는 미인증 401, 유효한 인증 요청은 403으로 차단한다.
 
 ## 구성과 포트
 
@@ -82,8 +82,8 @@ Linux/macOS에서는 같은 환경변수를 설정한 뒤 `./mvnw spring-boot:ru
 
 ## DB 스키마와 상태 확인
 
-- Flyway V1은 업무 테이블을 둘 `nodyssey` 스키마를 생성한다. 회원·방·결과 테이블은 해당 구현 Story의 새 migration으로 추가한다.
-- Flyway 이력은 `public.flyway_schema_history`에 기록한다. 적용된 migration을 수정하지 않고 V2, V3로 추가한다.
+- Flyway V1은 `nodyssey` 스키마, V2는 회원·팀·인증 세션·Access/Refresh 토큰 해시 테이블을 생성한다. 방·결과 테이블은 후속 Story에서 추가한다.
+- Flyway 이력은 `public.flyway_schema_history`에 기록한다. 적용된 migration을 수정하지 않고 V3 이후 새 migration으로 추가한다.
 - Hibernate 자동 스키마 변경이나 별도의 `schema.sql`을 섞지 않는다. Flyway clean은 비활성화했다.
 - Compose의 `POSTGRES_USER`는 로컬 초기화용 계정이다. 운영에서는 migration 계정과 최소 권한 실행 계정을 인프라 구성에서 구분한다.
 
@@ -92,11 +92,11 @@ Linux/macOS에서는 같은 환경변수를 설정한 뒤 `./mvnw spring-boot:ru
 | `GET /actuator/health/liveness` | 200 UP | 서버가 살아 있으면 200 UP |
 | `GET /actuator/health/readiness` | 200 UP | 503 DOWN |
 | `GET /actuator/health` | 200 UP | 503 DOWN |
-| `GET /api/v1/users/me` | 현재 401 | 인증 기능 구현 전까지 동일 |
+| `GET /api/v1/users/me` | 유효한 Bearer이면 200, 없으면 401 | 토큰 DB 조회가 필요한 요청은 503 |
 
 DB 상세·접속 주소·환경변수는 상태 응답에서 숨긴다. `/actuator/env` 등 운영 정보 경로는 열지 않는다. DB가 처음부터 연결되지 않거나 migration에 실패하면 애플리케이션도 기동을 완료하지 않는다.
 
-응답에는 서버가 새로 발급한 `X-Request-Id`를 붙인다. 미인증 오류의 JSON `requestId`와 같으며 클라이언트가 보낸 ID를 그대로 신뢰하지 않는다. 현재 미인증 응답은 `AUTHENTICATION_REQUIRED`, 향후 인증된 요청의 접근 거부는 `ACCESS_DENIED`다.
+응답에는 서버가 새로 발급한 `X-Request-Id`를 붙인다. 오류의 JSON `requestId`와 같으며 클라이언트가 보낸 ID를 그대로 신뢰하지 않는다. 미인증 응답은 `AUTHENTICATION_REQUIRED`, 인증된 요청의 접근 거부는 `ACCESS_DENIED`다.
 
 ## 테스트
 
@@ -122,7 +122,7 @@ Docker 엔진 없이 Compose 설정 형식만 확인할 때:
 docker compose --env-file .env.example config --quiet
 ```
 
-## 검증 기록 — 2026-10-26
+## 서버 기반 검증 기록 — S15P31A206-95, 2026-10-26
 
 - Windows, Temurin JDK 21.0.12.1, Spring Boot 4.1.2, 실제 PostgreSQL 18.6에서 검증.
 - 요청 ID 단위 테스트 1개, PostgreSQL·HTTP 통합 테스트 3개 통과. 실DB 연결·마이그레이션·트랜잭션 rollback·미인증 오류·상태 정보 비노출 확인.
@@ -130,6 +130,6 @@ docker compose --env-file .env.example config --quiet
 - PostgreSQL 중지 시 readiness 503·liveness 200, 재시작 후 readiness 200 복구 확인.
 - 같은 DB로 애플리케이션을 다시 시작해 기존 migration 1건을 유지하고 재적용하지 않는지 확인.
 - Compose 설정 검증 통과. Docker Desktop은 호스트의 `dockerInference` 소켓 초기화 오류로 기동하지 못하여 Docker 이미지 빌드·컨테이너 통합 실행은 미검증.
-- 실제 도메인·인증서의 HTTPS 443, Unity·카메라 연결, 업무 API는 미검증·미구현 범위다.
+- 위 기록은 95번 서버 기반 작업 시점이다. 인증 구현·추가 검증은 [114번 안내](auth-guide.md)를 따른다. 실제 도메인·인증서의 HTTPS 443, Unity·카메라 연결과 게임 API는 후속 범위다.
 
 공식 근거: [Spring Boot 시스템 요구사항](https://docs.spring.io/spring-boot/system-requirements.html), [DB 초기화](https://docs.spring.io/spring-boot/how-to/data-initialization.html), [상태 endpoint](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html), [PostgreSQL 공식 이미지](https://hub.docker.com/_/postgres).
