@@ -12,6 +12,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 | 기획 | [클라이언트 구현 범위](planning/client-scope.md) | 1차 노트북 게임·카메라·HUD·서버 연동과 후속 폰 웹의 구현 항목 |
 | 개발 | [Unity 개발 안내](development/unity-guide.md) | 환경 설치, 프로젝트 열기, 폴더 사용법, 설정 데이터, 실행·빌드 |
 | 개발 | [메인 백엔드 실행 안내](development/backend-guide.md) | Java 21·Spring Boot·PostgreSQL, 포트, 로컬 실행·상태 확인·검증 범위 |
+| 개발 | [운영 서버 안내](development/server-guide.md) | HTTPS 도메인, 포트·공개 범위, Compose·Nginx 설정 위치, 배포·상태 확인 |
 | 개발 | [인증 API 연동 안내](development/auth-guide.md) | 회원가입·로그인·갱신·로그아웃·내 정보, PostgreSQL 세션, 개발 기본값·Unity 호출 순서 |
 | 개발 | [noddsay 명칭·DB 전환](development/noddsay-migration.md) | 확정 이름, 기존 DB·계정·Docker 볼륨·Flyway 이력 보존 |
 | 협업 | [Git 협업 컨벤션](convention/git-convention.md) | 브랜치·커밋·MR·출시 절차, 부록의 브랜치 이름 전환 안내 |
