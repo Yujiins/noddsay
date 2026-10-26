@@ -14,7 +14,40 @@ namespace Nodyssey.Editor
     public static class ProjectSetup
     {
         public const string BootstrapScene = "Assets/_Project/Scenes/Bootstrap.unity";
+        public const string WindowsExecutable = "Builds/Windows/NODYSSEY.exe";
         private const string RulesPath = "Assets/_Project/Settings/GameRules.asset";
+
+        // The active target lives in Library, so each checkout applies the shared Windows default.
+        [InitializeOnLoadMethod]
+        private static void ScheduleWindowsTarget()
+        {
+            // Batch builds select their target explicitly with -buildTarget Win64.
+            if (Application.isBatchMode) return;
+            EditorApplication.update -= EnsureWindowsTarget;
+            EditorApplication.update += EnsureWindowsTarget;
+        }
+
+        private static void EnsureWindowsTarget()
+        {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating ||
+                EditorApplication.isPlayingOrWillChangePlaymode || BuildPipeline.isBuildingPlayer) return;
+            EditorApplication.update -= EnsureWindowsTarget;
+            if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64) return;
+
+            const string attemptKey = "Nodyssey.Windows64.AutoSwitch.v1";
+            // Avoid repeated attempts or reimport loops if switching fails in this Editor session.
+            if (SessionState.GetBool(attemptKey, false)) return;
+            SessionState.SetBool(attemptKey, true);
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+            {
+                Debug.LogWarning("NODYSSEY requires Windows 64-bit support. Install Windows Build Support (Mono), then use NODYSSEY > Switch To Windows.");
+                return;
+            }
+            ConfigureWindowsPlayer();
+            AssetDatabase.SaveAssets();
+            if (!EditorUserBuildSettings.SwitchActiveBuildTargetAsync(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+                Debug.LogWarning("NODYSSEY could not select Windows 64-bit automatically. Use NODYSSEY > Switch To Windows.");
+        }
 
         [MenuItem("NODYSSEY/Initialize Project")]
         public static void Initialize()
@@ -36,12 +69,7 @@ namespace Nodyssey.Editor
             EditorSettings.enterPlayModeOptionsEnabled = false;
             PlayerSettings.companyName = "A206";
             PlayerSettings.productName = "NODYSSEY";
-            PlayerSettings.defaultWebScreenWidth = 1280;
-            PlayerSettings.defaultWebScreenHeight = 720;
-            PlayerSettings.runInBackground = true;
-            PlayerSettings.SetScriptingBackend(NamedBuildTarget.WebGL, ScriptingImplementation.IL2CPP);
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
-            PlayerSettings.WebGL.decompressionFallback = true;
+            ConfigureWindowsPlayer();
 
             if (AssetDatabase.LoadAssetAtPath<GameRules>(RulesPath) == null)
                 AssetDatabase.CreateAsset(ScriptableObject.CreateInstance<GameRules>(), RulesPath);
@@ -76,29 +104,49 @@ namespace Nodyssey.Editor
             Debug.Log("NODYSSEY initialization complete: " + BootstrapScene);
         }
 
-        [MenuItem("NODYSSEY/Switch To Web")]
-        public static void SwitchToWeb()
+        private static void ConfigureWindowsPlayer()
         {
-            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL))
-                throw new InvalidOperationException("Install Web Build Support for this Editor version in Unity Hub.");
-            if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.WebGL, BuildTarget.WebGL))
-                throw new InvalidOperationException("Could not switch the active build target to Web.");
+            PlayerSettings.defaultScreenWidth = 1280;
+            PlayerSettings.defaultScreenHeight = 720;
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
+            // Windows Mono support ships with this Editor; no IL2CPP C++ toolchain is required.
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
         }
 
-        [MenuItem("NODYSSEY/Build Web")]
-        public static void BuildWeb()
+        [MenuItem("NODYSSEY/Switch To Windows")]
+        public static void SwitchToWindows()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+                throw new InvalidOperationException("Install Windows Build Support (Mono) for this Editor version in Unity Hub.");
+            ConfigureWindowsPlayer();
+            if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+                throw new InvalidOperationException("Could not switch the active build target to Windows 64-bit.");
+            AssetDatabase.SaveAssets();
+        }
+
+        [MenuItem("NODYSSEY/Build Windows")]
+        public static void BuildWindows()
         {
             if (!File.Exists(BootstrapScene)) throw new InvalidOperationException("Initialize the project first.");
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
+                throw new InvalidOperationException("Use NODYSSEY > Switch To Windows first, or pass -buildTarget Win64 in batch mode.");
+            ConfigureWindowsPlayer();
+            AssetDatabase.SaveAssets();
+            string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
+            if (scenes.Length == 0) throw new InvalidOperationException("Enable at least one scene in Build Profiles.");
+            Directory.CreateDirectory(Path.GetDirectoryName(WindowsExecutable));
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(),
-                locationPathName = "Builds/Web",
-                target = BuildTarget.WebGL,
+                scenes = scenes,
+                locationPathName = WindowsExecutable,
+                target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None
             });
             if (result.summary.result != BuildResult.Succeeded)
-                throw new InvalidOperationException("Web build failed: " + result.summary.result);
-            Debug.Log("NODYSSEY Web build succeeded: Builds/Web");
+                throw new InvalidOperationException("Windows build failed: " + result.summary.result);
+            Debug.Log("NODYSSEY Windows 64-bit build succeeded: " + WindowsExecutable);
         }
     }
 }
