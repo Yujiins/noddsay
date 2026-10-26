@@ -1,6 +1,8 @@
-# NODYSSEY Backend
+# noddsay Backend
 
 Java 21 / Spring Boot 4.1.2 / PostgreSQL 18.6 기반의 메인 서버 실행 구성이다.
+
+기본 DB·계정·스키마는 `noddsay`, 신규 Docker 볼륨은 `noddsay-postgres-data`다. 기존 데이터를 사용 중이면 [명칭·DB 전환 안내](../docs/development/noddsay-migration.md)를 먼저 따른다.
 
 - 담당 Story: S15P31A206-95
 - [설치·실행·검증 안내](../docs/development/backend-guide.md)

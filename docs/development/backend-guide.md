@@ -70,8 +70,8 @@ JDK 21과 PostgreSQL 18.6을 준비한다. `JAVA_HOME`은 JDK 21 경로이며 `D
 
 ```powershell
 Set-Location Backend
-$env:DB_URL = 'jdbc:postgresql://localhost:5432/nodyssey'
-$env:DB_USERNAME = 'nodyssey'
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/noddsay'
+$env:DB_USERNAME = 'noddsay'
 # DB_PASSWORD는 로컬 실행 환경에서 설정한다.
 .\mvnw.cmd spring-boot:run
 ```
@@ -82,8 +82,9 @@ Linux/macOS에서는 같은 환경변수를 설정한 뒤 `./mvnw spring-boot:ru
 
 ## DB 스키마와 상태 확인
 
-- Flyway V1은 `nodyssey` 스키마, V2는 회원·팀·인증 세션·Access/Refresh 토큰 해시 테이블을 생성한다. 방·결과 테이블은 후속 Story에서 추가한다.
-- Flyway 이력은 `public.flyway_schema_history`에 기록한다. 적용된 migration을 수정하지 않고 V3 이후 새 migration으로 추가한다.
+- Flyway V1·V2는 최초 스키마와 인증 테이블을 생성한 원본 이력이다. V3가 기존 스키마를 `noddsay`로 이름 변경하며 회원·팀·세션·토큰·외래키를 보존한다. 새 DB도 V1 → V2 → V3 순서로 최종 이름을 적용한다.
+- Flyway 이력은 `public.flyway_schema_history`에 기록한다. V1·V2의 과거 이름은 체크섬 보존을 위해 유지한다. 적용된 migration을 수정하지 않고 V4 이후 새 migration으로 추가한다.
+- DB 이름·로그인 계정·기존 Docker 볼륨 전환은 [명칭 전환 안내](noddsay-migration.md)를 따른다. `.env` 변경만으로 기존 DB/계정이 바뀌지는 않는다.
 - Hibernate 자동 스키마 변경이나 별도의 `schema.sql`을 섞지 않는다. Flyway clean은 비활성화했다.
 - Compose의 `POSTGRES_USER`는 로컬 초기화용 계정이다. 운영에서는 migration 계정과 최소 권한 실행 계정을 인프라 구성에서 구분한다.
 
@@ -109,7 +110,7 @@ DB 없이 실행하는 단위 테스트:
 별도 PostgreSQL 테스트 DB를 준비하고 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 지정한 뒤 통합 테스트:
 
 ```powershell
-$env:DB_URL = 'jdbc:postgresql://localhost:5432/nodyssey_test'
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/noddsay_test'
 # 테스트 DB의 DB_USERNAME, DB_PASSWORD 설정
 .\mvnw.cmd -B -Pintegration clean verify
 ```

@@ -1,8 +1,8 @@
 using UnityEngine;
 
-namespace Nodyssey.Core
+namespace Noddsay.Core
 {
-    [CreateAssetMenu(fileName = "GameRules", menuName = "NODYSSEY/Game Rules")]
+    [CreateAssetMenu(fileName = "GameRules", menuName = "noddsay/Game Rules")]
     public sealed class GameRules : ScriptableObject
     {
         [Header("MVP: two-player cooperative ranking")]

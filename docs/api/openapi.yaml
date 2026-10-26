@@ -17,7 +17,7 @@ x-backend:
     internalDatabase: 5432
     externalHttps: 443
 info:
-  title: NODYSSEY 1차 MVP API
+  title: noddsay 1차 MVP API
   version: 0.2.0-draft
   description: S15P31A206-94 계약. 인증 5개 API는 S15P31A206-114에서 구현. 나머지는 검토용 계약이며 전체 구현 또는 팀 정책 승인 아님. 수치·정책 제안과 상세 상태
     규칙은 mvp-api-contract.md 참조.
@@ -76,7 +76,7 @@ paths:
                 platform: WINDOWS
                 architecture: X64
                 version: 0.1.0
-                downloadUrl: https://downloads.example.invalid/nodyssey/0.1.0/windows-x64.zip
+                downloadUrl: https://downloads.example.invalid/noddsay/0.1.0/windows-x64.zip
                 sha256: '0000000000000000000000000000000000000000000000000000000000000000'
                 sizeBytes: 104857600
                 publishedAt: '2026-10-26T04:00:00Z'

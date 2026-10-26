@@ -1,4 +1,4 @@
-# NODYSSEY
+# noddsay
 
 **신들도 당일배송을 원한다.** 카메라로 노젓는 동작을 인식해 배를 조작하는 Unity PC 게임이다.
 
@@ -24,7 +24,7 @@ bash scripts/setup-git-hooks.sh
 
 렌더링은 **Universal 3D / URP**를 사용한다. 상세한 설치·실행·폴더 사용법·Windows 빌드는 [Unity 개발 안내](docs/development/unity-guide.md)를 참고한다.
 
-Windows 빌드는 `NODYSSEY > Switch To Windows` 다음 `NODYSSEY > Build Windows`로 생성한다. 결과는 `Builds/Windows/NODYSSEY.exe`이며, 배포할 때는 `.exe`와 `NODYSSEY_Data`·DLL 등 **빌드 폴더 전체**를 함께 전달한다.
+Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`로 생성한다. 결과는 `Builds/Windows/noddsay.exe`이며, 배포할 때는 `.exe`와 `noddsay_Data`·DLL 등 **빌드 폴더 전체**를 함께 전달한다.
 
 ## 주요 폴더
 
