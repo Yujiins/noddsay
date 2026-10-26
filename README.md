@@ -5,8 +5,9 @@
 - 프로젝트: SSAFY `S15P31A206`
 - 전체 목표: 4인 / 2 vs 2 협동 대결
 - 1차 개발 범위: 노트북 한 대의 카메라로 두 사람을 인식하는 2인 1팀 협동 랭킹전
+- 1차 MVP 목표: 다운로드형 앱에서 회원가입·로그인 → 카메라 확인 → 방 생성 → 맵 선택·레이스 → 결과·랭킹. [최신 범위](docs/planning/mvp-scope.md)를 기준으로 한다.
 - 플랫폼: **Windows 64비트 실행 파일(`.exe`)**. 휴대폰 연결은 후속 확장 범위다.
-- 현재 개발 단계: Unity 초기 프로젝트와 공통 구조를 구성했다. 실제 2인 모션 인식·게임 화면·기록 및 랭킹 서버 연동은 후속 이슈에서 구현한다.
+- 현재 개발 단계: Unity 공통 구조와 Windows 빌드 구성을 준비했다. 실제 모션 인식·게임 화면·백엔드 연동은 후속 구현 대상이며, [API 계약 v0](docs/api/mvp-api-contract.md)는 검토용 초안이다.
 
 ## 빠른 시작
 
@@ -37,13 +38,15 @@ Windows 빌드는 `NODYSSEY > Switch To Windows` 다음 `NODYSSEY > Build Window
 | `Assets/Settings` | URP 템플릿의 렌더링 설정 |
 | `Packages`, `ProjectSettings` | 공유할 패키지 의존성과 Unity 공통 설정 |
 | `docs` | 기획·협업 규칙·개발 안내 |
-| `scripts`, `tests` | Git 협업 훅 설정과 관련 검증 스크립트 |
+| `scripts`, `tests` | Git 협업 훅 설정·검증과 OpenAPI 계약 검증 |
 
 `Library`, `Temp`, `Logs`, `UserSettings`, `Builds` 등 로컬 캐시와 빌드 결과는 Git에서 제외한다.
 
 ## 문서 찾아보기
 
 - [전체 문서 안내](docs/README.md)
+- [1차 MVP 최신 범위 — 다운로드·로그인·방·맵·랭킹](docs/planning/mvp-scope.md)
+- [API 및 로컬 이벤트 계약 v0](docs/api/mvp-api-contract.md) · [OpenAPI](docs/api/openapi.yaml)
 - [게임 설계 v1 — 규칙·화면 순서·개발 범위](docs/planning/game-design-v1.md)
 - [클라이언트 구현 범위](docs/planning/client-scope.md)
 - [Unity 개발 안내 — 폴더·실행·빌드·협업](docs/development/unity-guide.md)

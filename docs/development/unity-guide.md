@@ -1,5 +1,7 @@
 # NODYSSEY Unity 개발 안내
 
+> 이 안내는 현재 저장소의 Windows 빌드 구성을 설명한다. [최신 MVP 범위](../planning/mvp-scope.md)의 실제 카메라·백엔드 연동은 후속 구현에서 검증한다. 서버 연동 초안은 [API 계약](../api/mvp-api-contract.md)을 참고한다.
+
 ## 개발 환경
 
 - Unity Editor: **6000.6.7f1**. 팀원 모두 패치 버전까지 동일하게 사용한다.
