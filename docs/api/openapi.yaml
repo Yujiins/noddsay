@@ -1,4 +1,14 @@
 openapi: 3.0.3
+x-backend:
+  implementationStory: S15P31A206-95
+  status: bootstrap-only-business-apis-not-implemented
+  framework: Spring Boot 4.1.2 (Spring MVC)
+  java: 21
+  database: PostgreSQL 18.6
+  ports:
+    internalApi: 8080
+    internalDatabase: 5432
+    externalHttps: 443
 info:
   title: NODYSSEY 1차 MVP API
   version: 0.1.0-draft

@@ -17,7 +17,7 @@
 | HTTPS 진입점 → Spring Boot | 내부 TCP 8080 | 외부에 직접 공개하지 않음 |
 | Spring Boot → PostgreSQL | 내부 TCP 5432 | 운영 DB는 내부망에서만 접속 |
 
-Spring Boot·드라이버·PostgreSQL의 실제 버전은 서버 기반 구현에서 빌드·연결 검증 후 고정한다. 계정·팀 정책과 아래 수치 제안은 이번 기술 스택 승인만으로 확정되지 않는다.
+서버 기반 S15P31A206-95에서 Spring Boot 4.1.2·Java 21·PostgreSQL 18.6으로 빌드·DB 연결을 검증했다. 드라이버·Flyway·Security 버전은 Spring Boot dependency management를 따른다. 서버 기반 MR의 현재 구현은 상태 확인·DB 연결·기본 접근 제한까지이며 아래 업무 API는 후속 구현 대상이다. 계정·팀 정책과 아래 수치 제안은 이번 기술 스택 승인만으로 확정되지 않는다.
 
 ## 1. 흐름과 책임
 
