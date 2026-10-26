@@ -1,5 +1,7 @@
 # NODYSSEY Unity 개발 안내
 
+> 이 안내는 현재 저장소의 Web 초기 구성을 설명한다. [최신 MVP 범위](../planning/mvp-scope.md)는 다운로드형 앱이며, 빌드 전환·네이티브 카메라 연결은 후속 구현에서 검증한다. 서버 연동 초안은 [API 계약](../api/mvp-api-contract.md)을 참고한다.
+
 ## 개발 환경
 
 - Unity Editor: **6000.6.7f1**. 팀원 모두 패치 버전까지 동일하게 사용한다.
