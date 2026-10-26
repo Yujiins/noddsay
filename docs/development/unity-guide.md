@@ -4,12 +4,13 @@
 
 - Unity Editor: **6000.6.7f1**. 팀원 모두 패치 버전까지 동일하게 사용한다.
 - 렌더링: **URP / Universal 3D**.
-- 게임 실행 플랫폼: **노트북 브라우저의 Unity Web 빌드**.
+- 게임 실행 플랫폼: **Windows 64비트 Standalone (`.exe`)**.
 - 1차 입력: **노트북 한 대의 카메라로 2인 동시 인식**. 폰·QR 연결은 후속 범위다.
-- 필수 Editor 모듈: **Web Build Support**.
+- 빌드 지원: **Windows Build Support (Mono)**. Windows용 Editor의 설치 모듈과 `WindowsStandaloneSupport` 지원 여부를 확인한다. 현재 초기 빌드는 Mono를 사용한다.
 - Unity 프로젝트 루트와 Git 저장소 루트는 동일한 `S15P31A206` 폴더이다.
 - 기획·구현 범위: [게임 설계 v1](../planning/game-design-v1.md), [클라이언트 구현 범위](../planning/client-scope.md)
 - 초기화 작업: **S15P31A206-113**, `feature/S15P31A206-113-unity-init`.
+- Windows 전환 작업: **S15P31A206-59**, `feature/S15P31A206-59-windows-build`.
 
 ## 프로젝트 열기
 
@@ -27,7 +28,7 @@
 | `Assets/_Project/Scenes` | 시작 씬과 이후 레이스·테스트 씬 |
 | `Assets/_Project/Scripts/Core` | 앱 시작, 화면 진행 단계, 공통 게임 규칙 |
 | `Assets/_Project/Scripts/Gameplay` | 배 이동, 레이스, 체크포인트, 싱크 판정, 긴급 탈출 |
-| `Assets/_Project/Scripts/Motion` | 로컬 브라우저에서 전달받은 스트로크·제스처 데이터와 게임 입력 변환 |
+| `Assets/_Project/Scripts/Motion` | 같은 노트북의 카메라 인식 결과와 스트로크·제스처 데이터의 게임 입력 변환 |
 | `Assets/_Project/Scripts/Networking` | 기록·로그·랭킹 API 연동. 방·입력 중계·기기 간 시각 동기화는 후속 범위 |
 | `Assets/_Project/Scripts/UI` | 타이틀·방·대기실·준비·HUD·결과·랭킹 화면 |
 | `Assets/_Project/Scripts/Characters` | 캐릭터 파츠·색상 조합과 노젓기 애니메이션 연결 |
@@ -56,48 +57,66 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 | `Scripts/Core/GameRules.cs` | 인원과 준비·보정·튜토리얼·긴급 탈출 시간의 데이터 구조와 기본값을 정의한다. 설정 항목을 추가할 때 수정한다. |
 | `Settings/GameRules.asset` | Inspector에서 규칙 값을 조정하는 설정 데이터다. 팀과 공유할 값 변경은 `.asset` 파일을 함께 커밋한다. |
 | `Scripts/Motion/StrokeEvent.cs` | 기존 폰·서버 구조의 이벤트 초안이다. 1차 로컬 입력 계약은 플레이어 식별·공통 시각 기준을 검증한 뒤 정하며 이 초안을 확정 명세로 사용하지 않는다. |
-| `Editor/ProjectSetup.cs` | `NODYSSEY` 메뉴로 초기 폴더·설정·시작 씬 구성과 Web 빌드를 실행하는 Editor 전용 도구다. |
+| `Editor/ProjectSetup.cs` | `NODYSSEY` 메뉴로 초기 폴더·설정·시작 씬 구성과 Windows 64비트 빌드를 실행하는 Editor 전용 도구다. |
 
 현재 기본값은 2인 1팀이다. 팀 수를 바꾸는 것만으로 대전 기능이 완성되지는 않으며 매칭·동기화·승패 판정 등의 구현이 필요하다. 긴급 탈출 쿨타임 15초는 초기 설정용 임시 값이므로 최종 값은 기획에서 정하고 함께 반영한다.
 
 ## 1차 노트북·서버·Unity 경계
 
-- 브라우저 카메라·인식 코드: 노트북 카메라 권한·미리보기, 2인 포즈 추정·자리 배정, 인식 점검·체격 보정, 스트로크·제스처 추출.
-- Unity: 같은 브라우저에서 전달받은 이벤트를 배 이동·화면·HUD·애니메이션에 반영한다. 실시간 모션 입력의 서버 중계는 1차 필수가 아니다.
+- 카메라·인식 모듈: 노트북 카메라 접근·미리보기, 2인 포즈 추정·자리 배정, 인식 점검·체격 보정, 스트로크·제스처 추출.
+- Unity Windows Player: 같은 노트북에서 생성한 이벤트를 배 이동·화면·HUD·애니메이션에 반영한다. 실시간 모션 입력의 서버 중계는 1차 필수가 아니다.
 - 서버: 게임 로그 수집, 기록 검증·등록, 랭킹. 로컬 게임의 모든 상태를 매 프레임 서버와 동기화하는 구조를 전제하지 않는다.
 - **모션 영상은 노트북 밖으로 전송하지 않는다.** 기록 검증에 필요한 이벤트·통계의 전송 범위는 API에서 정한다. 셀카 기반 캐릭터는 별도 기능으로 동의·전송 범위를 설계한다.
 - 후속 휴대폰 확장: QR·코드 접속, 1인 1폰 인식, 서버 입력 중계와 기기 간 시각 동기화를 별도로 구현한다.
 
-### 구현 후보와 먼저 검증할 내용
+### 인식 연동에서 먼저 검증할 내용
 
-브라우저의 MediaPipe Pose Landmarker(`VIDEO`, `numPoses: 2`)에서 동작을 분석하고 JavaScript–Unity 브리지로 이벤트를 전달하는 방식을 우선 검증한다. 브리지와 인식 패키지는 아직 구현·설치되지 않았다. 브라우저 JavaScript 연동에는 Unity의 `SendMessage` 등 공식 인터페이스를 사용할 수 있다.
+카메라·2인 포즈 추정은 아직 구현되지 않았다. Windows Player에서 사용할 수 있는 Unity용 인식 라이브러리 또는 같은 노트북의 로컬 인식 프로세스 연동을 기술 검증 후 선택한다. 라이브러리의 Unity 6.6·Windows x64 호환성, 모델·네이티브 의존성과 배포 조건을 확인한다. 기존 Web용 MediaPipe JavaScript와 브라우저–Unity 브리지는 현재 실행 파일의 확정 연동 방식으로 사용하지 않는다.
 
 - 같은 카메라의 두 사람을 1P/2P에 배정하고 가림·인식 복구 시 자리가 바뀌지 않는지 확인한다. 화면 미러링과 실제 좌우 노 배정을 구분한다.
-- 박자는 같은 프레임·공통 단조 증가 시각 기준으로 계산한다. `StrokeEvent.cs`의 `serverTimeMs` 등 기존 폰·서버용 필드는 로컬 계약 확정 시 재검토한다.
-- 지원 노트북에서 2인 추정과 Unity 렌더링을 함께 실행해 프레임과 입력 지연을 측정한다. 포즈 추론이 화면 처리를 막으면 Worker 분리·실행 주기 조정을 검토한다.
-- 카메라 권한·실제 인식 연동은 Editor Play만으로 완료 판정하지 않고 배포와 같은 브라우저 실행 환경에서 검증한다.
+- 박자는 같은 프레임·공통 단조 증가 시각 기준으로 계산한다. 로컬 프로세스를 나누면 프로세스 간 시각 기준도 합의한다. `StrokeEvent.cs`의 `serverTimeMs` 등 기존 폰·서버용 필드는 로컬 계약 확정 시 재검토한다.
+- 지원 노트북에서 2인 추정과 Unity 렌더링을 함께 실행해 프레임과 입력 지연을 측정한다.
+- Windows 카메라 접근 설정·장치 사용 불가·인식 복구를 확인한다. Editor Play에 이어 실제 Windows 빌드에서도 인식과 성능을 검증한다.
+- 별도 인식 실행 파일·모델·DLL이 필요하면 게임과 함께 제공하는 방법을 정한다. 개발 PC에만 설치된 도구에 의존하지 않도록 배포 대상 PC에서 확인한다.
 
-기술 참고: [MediaPipe Web 가이드](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker/web_js), [Unity 6.6 JavaScript → C# 호출](https://docs.unity3d.com/6000.6/Documentation/Manual/web-interacting-browser-unity-to-js.html), [카메라 권한·보안 컨텍스트](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+## 실행과 Windows 빌드
 
-## 실행과 웹 빌드
-
-게임 로직의 일상 개발은 Unity의 Play로 확인한다. 1차 배포는 웹 주소로 접속하는 방식이며, Web 빌드 설정은 휴대폰 사용 여부와 무관하다. Web 빌드는 브라우저용 HTML·JavaScript·WebAssembly 등의 실행 파일을 만드는 과정이며, 초기 설정이나 브라우저 호환성을 점검할 때 수행한다. 결과물 생성과 서버 배포는 별도 단계다.
+게임 로직의 일상 개발은 Unity의 Play로 확인한다. 1차 배포는 Windows 64비트 실행 파일이며, 빌드 결과 생성과 다운로드용 패키지 배포는 별도 단계다.
 
 | Unity 메뉴 | 사용 시점 |
 | --- | --- |
-| `NODYSSEY > Initialize Project` | 누락된 초기 폴더·규칙 에셋·시작 씬을 생성하고 공통 Web 설정을 적용할 때 사용한다. 기존 씬 내용과 규칙 에셋 값은 유지한다. |
-| `NODYSSEY > Switch To Web` | 현재 Editor의 빌드 대상을 Web으로 전환한다. 해당 버전의 Web Build Support가 필요하다. |
-| `NODYSSEY > Build Web` | 브라우저용 실행 파일을 `Builds/Web`에 생성한다. 결과물은 Git에서 제외한다. |
+| `NODYSSEY > Initialize Project` | 누락된 초기 폴더·규칙 에셋·시작 씬을 생성하고 Windows용 공통 Player 설정을 적용한다. 기존 씬 내용과 규칙 에셋 값은 유지한다. |
+| `NODYSSEY > Switch To Windows` | 현재 Editor의 빌드 대상을 Windows 64비트로 전환하고 공통 Player 설정을 적용한다. |
+| `NODYSSEY > Build Windows` | `Builds/Windows/NODYSSEY.exe`와 필요한 데이터·런타임 파일을 생성한다. 결과물은 Git에서 제외한다. |
 
-웹 빌드는 `Switch To Web`으로 대상을 맞춘 뒤 `Build Web`으로 실행한다.
+빌드는 `Switch To Windows`로 대상을 맞춘 뒤 `Build Windows`로 실행한다. 메뉴에서 플랫폼을 전환하면 임포트·컴파일이 끝난 뒤 빌드한다. Unity 기본 창에서는 `File > Build Profiles`에서 `Windows`, 아키텍처 `Intel 64-bit / x86_64`를 선택한다. 표시 문구는 Editor UI에 따라 다를 수 있다.
 
-명령줄 빌드는 해당 Editor의 Unity.exe로 다음 인자를 사용한다.
+공통 Player 설정은 **1280×720, 크기 조절 가능한 창 모드, Standalone Mono**다. `Initialize Project`·`Switch To Windows`·`Build Windows`에서 이 값을 적용한다. 현재 Windows용 Mono 빌드는 IL2CPP용 Visual Studio C++ 도구를 요구하지 않는다. IL2CPP로 변경할 때는 별도 이슈에서 모듈·도구 체인과 플러그인 호환성을 검증한다.
+
+### 팀원이 pull한 뒤 적용되는 범위
+
+- 공유되는 항목: Windows용 Player 설정, 빌드 스크립트, 시작 씬, 패키지와 Editor 자동 전환 코드다. MR 병합 후 `develop`을 pull하고 Unity를 열면 임포트·컴파일 완료 뒤 Windows 64비트를 자동 선택한다. 이미 열려 있던 Editor도 변경된 스크립트가 로드되면 적용한다.
+- 활성 플랫폼은 원래 PC별 `Library/EditorUserBuildSettings.asset`에 저장된다. 이 파일이나 `UserSettings`를 Git에 추가하지 않고, 공유 Editor 코드가 각 PC에서 기본 타깃을 적용한다. 일반 Editor에서만 자동 전환하며 배치 빌드는 `-buildTarget Win64`를 명시한다.
+- Hub의 플랫폼 드롭다운도 해당 PC의 로컬 상태다. **Git pull만으로 닫혀 있는 프로젝트의 Hub 표시까지 즉시 바뀌지는 않는다.** 프로젝트를 한 번 열어 자동 전환이 끝난 뒤 Hub 목록을 새로고침하거나 Hub를 다시 열어 표시를 확인한다. 처음 열 때부터 Windows로 시작하려면 Hub 드롭다운에서 `Windows 64-bit`를 선택한다.
+- Windows 빌드 지원이 없거나 전환이 실패하면 Console에 안내하고 같은 Editor 세션에서 자동 재시도를 반복하지 않는다. 필요한 지원을 설치한 뒤 `NODYSSEY > Switch To Windows`를 실행한다.
+- Unity가 직렬화한 `ProjectSettings`에 다른 플랫폼 항목이 남아 있어도 해당 플랫폼으로 배포한다는 뜻은 아니다.
+
+명령줄에서는 프로젝트를 연 Editor를 닫고 해당 버전의 Unity.exe에 다음 인자를 사용한다.
 
 ```text
--batchmode -quit -projectPath <저장소 절대 경로> -buildTarget WebGL -executeMethod Nodyssey.Editor.ProjectSetup.BuildWeb -logFile <로그 절대 경로>
+-batchmode -quit -projectPath <저장소 절대 경로> -buildTarget Win64 -executeMethod Nodyssey.Editor.ProjectSetup.BuildWindows -logFile <로그 절대 경로>
 ```
 
-웹 결과물은 로컬 개발 시 localhost 서버로 제공하고, 실제 카메라를 사용하는 배포는 HTTPS로 제공한다. 운영 배포의 캐시·압축 헤더와 API 주소는 인프라 작업에서 설정한다. 노트북 한 대에서 인식·게임을 모두 실행하며 서버에는 기록·랭킹 등 필요한 요청을 보낸다. 현재 Web 빌드 도구만으로 카메라·2인 인식·실제 게임 배포가 완성되는 것은 아니다.
+### 실행과 배포
+
+1. 빌드 후 `Builds/Windows/NODYSSEY.exe`를 실행한다. 현재는 빈 시작 씬이므로 게임 화면·카메라 입력은 후속 구현이 필요하다.
+2. 배포할 때는 `.exe` 하나만 전달하지 않고 `NODYSSEY_Data`, `UnityPlayer.dll`, `MonoBleedingEdge` 등 생성된 필수 파일을 포함한 **Windows 빌드 폴더**를 ZIP 등으로 묶는다. 이름에 `BackUpThisFolder_ButDontShipItWithYourGame`이 붙은 디버그 백업 폴더는 배포에서 제외한다.
+3. 다른 Windows 64비트 PC에서 압축을 풀고 실행을 확인한다. 실제 게임에는 기록·랭킹 API 주소와 필요한 인식 모델·라이브러리 배포도 포함한다.
+4. 기존 로컬 `Builds/Web` 결과물은 현재 배포 대상이 아니다. 빌드 결과와 캐시는 Git에 추가하지 않는다.
+
+Windows 전환 작업에서 기존 WebGL Editor의 자동 Windows 전환, Hub의 `Windows 64-bit` 표시, x64 실행 파일 생성과 초기 씬 실행을 확인했다. 실제 2인 카메라 인식·게임 기능과 다른 팀원 PC에서의 실행은 후속 검증 대상이다.
+
+기술 참고: [Editor 로컬 빌드 설정과 버전 관리](https://docs.unity3d.com/6000.6/Documentation/ScriptReference/EditorUserBuildSettings.html), [Windows 빌드 설정 및 결과 파일](https://docs.unity3d.com/6000.6/Documentation/Manual/WindowsStandaloneBinaries.html), [Windows 64비트 빌드 대상](https://docs.unity3d.com/6000.6/Documentation/ScriptReference/BuildTarget.StandaloneWindows64.html).
 
 ## Git 협업
 
