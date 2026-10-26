@@ -4,7 +4,20 @@
 - 버전: `0.1.0-draft`, 2026-10-26. **검토용 명세이며 구현·팀 승인 완료가 아니다.**
 - 요구사항 기준: [다운로드형 Unity 앱 MVP 범위](../planning/mvp-scope.md)
 - HTTP 계약: [openapi.yaml](openapi.yaml), OpenAPI 3.0.3
-- 기반: `develop`의 Unity 초기 구성 `2b8dadc`. 기존 `StrokeEvent.cs`는 폰·서버용 초안이므로 이 명세와 호환된다고 가정하지 않는다.
+- 기반: `develop`의 Windows 빌드 구성 `7ddee11` 반영. 기존 `StrokeEvent.cs`는 폰·서버용 초안이므로 이 명세와 호환된다고 가정하지 않는다.
+
+## 확정한 백엔드 구성 (2026-10-26)
+
+사용자 승인으로 **Java 21 + Spring Boot(Spring MVC) + PostgreSQL**, 하나의 서버 내부에서 기능별 모듈을 분리하는 구성을 채택했다. 구현은 S15P31A206-95의 서버 기반 작업부터 진행한다. 이 결정만으로 아래 21개 API가 구현된 것은 아니다.
+
+| 구간 | 포트·주소 | 적용 |
+| --- | --- | --- |
+| 로컬 Unity → API | `http://localhost:8080/api/v1` | 개발 환경 |
+| 외부 Unity → HTTPS 진입점 | TCP 443 | 운영 인증서·도메인 설정 후 사용 |
+| HTTPS 진입점 → Spring Boot | 내부 TCP 8080 | 외부에 직접 공개하지 않음 |
+| Spring Boot → PostgreSQL | 내부 TCP 5432 | 운영 DB는 내부망에서만 접속 |
+
+Spring Boot·드라이버·PostgreSQL의 실제 버전은 서버 기반 구현에서 빌드·연결 검증 후 고정한다. 계정·팀 정책과 아래 수치 제안은 이번 기술 스택 승인만으로 확정되지 않는다.
 
 ## 1. 흐름과 책임
 
