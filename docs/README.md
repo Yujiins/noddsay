@@ -11,6 +11,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 | 기획 | [게임 설계 v1](planning/game-design-v1.md) | 콘셉트, 공통 규칙, 노트북 1대의 2인 흐름, 후속 휴대폰·모드 범위, 미정 항목 |
 | 기획 | [클라이언트 구현 범위](planning/client-scope.md) | 1차 노트북 게임·카메라·HUD·서버 연동과 후속 폰 웹의 구현 항목 |
 | 개발 | [Unity 개발 안내](development/unity-guide.md) | 환경 설치, 프로젝트 열기, 폴더 사용법, 설정 데이터, 실행·빌드 |
+| 개발 | [메인 백엔드 실행 안내](development/backend-guide.md) | Java 21·Spring Boot·PostgreSQL, 포트, 로컬 실행·상태 확인·검증 범위 |
 | 협업 | [Git 협업 컨벤션](convention/git-convention.md) | 브랜치·커밋·MR·출시 절차, 부록의 브랜치 이름 전환 안내 |
 | 협업 | [Jira 협업 컨벤션](convention/jira-convention.md) | Epic·Story, 담당자·SP, 검토와 완료 조건 |
 
