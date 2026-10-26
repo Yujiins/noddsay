@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: nodyssey-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/nodyssey}
+    username: ${DB_USERNAME:nodyssey}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 1
+      connection-timeout: 3000
+  flyway:
+    enabled: true
+    clean-disabled: true
+    validate-on-migrate: true
+  sql:
+    init:
+      mode: never
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+  health:
+    diskspace:
+      enabled: false
+
+logging:
+  pattern:
+    level: '%5p [requestId=%X{requestId:-}]'

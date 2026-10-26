@@ -59,3 +59,5 @@ Windows 빌드는 `NODYSSEY > Switch To Windows` 다음 `NODYSSEY > Build Window
 - 커밋은 `type(scope): 변경 내용 (JIRA-KEY)` 형식을 사용한다. 설정한 훅이 Feature 브랜치에서 Jira 키를 추출한다.
 
 Jira 백로그에서 담당 이슈와 완료 조건을 확인한다. 세부 절차는 위 Git·Jira 컨벤션을 따른다.
+
+메인 서버의 실행 기반은 [Backend](Backend/README.md)에 있다. Java 21·Spring Boot·PostgreSQL 구성과 구현·검증 범위는 [백엔드 실행 안내](docs/development/backend-guide.md)를 참고한다.
