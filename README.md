@@ -1,40 +1,57 @@
-# S15P31A206
+# NODYSSEY
 
-NODYSSEY — 휴대폰 모션 인식으로 노를 젓는 Unity 웹 게임입니다. 1차 MVP는 2인 협동 랭킹전입니다.
+**신들도 당일배송을 원한다.** 휴대폰 카메라로 노젓는 동작을 인식해 배를 조작하는 Unity 웹 게임이다.
 
-## 브랜치 운영
+- 프로젝트: SSAFY `S15P31A206`
+- 전체 목표: 4인 / 2 vs 2 협동 대결
+- 1차 개발 범위: 2인 1팀 협동 랭킹전
+- 플랫폼: PC 브라우저 게임 + 플레이어별 휴대폰 웹
+- 현재 개발 단계: Unity 초기 프로젝트와 공통 구조를 구성했다. 실제 모션 인식·서버 연결·게임 화면은 후속 이슈에서 구현한다.
 
-- `master`: 최종 배포 및 안정 버전
-- `develop`: 개발 통합 및 기본 브랜치
-- 작업 브랜치: 최신 `develop`에서 생성하고 Jira Story 이슈 키를 포함합니다.
+## 빠른 시작
 
-초기 저장소 생성 이후 `master`과 `develop`에는 직접 Push하지 않고, 작업 브랜치에서 `develop`를 대상으로 MR을 생성하여 팀원 검토 후 병합합니다.
-
-## 작업 추적
-
-- Jira 백로그
-- 저장소 초기 설정 Task
-
-Git·Jira 협업 컨벤션 문서는 각각 S15P31A206-5, S15P31A206-6 Task의 작업 브랜치에서 작성하고 MR로 등록합니다.
-
-## 최초 개발 환경 설정
-
-Clone 후 저장소 폴더에서 한 번 실행합니다. Windows에서는 Git Bash를 사용합니다.
+1. Unity Hub에서 **Unity 6000.6.7f1**과 **Web Build Support**를 설치한다.
+2. 저장소를 clone한 뒤 Unity Hub의 `Add project from disk`에서 **저장소 최상위 폴더**를 추가한다.
+3. `Assets/_Project/Scenes/Bootstrap.unity`를 열고 Play로 확인한다. 첫 실행에는 패키지 준비와 에셋 임포트가 필요하다.
+4. Git Bash에서 아래 명령으로 협업 훅을 한 번 설정한다.
 
 ```bash
 bash scripts/setup-git-hooks.sh
 ```
 
-브랜치 이름의 Jira Story 키가 커밋 제목 끝에 자동으로 추가됩니다.
-예: `feature/S15P31A206-123-fe-login` → `feat(auth): 로그인 구현 (S15P31A206-123)`.
-커밋 작성 규칙은 [Git 협업 컨벤션](docs/git-convention.md#3-커밋-메시지-컨벤션)을 참고합니다.
+렌더링은 **Universal 3D / URP**를 사용한다. 상세한 설치·실행·폴더 사용법·웹 빌드는 [Unity 개발 안내](docs/development/unity-guide.md)를 참고한다.
 
-## Unity 개발 환경
+## 주요 폴더
 
-- **Unity 6000.6.7f1 + Web Build Support**
-- **Universal 3D / URP**, PC 브라우저용 Web 빌드
-- Unity Hub에서 **이 저장소 최상위 폴더**를 추가합니다.
-- 시작 씬: `Assets/_Project/Scenes/Bootstrap.unity`
-- [폴더 구조·기획안 적용 범위·실행·빌드 안내](docs/unity-setup.md)
+| 경로 | 용도 |
+| --- | --- |
+| `Assets/_Project/Scenes` | 시작 씬과 이후 레이스·테스트 씬 |
+| `Assets/_Project/Scripts` | Core·Gameplay·Motion·Networking·UI·Characters 영역별 C# 코드 |
+| `Assets/_Project/Prefabs` | 재사용할 배·캐릭터·UI 오브젝트 |
+| `Assets/_Project/Art`, `Assets/_Project/Audio` | 모델·이미지·애니메이션·이펙트·음원 |
+| `Assets/_Project/Settings`, `Assets/_Project/Editor` | 게임 규칙 데이터와 Editor 전용 초기화·빌드 도구 |
+| `Assets/Settings` | URP 템플릿의 렌더링 설정 |
+| `Packages`, `ProjectSettings` | 공유할 패키지 의존성과 Unity 공통 설정 |
+| `docs` | 기획·협업 규칙·개발 안내 |
+| `scripts`, `tests` | Git 협업 훅 설정과 관련 검증 스크립트 |
 
-폰 브라우저의 MediaPipe가 스트로크 이벤트를 만들고, 서버를 거쳐 Unity 게임에 전달하는 구성을 기준으로 합니다. 현재는 프로젝트 초기 기반이며 실제 모션 인식·서버 연동·게임 화면은 후속 이슈에서 구현합니다.
+`Library`, `Temp`, `Logs`, `UserSettings`, `Builds` 등 로컬 캐시와 빌드 결과는 Git에서 제외한다.
+
+## 문서 찾아보기
+
+- [전체 문서 안내](docs/README.md)
+- [게임 설계 v1 — 규칙·화면 순서·개발 범위](docs/planning/game-design-v1.md)
+- [클라이언트 구현 범위](docs/planning/client-scope.md)
+- [Unity 개발 안내 — 폴더·실행·빌드·협업](docs/development/unity-guide.md)
+- [Git 협업 컨벤션](docs/convention/git-convention.md)
+- [Jira 협업 컨벤션](docs/convention/jira-convention.md)
+
+## 협업과 작업 추적
+
+- `master`: 배포 가능한 안정 버전
+- `develop`: 개발 통합 브랜치
+- `feature/*`: 최신 `develop`에서 생성하는 Jira Story별 작업 브랜치
+- Feature 작업은 `develop` 대상 MR과 팀원 리뷰를 거쳐 반영한다.
+- 커밋은 `type(scope): 변경 내용 (JIRA-KEY)` 형식을 사용한다. 설정한 훅이 Feature 브랜치에서 Jira 키를 추출한다.
+
+Jira 백로그에서 담당 이슈와 완료 조건을 확인한다. 세부 절차는 위 Git·Jira 컨벤션을 따른다.
