@@ -42,3 +42,11 @@ await session.LogoutAsync(ct);
 시작 성공 직후 `RaceLogBuffer` 하나를 만들어 두 플레이어가 공유한다. 게임의 확정 이벤트에서 `Stroke`, `Tracking`, `Checkpoint`, `Reset`을 호출한다. 카메라 프레임마다 stroke를 만들지 않는다. 카메라 LOST→RESTORED 전환 시에만 Tracking을 기록한다. 타이머는 Stopwatch이며 판 전체 sequence는 0부터 배정된다. 로컬 `StrokeEvent`는 신규 1차 계약의 playerSlot/intensity01/confidence01/capturedAtMs를 사용한다.
 
 `ReadyBatches()`의 완성 배치를 플레이 중 전송할 수 있다. 도착 시 `Finish()`로 시간을 고정하고 마지막 배치를 확정한다. `LogApi.UploadAsync`는 같은 index/body를 최대 3회 시도하며 취소를 지원한다. 실패한 배치는 보관하고 제출 유예 안에 재호출한다. `ListAsync` 영수증으로 서버 수신 상태를 확인한다. 한 배치는 500개·256KiB 이하, 판당 최대 64배치/32,000이벤트다. 버퍼 한도 초과 시 판을 중단한다. 결과 제출 이후 새 배치를 추가하면 안 된다.
+
+## 결과·검증
+
+모든 배치를 수신한 뒤 `ResultApi.SubmitAsync(raceId, token, new SubmitResultRequest { durationMs = buffer.DurationMs, logBatchCount = batches.Count }, resultKey)`를 호출한다. 202는 접수 완료다. `WaitAsync(raceId, ct)`는 2초마다 PENDING을 조회하며 화면 종료/시간 제한에 맞춘 취소 토큰을 반드시 전달한다. 제출 응답이 유실되면 토큰·본문·키를 유지해 재호출한다. 검증 완료 후에도 최초 202 영수증을 반환하므로 최종 상태는 GET으로 읽는다.
+
+PostgreSQL의 PENDING 결과가 작업 큐다. 서버 재시작 후에도 처리하며 행 잠금 `SKIP LOCKED`로 중복 작업을 방지한다. 검증 내부 오류는 PENDING을 보존하고 30초 후 재시도한다. Redis는 필요 없다. 검증은 sequence/시간/체크포인트/리셋/추적 전환의 일관성과 제출 제한 시간을 확인한다. 잘못된 로그는 REJECTED, 품질 의심은 HELD이며 랭킹에서는 제외한다.
+
+품질 기준은 **개발 기본값**이다: 평균 confidence < 0.5, 플레이어별 1초 구간 stroke > 8, 두 플레이어 중 stroke 없음, 추적 LOST 중 stroke, 보고 시간 > 서버 경과시간+2초를 HELD로 둔다. 앞의 두 값은 `GAME_MIN_CONFIDENCE`, `GAME_MAX_STROKES_PER_SECOND`로 조정한다. 동기화율은 같은 방향·250ms 이내 1:1 짝의 `2×짝 수/전체 stroke`이며 판 규칙의 syncWindowMs를 사용한다. 물리·영상의 진위를 증명하는 부정행위 방지 장치는 아니므로 실제 게임 샘플로 임계값을 조정해야 한다.

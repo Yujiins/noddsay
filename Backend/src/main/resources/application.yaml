@@ -26,6 +26,8 @@ spring:
 app:
   game:
     response-key: ${GAME_RESPONSE_KEY:}
+    min-confidence: ${GAME_MIN_CONFIDENCE:0.5}
+    max-strokes-per-second: ${GAME_MAX_STROKES_PER_SECOND:8}
   auth:
     access-ttl: ${AUTH_ACCESS_TTL:PT15M}
     refresh-ttl: ${AUTH_REFRESH_TTL:P7D}
