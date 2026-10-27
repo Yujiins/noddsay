@@ -34,6 +34,7 @@ class GameIntegrationIT {
     @AfterEach void cleanup() {
         for(UUID user:users) {
             g.db.update("delete from noddsay.idempotency where user_id=?",user);
+            g.db.update("delete from noddsay.races where user_id=?",user);
             g.db.update("delete from noddsay.rooms where user_id=?",user);
             g.db.update("delete from noddsay.auth_sessions where user_id=?",user);
             g.db.update("delete from noddsay.teams where user_id=?",user);
@@ -71,5 +72,30 @@ class GameIntegrationIT {
         json(call("GET","/maps/missing/versions/1.0.0",null,a,null),404);
         json(call("GET","/maps/aegean-delivery/versions/garbage",null,a,null),422);
         assertThat(MapService.compareVersions("1.10.0","1.2.99")).isPositive();
+    }
+    JsonNode createRace(AuthDtos.AuthSession a) throws Exception {
+        g.db.update("update noddsay.maps set active=true where map_id='aegean-delivery'");
+        var room=json(call("POST","/rooms",null,a,UUID.randomUUID().toString()),201);
+        return json(call("POST","/rooms/"+room.get("roomId").asText()+"/races",Map.of("mapId","aegean-delivery","mapVersion","1.0.0","rulesVersion","1.0.0","clientVersion","0.1.0","platform","WINDOWS"),a,UUID.randomUUID().toString()),201);
+    }
+    @Test void raceStartReplayDoesNotResetClockAndCloseAborts() throws Exception {
+        var a=account();var b=account();var created=createRace(a);String id=created.get("race").get("raceId").asText();
+        String room=created.get("race").get("roomId").asText();
+        assertThat(g.db.queryForObject("select response from noddsay.idempotency where user_id=? and encrypted",String.class,a.user().userId())).doesNotContain(created.get("submissionToken").asText());
+        json(call("GET","/races/"+id,null,b,null),404);
+        String key=UUID.randomUUID().toString();var started=json(call("POST","/races/"+id+"/start",null,a,key),200);
+        assertThat(started.get("status").asText()).isEqualTo("RUNNING");
+        assertThat(json(call("POST","/races/"+id+"/start",null,a,key),200)).isEqualTo(started);
+        json(call("POST","/races/"+id+"/start",null,a,UUID.randomUUID().toString()),409);
+        json(call("DELETE","/rooms/"+room,null,a,null),204);
+        assertThat(json(call("GET","/races/"+id,null,a,null),200).get("status").asText()).isEqualTo("ABORTED");
+        assertThat(json(call("POST","/races/"+id+"/start",null,a,key),200)).isEqualTo(started);
+    }
+    @Test void readyExpirationPreventsStarting() throws Exception {
+        var a=account();var created=createRace(a);String id=created.get("race").get("raceId").asText();
+        g.db.update("update noddsay.races set ready_expires_at=now()-interval '1 second' where race_id=?",UUID.fromString(id));
+        json(call("POST","/races/"+id+"/start",null,a,UUID.randomUUID().toString()),409);
+        assertThat(json(call("GET","/rooms/current",null,a,null),200).get("room").get("currentRaceId").isNull()).isTrue();
+        assertThat(json(call("GET","/races/"+id,null,a,null),200).get("status").asText()).isEqualTo("EXPIRED");
     }
 }
