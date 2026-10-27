@@ -16,6 +16,7 @@ class GameIntegrationIT {
     @LocalServerPort int port;
     @Autowired GameSupport g;
     @Autowired AuthService auth;
+    @Autowired ResultWorker worker;
     final HttpClient http=HttpClient.newHttpClient();
     final List<UUID> users=new ArrayList<>();
     AuthDtos.AuthSession account() {
@@ -24,9 +25,13 @@ class GameIntegrationIT {
         users.add(user.userId()); return auth.login(new AuthDtos.LoginRequest(user.email(),"Test_password_123!"));
     }
     HttpResponse<String> call(String method,String path,Object body,AuthDtos.AuthSession session,String key) throws Exception {
+        return call(method,path,body,session,key,null);
+    }
+    HttpResponse<String> call(String method,String path,Object body,AuthDtos.AuthSession session,String key,String raceToken) throws Exception {
         var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/v1"+path));
         if(session!=null) b.header("Authorization","Bearer "+session.accessToken());
         if(key!=null) b.header("Idempotency-Key",key);
+        if(raceToken!=null) b.header("X-Race-Token",raceToken);
         if(body!=null) b.header("Content-Type","application/json");
         return http.send(b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(g.encode(body))).build(),HttpResponse.BodyHandlers.ofString());
     }
@@ -112,5 +117,32 @@ class GameIntegrationIT {
         json(call("POST","/races/"+id+"/abort",Map.of("reason","USER_EXIT"),a,null),200);
         assertThat(json(call("PUT",path,logPayload(),a,null),200)).isEqualTo(receipt);
         json(call("PUT","/races/"+id+"/log-batches/1",logPayload(),a,null),409);
+    }
+    Object rankedLogPayload() {
+        return Map.of("schemaVersion",1,"events",List.of(
+            Map.of("type","STROKE","sequence",0,"elapsedMs",10,"playerSlot",1,"direction","FORWARD","intensity01",0.5,"confidence01",0.9),
+            Map.of("type","STROKE","sequence",1,"elapsedMs",20,"playerSlot",2,"direction","FORWARD","intensity01",0.5,"confidence01",0.9),
+            Map.of("type","CHECKPOINT","sequence",2,"elapsedMs",100,"checkpointId","CP1"),
+            Map.of("type","CHECKPOINT","sequence",3,"elapsedMs",200,"checkpointId","FINISH")));
+    }
+    @Test void durableResultValidationFreezesLogsAndReplaysOriginalReceipt() throws Exception {
+        var a=account();var created=createRace(a);String id=created.get("race").get("raceId").asText(),token=created.get("submissionToken").asText(),path="/races/"+id+"/result",key=UUID.randomUUID().toString();
+        var body=Map.of("durationMs",200,"logBatchCount",1);
+        json(call("GET",path,null,a,null),404);
+        json(call("POST","/races/"+id+"/start",null,a,UUID.randomUUID().toString()),200);
+        json(call("POST",path,body,a,key,"wrong-token"),403);
+        json(call("POST",path,body,a,key,token),409);
+        json(call("PUT","/races/"+id+"/log-batches/0",rankedLogPayload(),a,null),200);
+        var receipt=json(call("POST",path,body,a,key,token),202);
+        assertThat(receipt.get("status").asText()).isEqualTo("PENDING");
+        assertThat(json(call("GET",path,null,a,null),200).get("status").asText()).isEqualTo("PENDING");
+        json(call("PUT","/races/"+id+"/log-batches/1",rankedLogPayload(),a,null),409);
+        assertThat(worker.processOne()).isTrue();
+        var result=json(call("GET",path,null,a,null),200);
+        assertThat(result.get("status").asText()).isEqualTo("ACCEPTED");assertThat(result.get("syncRate").asDouble()).isEqualTo(1.0);
+        assertThat(json(call("POST",path,body,a,key,token),202)).isEqualTo(receipt);
+        assertThat(json(call("POST",path,body,a,UUID.randomUUID().toString(),token),202)).isEqualTo(receipt);
+        json(call("POST",path,Map.of("durationMs",201,"logBatchCount",1),a,key,token),409);
+        assertThat(g.db.queryForObject("select count(*) from noddsay.race_results where race_id=?",Integer.class,UUID.fromString(id))).isEqualTo(1);
     }
 }
