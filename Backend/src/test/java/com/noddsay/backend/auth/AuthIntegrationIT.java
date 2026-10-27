@@ -244,7 +244,8 @@ class AuthIntegrationIT {
         assertThat(json(get("/api/v1/users/me?userId=" + rightUser.get("userId").asText(), access(leftSession))))
                 .isEqualTo(leftUser);
         assertThat(json(get("/api/v1/users/me", access(rightSession)))).isEqualTo(rightUser);
-        for (String path : new String[]{"/api/v1/rooms/current", "/actuator/env", "/actuator/configprops"}) {
+        assertThat(json(get("/api/v1/rooms/current", access(leftSession))).get("room").isNull()).isTrue();
+        for (String path : new String[]{"/actuator/env", "/actuator/configprops"}) {
             error(get(path, access(leftSession)), 403, "ACCESS_DENIED");
         }
     }
