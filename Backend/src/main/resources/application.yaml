@@ -34,6 +34,7 @@ app:
     requests-per-minute: ${AUTH_REQUESTS_PER_MINUTE:60}
 
 server:
+  forward-headers-strategy: native
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8080}
   shutdown: graceful
