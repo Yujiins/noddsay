@@ -37,6 +37,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaderboards").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()
                         .requestMatchers("/api/v1/rooms", "/api/v1/rooms/**").authenticated()
                         .requestMatchers("/api/v1/races/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/maps", "/api/v1/maps/**").authenticated()
