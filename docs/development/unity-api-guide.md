@@ -26,3 +26,7 @@ await session.LogoutAsync(ct);
 ## 방 연동
 
 `new RoomApi(session)`의 `CreateAsync(Guid key)`, `CurrentAsync()`, `GetAsync(Guid roomId)`, `CloseAsync(Guid roomId)`를 사용한다. 생성 키는 버튼 클릭 때 한 번 만들고 응답 유실 시 같은 키로 재시도한다. 중복 클릭마다 새 키를 만들지 않는다. 현재 방이 없으면 `CurrentRoom.room`은 null이다. 방 ID와 계정은 서버가 결정하고 1P/2P 카메라 배정은 로컬에서 처리한다. 종료·로그아웃 시 해당 세션이 만든 방은 CLOSED가 된다.
+
+## 맵 연동
+
+`MapApi.ListAsync()`는 활성 맵만, `GetAsync(mapId, mapVersion)`은 과거·비활성 버전도 조회한다. 화면은 빈 목록을 처리해야 한다. V5의 `aegean-delivery`는 **비활성 참고 데이터**다. `AegeanDelivery` 씬 제작·빌드 등록 후 팀이 검증한 체크포인트/규칙으로 새 버전을 등록하고 활성화해야 한다. 발행한 버전의 정의는 수정하지 않고 새 버전을 추가한다. 서버는 판 생성 시 정의 전체를 복사해 이후 카탈로그 변경의 영향을 차단한다.

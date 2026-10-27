@@ -62,4 +62,14 @@ class GameIntegrationIT {
         json(call("DELETE","/rooms/"+next.get("roomId").asText(),null,a,null),204);
         json(call("POST","/rooms",null,a,null),400);
     }
+    @Test void mapCatalogRequiresAuthAndPreservesInactiveVersions() throws Exception {
+        var a=account(); json(call("GET","/maps",null,null,null),401);
+        assertThat(json(call("GET","/maps",null,a,null),200).get("maps").isArray()).isTrue();
+        var map=json(call("GET","/maps/aegean-delivery/versions/1.0.0",null,a,null),200);
+        assertThat(map.get("rules").get("raceTimeoutMs").asLong()).isEqualTo(300000);
+        assertThat(map.get("checkpoints").size()).isEqualTo(2);
+        json(call("GET","/maps/missing/versions/1.0.0",null,a,null),404);
+        json(call("GET","/maps/aegean-delivery/versions/garbage",null,a,null),422);
+        assertThat(MapService.compareVersions("1.10.0","1.2.99")).isPositive();
+    }
 }
