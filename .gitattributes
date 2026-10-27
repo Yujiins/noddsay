@@ -8,3 +8,6 @@ tests/*.sh text eol=lf
 *.unity text eol=lf
 *.prefab text eol=lf
 *.asset text eol=lf
+
+# Synty TerrainData is binary; preserve its bytes during checkout and commit.
+Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle/Terrain/Terrain_Tropical_01.asset binary
