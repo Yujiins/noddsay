@@ -145,4 +145,32 @@ class GameIntegrationIT {
         json(call("POST",path,Map.of("durationMs",201,"logBatchCount",1),a,key,token),409);
         assertThat(g.db.queryForObject("select count(*) from noddsay.race_results where race_id=?",Integer.class,UUID.fromString(id))).isEqualTo(1);
     }
+    UUID seedRanking(AuthDtos.AuthSession a,long duration,double sync,String time,String status) throws Exception {
+        var created=createRace(a);UUID race=UUID.fromString(created.get("race").get("raceId").asText()),result=UUID.randomUUID();
+        var at=java.sql.Timestamp.from(java.time.Instant.parse(time));
+        g.db.update("insert into noddsay.race_results(result_id,race_id,team_id,map_id,map_version,rules_version,status,duration_ms,batch_count,body_hash,submitted_at,next_attempt_at,validated_at,sync_rate,player1_strokes,player2_strokes) values (?,?,?,'aegean-delivery','1.0.0','1.0.0',?,?,1,?,?,?, ?,?,1,1)",result,race,a.user().teamId(),status,duration,"0".repeat(64),at,at,at,sync);
+        g.db.update("update noddsay.races set status='FINISHED' where race_id=?",race);
+        g.db.update("update noddsay.rooms set status='CLOSED',current_race_id=null where room_id=?",UUID.fromString(created.get("race").get("roomId").asText()));
+        return result;
+    }
+    @Test void rankingsUseTeamBestAndSeoulBoundariesWithPersonalNeighbors() throws Exception {
+        var a=account();var b=account();
+        seedRanking(a,50,1,"2020-01-05T14:59:59Z","ACCEPTED");
+        UUID best=seedRanking(a,100,0.5,"2020-01-05T15:00:00Z","ACCEPTED");
+        seedRanking(a,200,1,"2020-01-06T01:00:00Z","ACCEPTED");
+        seedRanking(b,100,1,"2020-01-06T01:00:00Z","ACCEPTED");
+        seedRanking(b,1,1,"2020-01-06T02:00:00Z","HELD");
+        String query="/leaderboards?mapId=aegean-delivery&mapVersion=1.0.0&rulesVersion=1.0.0&period=WEEKLY&date=2020-01-08&limit=1";
+        var board=json(call("GET",query,null,a,null),200);
+        assertThat(board.get("periodStart").asText()).isEqualTo("2020-01-05T15:00:00Z");
+        assertThat(board.get("periodEnd").asText()).isEqualTo("2020-01-12T15:00:00Z");
+        assertThat(board.get("entries").size()).isEqualTo(1);
+        assertThat(board.get("entries").get(0).get("teamId").asText()).isEqualTo(b.user().teamId().toString());
+        assertThat(board.get("myEntry").get("resultId").asText()).isEqualTo(best.toString());
+        assertThat(board.get("myEntry").get("rank").asLong()).isEqualTo(2);
+        assertThat(board.get("neighbors").size()).isEqualTo(1);
+        assertThat(json(call("GET",query,null,null,null),200).get("myEntry").isNull()).isTrue();
+        json(call("GET",query.replace("WEEKLY","ALL_TIME"),null,a,null),400);
+        json(call("GET",query.replace("2020-01-08","2020-02-30"),null,a,null),400);
+    }
 }
