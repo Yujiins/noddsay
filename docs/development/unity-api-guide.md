@@ -36,3 +36,9 @@ await session.LogoutAsync(ct);
 `RaceApi.CreateAsync(roomId, request, createKey)` 응답의 `submissionToken`은 메모리에만 보관한다. 씬/카메라 준비를 마친 뒤 `StartAsync(raceId, startKey)`를 호출하고 성공 응답 직후 로컬 단조 증가 타이머를 시작한다. READY는 5분, 기본 플레이는 300초, 제출 유예는 30초다. 생성 키와 시작 키는 각각 별도로 고정한다. `GetAsync` 응답에는 제출 토큰이 없다. 앱을 재시작해 타이머/로그를 잃었다면 `AbortAsync(raceId, "CLIENT_RESTART")` 후 새 판을 만든다.
 
 판 생성에는 서버 환경변수 `GAME_RESPONSE_KEY`가 필요하다. 암호학적 난수 32바이트를 Base64로 인코딩한 값이며 저장소·로그에 넣지 않는다. 동일한 DB를 쓰는 서버가 같은 키를 유지해야 응답 유실 후 제출 토큰을 복원할 수 있다. 키가 없으면 판 생성만 `503 GAME_KEY_NOT_CONFIGURED`로 중단된다. DB에는 제출 토큰 SHA-256 및 AES-256-GCM으로 암호화한 생성 응답만 보관한다. 테스트 코드의 고정 키는 테스트 전용이다.
+
+## 로그 수집·업로드
+
+시작 성공 직후 `RaceLogBuffer` 하나를 만들어 두 플레이어가 공유한다. 게임의 확정 이벤트에서 `Stroke`, `Tracking`, `Checkpoint`, `Reset`을 호출한다. 카메라 프레임마다 stroke를 만들지 않는다. 카메라 LOST→RESTORED 전환 시에만 Tracking을 기록한다. 타이머는 Stopwatch이며 판 전체 sequence는 0부터 배정된다. 로컬 `StrokeEvent`는 신규 1차 계약의 playerSlot/intensity01/confidence01/capturedAtMs를 사용한다.
+
+`ReadyBatches()`의 완성 배치를 플레이 중 전송할 수 있다. 도착 시 `Finish()`로 시간을 고정하고 마지막 배치를 확정한다. `LogApi.UploadAsync`는 같은 index/body를 최대 3회 시도하며 취소를 지원한다. 실패한 배치는 보관하고 제출 유예 안에 재호출한다. `ListAsync` 영수증으로 서버 수신 상태를 확인한다. 한 배치는 500개·256KiB 이하, 판당 최대 64배치/32,000이벤트다. 버퍼 한도 초과 시 판을 중단한다. 결과 제출 이후 새 배치를 추가하면 안 된다.
