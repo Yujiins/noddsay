@@ -98,4 +98,19 @@ class GameIntegrationIT {
         assertThat(json(call("GET","/rooms/current",null,a,null),200).get("room").get("currentRaceId").isNull()).isTrue();
         assertThat(json(call("GET","/races/"+id,null,a,null),200).get("status").asText()).isEqualTo("EXPIRED");
     }
+    Object logPayload() { return Map.of("schemaVersion",1,"events",List.of(Map.of("type","CHECKPOINT","sequence",0,"elapsedMs",100,"checkpointId","CP1"),Map.of("type","CHECKPOINT","sequence",1,"elapsedMs",200,"checkpointId","FINISH"))); }
+    @Test void logBatchesAreImmutableAndCanBeReplayedAfterAbort() throws Exception {
+        var a=account();var created=createRace(a);String id=created.get("race").get("raceId").asText();String path="/races/"+id+"/log-batches/0";
+        json(call("PUT",path,logPayload(),a,null),409);
+        json(call("POST","/races/"+id+"/start",null,a,UUID.randomUUID().toString()),200);
+        var receipt=json(call("PUT",path,logPayload(),a,null),200);
+        assertThat(json(call("PUT",path,logPayload(),a,null),200)).isEqualTo(receipt);
+        var changed=g.node(logPayload());((tools.jackson.databind.node.ObjectNode)changed.get("events").get(0)).put("elapsedMs",101);
+        json(call("PUT",path,changed,a,null),409);
+        json(call("PUT","/races/"+id+"/log-batches/64",logPayload(),a,null),422);
+        assertThat(json(call("GET","/races/"+id+"/log-batches",null,a,null),200).get("batches").size()).isEqualTo(1);
+        json(call("POST","/races/"+id+"/abort",Map.of("reason","USER_EXIT"),a,null),200);
+        assertThat(json(call("PUT",path,logPayload(),a,null),200)).isEqualTo(receipt);
+        json(call("PUT","/races/"+id+"/log-batches/1",logPayload(),a,null),409);
+    }
 }

@@ -5,22 +5,19 @@ namespace Noddsay.Motion
     public enum OarSide { Left, Right }
     public enum StrokeDirection { Forward, Backward }
 
-    // Proposed DTO. Agree the wire format with the mobile-web and server teams.
+    // Local camera -> game event for the two-player desktop MVP.
     // Camera frames and raw photos are not part of a motion event.
     [Serializable]
     public sealed class StrokeEvent
     {
         public int schemaVersion = 1;
-        public string roomId;
-        public string playerId;
-        public int teamIndex;
-        public OarSide side;
+        public int playerSlot;
         public StrokeDirection direction;
         // Calibrated motion intensity [0, 1], not measured physical force.
-        public float strength01;
-        public float angleDegrees;
-        // Unix milliseconds after phone/server clock synchronization.
-        public long serverTimeMs;
+        public float intensity01;
+        public float confidence01;
+        // Monotonic capture clock, not a wall clock or server timestamp.
+        public long capturedAtMs;
         public long sequence;
     }
 }
