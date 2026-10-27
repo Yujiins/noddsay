@@ -15,6 +15,7 @@
 /.vscode/
 /.idea/
 *.csproj
+!/tests/UnityApi/UnityApi.Tests.csproj
 *.sln
 *.slnx
 *.user

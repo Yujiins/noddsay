@@ -12,10 +12,17 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler({org.springframework.web.bind.MissingRequestValueException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    ResponseEntity<ApiError> invalidParameter(HttpServletRequest request) {
+        return response(400,"MALFORMED_REQUEST","필수 헤더 또는 요청 파라미터를 확인하세요.",request);
+    }
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiError> api(ApiException error, HttpServletRequest request) {
-        return ResponseEntity.status(error.status()).body(new ApiError(error.code(), error.getMessage(),
-                (String) request.getAttribute(RequestIdFilter.ATTRIBUTE), error.details()));
+        var response=ResponseEntity.status(error.status());
+        if("REQUEST_IN_PROGRESS".equals(error.code())) response.header("Retry-After","1");
+        return response.body(new ApiError(error.code(), error.getMessage(),
+                (String) request.getAttribute(RequestIdFilter.ATTRIBUTE), error.details(),error.context()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
