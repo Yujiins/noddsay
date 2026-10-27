@@ -54,3 +54,7 @@ PostgreSQL의 PENDING 결과가 작업 큐다. 서버 재시작 후에도 처리
 ## 랭킹
 
 `new LeaderboardApi(api, session).GetAsync(mapId, mapVersion, rulesVersion, "DAILY")`로 Top 3·내 순위·주변 ±2팀을 받는다. 세션 없이 생성하면 익명 Top 조회다. `WEEKLY`는 한국 시각 월요일 0시 기준, `ALL_TIME`은 date를 보내지 않는다. 순위는 검증 통과한 결과 중 팀 최고 하나를 시간 오름차순→싱크율 내림차순→제출 시각→resultId 순으로 정렬한다. 내 기록이 없으면 myEntry는 null이다. PENDING 결과가 ACCEPTED로 바뀐 뒤 랭킹을 다시 조회한다.
+
+## 앱 다운로드 정보
+
+`ReleaseApi.LatestAsync("WINDOWS", "X64")`는 실제 등록·활성화·게시된 빌드만 반환한다. 비로그인 호출이며 404 RELEASE_NOT_FOUND는 아직 게시 빌드가 없다는 뜻이다. 버전은 세 숫자를 수치 비교한다(1.10.0 > 1.2.0). 다운로드 UI/호스팅/설치·자동 업데이트는 별도다. 내려받은 파일은 작업 스레드에서 `ReleaseApi.VerifyFile(path, release)`로 길이와 SHA-256을 확인한 뒤 사용한다. 메타데이터는 `noddsay.client_releases`에 실제 파일의 HTTPS URL·해시·바이트 크기·게시 시각으로 등록한다. 운영 설치 파일은 이 변경에서 생성하거나 게시하지 않는다.

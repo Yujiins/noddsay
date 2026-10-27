@@ -173,4 +173,15 @@ class GameIntegrationIT {
         json(call("GET",query.replace("WEEKLY","ALL_TIME"),null,a,null),400);
         json(call("GET",query.replace("2020-01-08","2020-02-30"),null,a,null),400);
     }
+    @Test void releasesOnlyExposePublishedActiveBuildsInNumericVersionOrder() throws Exception {
+        String platform="MACOS",arch="ARM64",prefix="99998.";
+        try {
+            g.db.update("insert into noddsay.client_releases values (?,?,?,'https://example.invalid/test.zip',?,10,now()-interval '1 day',true)",platform,arch,prefix+"2.0","0".repeat(64));
+            g.db.update("insert into noddsay.client_releases values (?,?,?,'https://example.invalid/test.zip',?,10,now()-interval '1 day',true)",platform,arch,prefix+"10.0","0".repeat(64));
+            g.db.update("insert into noddsay.client_releases values (?,?,?,'https://example.invalid/test.zip',?,10,now()+interval '1 day',true)",platform,arch,prefix+"11.0","0".repeat(64));
+            var result=json(call("GET","/client-releases/latest?platform=MACOS&architecture=ARM64",null,null,null),200);
+            assertThat(result.get("version").asText()).isEqualTo(prefix+"10.0");
+            json(call("GET","/client-releases/latest?platform=LINUX&architecture=X64",null,null,null),422);
+        } finally { g.db.update("delete from noddsay.client_releases where platform=? and architecture=? and version in (?,?,?)",platform,arch,prefix+"2.0",prefix+"10.0",prefix+"11.0"); }
+    }
 }
