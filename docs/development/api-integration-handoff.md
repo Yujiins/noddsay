@@ -1,22 +1,24 @@
 # 1차 MVP API 구현 인계 — 2026-10-27
 
-최신 `origin/develop` `378ad8b`에서 시작해 아래 순서로 누적 브랜치를 만들었다. 모든 브랜치를 커밋·푸시했으며 MR 생성·develop 병합·운영 배포는 하지 않았다. Jira는 코드·검증 완료와 MR 대기를 구분해 진행 중으로 유지한다.
+작업 시작 당시 최신 `origin/develop` `378ad8b`에서 아래 순서로 누적 브랜치를 만들었다. 모든 브랜치를 커밋·푸시하고 9개 MR을 `develop` 대상으로 생성했다. 사용자 리뷰·수동 병합 대기 상태이며 자동 병합·develop 병합·운영 배포는 하지 않았다. Jira에도 각 MR 링크를 연결하고 진행 중으로 유지한다.
 
 ## MR 방법과 브랜치
 
-**전체를 한 번에 MR하려면 마지막 `feature/S15P31A206-123-api-integration` → `develop`으로 생성한다.** 마지막 브랜치에 아래 모든 구현과 최종 계약 보정이 들어 있다. 기능별로 검토·병합하려면 표 순서를 따르고, 앞선 커밋의 이력을 유지하도록 중간 MR의 squash를 끈다. 중간 브랜치만 배포하면 최종 오류 계약 보정과 통합 호출 클래스가 빠지므로 실제 게임 연결은 마지막 누적 상태를 기준으로 한다.
+**아래 표 순서대로 !37 → !45를 Merge commit 방식으로 병합한다. 모든 MR의 대상은 `develop`이고 squash는 꺼 두었다.** 선행 MR을 병합하면 후속 MR의 diff에서 이미 반영한 변경이 제외된다. 마지막 브랜치에 모든 구현과 최종 계약 보정이 들어 있으므로 실제 게임 연결은 마지막 누적 상태를 기준으로 한다. 소스 브랜치 자동 삭제도 꺼 두었으며 전체 병합 후 정리할 수 있다.
 
-| 순서 | Jira | 브랜치 | 주요 변경 |
-| --- | --- | --- | --- |
-| 1 | 117 | `feature/S15P31A206-117-unity-api-client` | 공통 HTTP·인증 서비스·동시 갱신·Windows DPAPI |
-| 2 | 96 | `feature/S15P31A206-96-room-api` | 방 4개 API·세션별 로그아웃 연계·RoomApi |
-| 3 | 118 | `feature/S15P31A206-118-map-api` | 맵 목록·버전 상세·MapApi |
-| 4 | 119 | `feature/S15P31A206-119-race-api` | 판 생성·시작·중단·조회·암호화 멱등 응답 |
-| 5 | 97 | `feature/S15P31A206-97-race-logs` | 로그 수집·불변 배치·PUT 재시도·영수증 |
-| 6 | 120 | `feature/S15P31A206-120-race-results` | 결과 202 접수·PG 영속 검증 작업·폴링 |
-| 7 | 121 | `feature/S15P31A206-121-leaderboard-api` | 팀 최고·한국 시각 기간·개인/주변 순위 |
-| 8 | 122 | `feature/S15P31A206-122-release-api` | 게시 빌드 메타데이터·파일 체크섬 검증 |
-| 9 | 123 | `feature/S15P31A206-123-api-integration` | GameSessionClient·오류 계약·만료/경합 보정·종단 검증 |
+MR 생성 시점의 최신 `origin/develop`은 `ab28754`다. 새로 반영된 Nginx IP 전달·DB 백업 변경과 9개 브랜치의 Git 병합 충돌이 없음을 `git merge-tree --write-tree`로 확인했다. 이 확인은 새 develop과 합친 상태의 런타임 테스트를 의미하지 않는다. 아래 검증 기록은 각 브랜치 구현 시 수행한 로컬 검증이며 GitLab CI 실행 결과는 아니다.
+
+| 순서 | Jira | MR | 브랜치 | 주요 변경 |
+| --- | --- | --- | --- | --- |
+| 1 | 117 | !37 | `feature/S15P31A206-117-unity-api-client` | 공통 HTTP·인증 서비스·동시 갱신·Windows DPAPI |
+| 2 | 96 | !38 | `feature/S15P31A206-96-room-api` | 방 4개 API·세션별 로그아웃 연계·RoomApi |
+| 3 | 118 | !39 | `feature/S15P31A206-118-map-api` | 맵 목록·버전 상세·MapApi |
+| 4 | 119 | !40 | `feature/S15P31A206-119-race-api` | 판 생성·시작·중단·조회·암호화 멱등 응답 |
+| 5 | 97 | !41 | `feature/S15P31A206-97-race-logs` | 로그 수집·불변 배치·PUT 재시도·영수증 |
+| 6 | 120 | !42 | `feature/S15P31A206-120-race-results` | 결과 202 접수·PG 영속 검증 작업·폴링 |
+| 7 | 121 | !43 | `feature/S15P31A206-121-leaderboard-api` | 팀 최고·한국 시각 기간·개인/주변 순위 |
+| 8 | 122 | !44 | `feature/S15P31A206-122-release-api` | 게시 빌드 메타데이터·파일 체크섬 검증 |
+| 9 | 123 | !45 | `feature/S15P31A206-123-api-integration` | GameSessionClient·오류 계약·만료/경합 보정·종단 검증 |
 
 ## 구현 범위와 실행 조건
 
