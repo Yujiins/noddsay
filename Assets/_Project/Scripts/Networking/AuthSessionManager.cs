@@ -25,6 +25,7 @@ namespace Noddsay.Networking
         private AuthSession current;
         private long identityVersion;
         public User CurrentUser { get { lock (sync) return current?.user; } }
+        internal long IdentityVersion { get { lock (sync) return identityVersion; } }
         public AuthSessionManager(ApiClient api, IRefreshTokenStore store = null)
         { this.api = api; auth = new AuthApi(api); this.store = store ?? new MemoryRefreshTokenStore(); }
 
@@ -69,9 +70,7 @@ namespace Noddsay.Networking
             object snapshot = body == null ? null : JToken.FromObject(body);
             try
             {
-                var result = await api.SendAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, cancellation).ConfigureAwait(false);
-                CheckIdentity(version);
-                return result;
+                return await SendBoundAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, version, cancellation).ConfigureAwait(false);
             }
             catch (ApiException e) when (e.StatusCode == 401 && e.Error?.code == "ACCESS_TOKEN_EXPIRED")
             {
@@ -92,9 +91,22 @@ namespace Noddsay.Networking
                     access = current.accessToken;
                 }
                 finally { gate.Release(); }
-                var result = await api.SendAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, cancellation).ConfigureAwait(false);
-                CheckIdentity(version);
-                return result;
+                return await SendBoundAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, version, cancellation).ConfigureAwait(false);
+            }
+        }
+        private async Task<T> SendBoundAsync<T>(string method, string path, object body, string access, string key, string raceToken, long version, CancellationToken ct)
+        {
+            try
+            {
+                var result = await api.SendAsync<T>(method, path, body, access, key, raceToken, ct).ConfigureAwait(false);
+                CheckIdentity(version); return result;
+            }
+            catch (ApiException e) when ((e.StatusCode == 401 && e.Error?.code != "ACCESS_TOKEN_EXPIRED") || e.Error?.code == "ACCOUNT_DISABLED")
+            {
+                await gate.WaitAsync().ConfigureAwait(false);
+                try { lock (sync) { if (version == identityVersion && current?.accessToken == access) Clear(); } }
+                finally { gate.Release(); }
+                throw;
             }
         }
         private void CheckIdentity(long version)

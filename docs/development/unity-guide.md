@@ -1,6 +1,6 @@
 # noddsay Unity 개발 안내
 
-> 이 안내는 현재 저장소의 Windows 빌드 구성을 설명한다. [최신 MVP 범위](../planning/mvp-scope.md)의 실제 카메라·백엔드 연동은 후속 구현에서 검증한다. 서버 연동 초안은 [API 계약](../api/mvp-api-contract.md)을 참고한다.
+> 이 안내는 Windows 빌드 구성을 설명한다. [API 호출 계층](unity-api-guide.md)은 구현·로컬 검증했으며 카메라·물리·게임 UI에서 호출하는 연결은 별도다. [API 계약](../api/mvp-api-contract.md)과 [MR 인계표](api-integration-handoff.md)를 참고한다.
 
 ## 개발 환경
 

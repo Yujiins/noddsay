@@ -1,6 +1,6 @@
 # Unity API 호출 계층
 
-Story 117. 화면에서 직접 HTTP 요청을 만들지 않고 `Noddsay.Networking`의 공통 클라이언트와 서비스 클래스를 사용한다. 운영 인프라·씬·카메라·물리 구현은 포함하지 않는다.
+Story 117부터 123까지의 호출 계층이다. [기능별 Jira·브랜치](api-integration-handoff.md)를 참고한다. 화면에서 직접 HTTP 요청을 만들지 않고 `Noddsay.Networking`의 공통 클라이언트와 서비스 클래스를 사용한다. 운영 인프라·씬·카메라·물리 구현은 포함하지 않는다. 아래 운영 URL은 해당 브랜치가 배포된 뒤 사용하며 로컬 검증은 loopback API를 지정한다.
 
 ```csharp
 var api = new ApiClient("https://noddsay.example.com/api/v1");
@@ -58,3 +58,33 @@ PostgreSQL의 PENDING 결과가 작업 큐다. 서버 재시작 후에도 처리
 ## 앱 다운로드 정보
 
 `ReleaseApi.LatestAsync("WINDOWS", "X64")`는 실제 등록·활성화·게시된 빌드만 반환한다. 비로그인 호출이며 404 RELEASE_NOT_FOUND는 아직 게시 빌드가 없다는 뜻이다. 버전은 세 숫자를 수치 비교한다(1.10.0 > 1.2.0). 다운로드 UI/호스팅/설치·자동 업데이트는 별도다. 내려받은 파일은 작업 스레드에서 `ReleaseApi.VerifyFile(path, release)`로 길이와 SHA-256을 확인한 뒤 사용한다. 메타데이터는 `noddsay.client_releases`에 실제 파일의 HTTPS URL·해시·바이트 크기·게시 시각으로 등록한다. 운영 설치 파일은 이 변경에서 생성하거나 게시하지 않는다.
+
+## 전체 게임 호출 흐름
+
+로그인마다 `GameSessionClient`를 새로 만든다. 이전 로그인에 속한 인스턴스로 요청하면 차단된다. 클래스는 생성/시작/제출 키와 고정된 제출 본문을 유지하므로 네트워크 오류 후 **같은 인스턴스의 같은 메서드**를 재호출한다.
+
+```csharp
+var game = new GameSessionClient(session);
+await game.PrepareAsync(selectedMap, UnityEngine.Application.version, "WINDOWS", ct);
+// 씬 로드·카메라 준비 완료 후 시작 버튼에서:
+await game.StartAsync(ct);
+
+// 아래 호출은 실제 게임 콜백에 연결한다. 카메라 프레임 루프에서 호출하지 않는다.
+game.Logs.Stroke(1, "FORWARD", intensity01, confidence01);
+game.Logs.Tracking(2, "LOST");
+game.Logs.Tracking(2, "RESTORED");
+game.Logs.Checkpoint(checkpointId);
+game.Logs.Reset("OUT_OF_BOUNDS", lastCheckpointId);
+
+// 마지막 FINISH 체크포인트를 기록한 뒤 도착 콜백에서:
+var receipt = await game.CompleteAsync(ct); // 마지막 배치 포함 업로드 → 202 제출
+var result = await game.WaitForResultAsync(ct); // 화면 종료·조회 제한에 맞춰 ct 취소
+var ranking = await new LeaderboardApi(api, session).GetAsync(
+    result.mapId, result.mapVersion, result.rulesVersion, "DAILY", ct: ct);
+await game.CloseAsync(ct);
+await session.LogoutAsync(ct);
+```
+
+예시는 호출 위치 설명이며 UI·체크포인트 충돌 판정 코드는 포함하지 않는다. 다음 판은 결과 접수 후 `PrepareAsync`를 다시 호출한다. 진행 중 나가기에는 `AbortAsync("USER_EXIT")`, 앱 재실행 후 남은 판 정리에는 `RecoverAfterRestartAsync`를 호출한다. 앱 재실행 시 이전 타이머/로그를 복원해 이어서 제출하지 않는다. 인증 만료를 제외한 4xx는 자동 반복하지 말고 오류 code에 맞게 화면에서 처리한다. `link.xml`은 관리 코드 스트리핑 시 JSON DTO 필드를 보존한다.
+
+독립 SDK 검사: `dotnet run --project tests/UnityApi`. 실제 HTTP 흐름 검사는 **활성 테스트 맵이 있는 별도 DB**로 백엔드를 실행한 후 `NODDSAY_TEST_API_URL=http://127.0.0.1:18080/api/v1`을 지정해 같은 명령을 실행한다. loopback만 허용하며 합성 계정을 생성한다. `GameIntegrationIT`는 실제 DB에서 자신이 만든 계정/방/판/결과를 정리하고 맵 활성 상태를 복원한다.

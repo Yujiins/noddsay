@@ -18,7 +18,7 @@ public class MapService {
         if(id==null || !id.matches("[a-z0-9][a-z0-9-]{0,63}")) throw error(422,"VALIDATION_FAILED");
         version(version);
         var rows=g.db.query("select definition,active from noddsay.maps where map_id=? and map_version=?",(rs,i)->definition(rs.getString(1),rs.getBoolean(2)),id,version);
-        if(rows.isEmpty()) throw error(404,"MAP_NOT_FOUND"); return rows.getFirst();
+        if(rows.isEmpty()) throw error(404,"RESOURCE_NOT_FOUND"); return rows.getFirst();
     }
     private JsonNode definition(String json,boolean active) { var n=(ObjectNode)g.parse(json); n.put("isActive",active); return n; }
     public static void version(String s) { if(s==null || s.length()>64 || !s.matches("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")) throw error(422,"VALIDATION_FAILED"); }

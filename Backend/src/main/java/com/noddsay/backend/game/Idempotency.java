@@ -17,12 +17,20 @@ public class Idempotency {
     private final GameSupport g;
     private final String encryptionKey;
     public Idempotency(GameSupport g,@Value("${app.game.response-key:}") String key) { this.g=g; encryptionKey=key; }
+    public <T> T guarded(com.noddsay.backend.auth.AuthDtos.Principal p,String operation,String key,Supplier<T> action) {
+        UUID id=uuid(key);
+        return g.transaction(()->{
+            long lock=Long.parseUnsignedLong(sha(p.userId()+" "+operation+" "+id).substring(0,16),16);
+            if(!Boolean.TRUE.equals(g.db.queryForObject("select pg_try_advisory_xact_lock(?)",Boolean.class,lock))) throw error(409,"REQUEST_IN_PROGRESS");
+            return g.write(p,action);
+        });
+    }
     // Caller holds a transaction and the user's account lock. Every successful mutation and its receipt commit together.
     public JsonNode run(UUID user,String operation,String key,JsonNode body,boolean secret,Supplier<?> action) {
         UUID id=uuid(key); String hash=g.hash(body);
         var rows=g.db.queryForList("select body_hash,response,encrypted from noddsay.idempotency where user_id=? and operation=? and request_key=?",user,operation,id);
         if(!rows.isEmpty()) {
-            var row=rows.getFirst(); if(!hash.equals(row.get("body_hash"))) throw error(409,"IDEMPOTENCY_KEY_REUSED");
+            var row=rows.getFirst(); if(!hash.equals(row.get("body_hash"))) throw error(409,"IDEMPOTENCY_CONFLICT");
             String payload=(String)row.get("response"); return g.parse((Boolean)row.get("encrypted")?decrypt(payload):payload);
         }
         if(secret) keyBytes(); // Fail before creating a race if no encryption key is configured.

@@ -98,7 +98,52 @@ static class Program
             var receipt = await new LogApi(session).UploadAsync(Guid.NewGuid(), sealedBatches[0]);
             Check(uploads == 2 && receipt.eventCount == 500, "log retry recovers lost acknowledgement");
         }
+        Guid roomId = Guid.NewGuid(), raceId = Guid.NewGuid(); int creates = 0, submissions = 0;
+        string createHeader = null, submitHeader = null, submittedBody = null;
+        using (var api = new ApiClient("https://api.example/api/v1", new Fake(async (request, ct) =>
+        {
+            string path = request.RequestUri.AbsolutePath;
+            if (path.EndsWith("/login")) return Json(Session("1"));
+            if (path.EndsWith("/rooms/current")) return Json(new CurrentRoom { room = new Room { roomId = roomId.ToString(), currentRaceId = creates == 0 ? null : raceId.ToString() } });
+            if (path.EndsWith("/races") && request.Method == HttpMethod.Post)
+            {
+                string key = string.Join("", request.Headers.GetValues("Idempotency-Key"));
+                if (++creates == 1) { createHeader = key; throw new HttpRequestException("lost create response"); }
+                Check(key == createHeader, "workflow retains create key across lost response");
+                return Json(new CreatedRace { race = new Race { raceId = raceId.ToString(), roomId = roomId.ToString(), status = "READY" }, submissionToken = "private-race-token" });
+            }
+            if (path.EndsWith("/start")) return Json(new Race { raceId = raceId.ToString(), roomId = roomId.ToString(), status = "RUNNING" });
+            if (path.Contains("/log-batches/")) return Json(new LogBatchReceipt { batchIndex = 0, eventCount = 1 });
+            if (path.EndsWith("/result"))
+            {
+                string key = string.Join("", request.Headers.GetValues("Idempotency-Key")), body = await request.Content.ReadAsStringAsync(ct);
+                Check(string.Join("", request.Headers.GetValues("X-Race-Token")) == "private-race-token", "workflow attaches submission token");
+                if (++submissions == 1) { submitHeader = key; submittedBody = body; throw new HttpRequestException("lost submit response"); }
+                Check(key == submitHeader && body == submittedBody, "workflow freezes result key and duration");
+                return Json(new ResultReceipt { raceId = raceId.ToString(), resultId = "result", status = "PENDING" }, HttpStatusCode.Accepted);
+            }
+            throw new Exception("Unexpected workflow request: " + path);
+        })))
+        {
+            var session = new AuthSessionManager(api); await session.LoginAsync(new LoginRequest()); var game = new GameSessionClient(session);
+            var map = new GameMap { mapId = "map", mapVersion = "1.0.0", rulesVersion = "1.0.0" };
+            try { await game.PrepareAsync(map, "1.0.0", "WINDOWS"); throw new Exception("expected create loss"); } catch (HttpRequestException) { }
+            await game.PrepareAsync(map, "1.0.0", "WINDOWS"); await game.StartAsync(); game.Logs.Checkpoint("FINISH");
+            try { await game.CompleteAsync(); throw new Exception("expected submission loss"); } catch (HttpRequestException) { }
+            var receipt = await game.CompleteAsync();
+            Check(receipt.resultId == "result" && creates == 2 && submissions == 2, "workflow recovers both lost acknowledgements");
+        }
+        var revokedStore = new MemoryRefreshTokenStore();
+        using (var api = new ApiClient("https://api.example/api/v1", new Fake((request, ct) => Task.FromResult(
+            request.RequestUri.AbsolutePath.EndsWith("/login") ? Json(Session("1")) : Json(new ApiError { code = "AUTHENTICATION_REQUIRED" }, HttpStatusCode.Unauthorized)))))
+        {
+            var session = new AuthSessionManager(api, revokedStore); await session.LoginAsync(new LoginRequest());
+            try { await session.GetMeAsync(); throw new Exception("accepted revoked session"); } catch (ApiException e) when (e.StatusCode == 401) { }
+            Check(session.CurrentUser == null && revokedStore.Load() == null, "terminal authentication failure clears cached credentials");
+        }
         Console.WriteLine("PASS: Unity API checks=" + checks);
+        string liveUrl = Environment.GetEnvironmentVariable("NODDSAY_TEST_API_URL");
+        if (!string.IsNullOrEmpty(liveUrl)) await LiveFlow.Run(liveUrl);
     }
     sealed class Fake : HttpMessageHandler
     {
