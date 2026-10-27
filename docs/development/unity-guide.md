@@ -58,7 +58,8 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 | `Scripts/Core/GamePhase.cs` | 타이틀부터 랭킹까지 단계 이름을 정의한다. 게임 진행 컨트롤러를 구현할 때 참조하는 enum이며, 실제 전환 조건은 후속 구현에서 연결한다. 기존 `CreateRoom`·`Lobby`는 후속 연결안을 위한 값으로 남아 있으며 1차에서 실행할 방·대기실 기능이 구현된 것은 아니다. 팀명 입력 단계 등 실제 1차 흐름에 맞게 구현 시 조정한다. |
 | `Scripts/Core/GameRules.cs` | 인원과 준비·보정·튜토리얼·긴급 탈출 시간의 데이터 구조와 기본값을 정의한다. 설정 항목을 추가할 때 수정한다. |
 | `Settings/GameRules.asset` | Inspector에서 규칙 값을 조정하는 설정 데이터다. 팀과 공유할 값 변경은 `.asset` 파일을 함께 커밋한다. |
-| `Scripts/Motion/StrokeEvent.cs` | 기존 폰·서버 구조의 이벤트 초안이다. 1차 로컬 입력 계약은 플레이어 식별·공통 시각 기준을 검증한 뒤 정하며 이 초안을 확정 명세로 사용하지 않는다. |
+| `Scripts/Motion/StrokeEvent.cs` | 1차 로컬 입력 DTO. playerSlot·direction·intensity01·confidence01·capturedAtMs·sequence를 제공한다. 카메라 인식·슬롯 배정과 게임 적용 콜백은 별도 구현한다. |
+| `Scripts/Networking/` | HTTP·인증 세션·기능별 API 및 GameSessionClient. [연동 안내](unity-api-guide.md)에 호출 순서와 로그 수집 예시가 있다. |
 | `Editor/ProjectSetup.cs` | `noddsay` 메뉴로 초기 폴더·설정·시작 씬 구성과 Windows 64비트 빌드를 실행하는 Editor 전용 도구다. |
 
 현재 기본값은 2인 1팀이다. 팀 수를 바꾸는 것만으로 대전 기능이 완성되지는 않으며 매칭·동기화·승패 판정 등의 구현이 필요하다. 긴급 탈출 쿨타임 15초는 초기 설정용 임시 값이므로 최종 값은 기획에서 정하고 함께 반영한다.
@@ -76,7 +77,7 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 카메라·2인 포즈 추정은 아직 구현되지 않았다. Windows Player에서 사용할 수 있는 Unity용 인식 라이브러리 또는 같은 노트북의 로컬 인식 프로세스 연동을 기술 검증 후 선택한다. 라이브러리의 Unity 6.6·Windows x64 호환성, 모델·네이티브 의존성과 배포 조건을 확인한다. 기존 Web용 MediaPipe JavaScript와 브라우저–Unity 브리지는 현재 실행 파일의 확정 연동 방식으로 사용하지 않는다.
 
 - 같은 카메라의 두 사람을 1P/2P에 배정하고 가림·인식 복구 시 자리가 바뀌지 않는지 확인한다. 화면 미러링과 실제 좌우 노 배정을 구분한다.
-- 박자는 같은 프레임·공통 단조 증가 시각 기준으로 계산한다. 로컬 프로세스를 나누면 프로세스 간 시각 기준도 합의한다. `StrokeEvent.cs`의 `serverTimeMs` 등 기존 폰·서버용 필드는 로컬 계약 확정 시 재검토한다.
+- 박자는 같은 프레임·공통 단조 증가 시각 기준으로 계산한다. 로컬 프로세스를 나누면 `capturedAtMs`의 공통 시각 기준을 합의한다. 게임에 적용한 이벤트를 `RaceLogBuffer`에 기록하며 서버에는 판별 elapsedMs와 합쳐진 sequence를 보낸다. 기존 serverTimeMs·팀/휴대폰 필드는 제거했다.
 - 지원 노트북에서 2인 추정과 Unity 렌더링을 함께 실행해 프레임과 입력 지연을 측정한다.
 - Windows 카메라 접근 설정·장치 사용 불가·인식 복구를 확인한다. Editor Play에 이어 실제 Windows 빌드에서도 인식과 성능을 검증한다.
 - 별도 인식 실행 파일·모델·DLL이 필요하면 게임과 함께 제공하는 방법을 정한다. 개발 PC에만 설치된 도구에 의존하지 않도록 배포 대상 PC에서 확인한다.
