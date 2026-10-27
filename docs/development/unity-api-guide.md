@@ -30,3 +30,9 @@ await session.LogoutAsync(ct);
 ## 맵 연동
 
 `MapApi.ListAsync()`는 활성 맵만, `GetAsync(mapId, mapVersion)`은 과거·비활성 버전도 조회한다. 화면은 빈 목록을 처리해야 한다. V5의 `aegean-delivery`는 **비활성 참고 데이터**다. `AegeanDelivery` 씬 제작·빌드 등록 후 팀이 검증한 체크포인트/규칙으로 새 버전을 등록하고 활성화해야 한다. 발행한 버전의 정의는 수정하지 않고 새 버전을 추가한다. 서버는 판 생성 시 정의 전체를 복사해 이후 카탈로그 변경의 영향을 차단한다.
+
+## 판 생성·시작
+
+`RaceApi.CreateAsync(roomId, request, createKey)` 응답의 `submissionToken`은 메모리에만 보관한다. 씬/카메라 준비를 마친 뒤 `StartAsync(raceId, startKey)`를 호출하고 성공 응답 직후 로컬 단조 증가 타이머를 시작한다. READY는 5분, 기본 플레이는 300초, 제출 유예는 30초다. 생성 키와 시작 키는 각각 별도로 고정한다. `GetAsync` 응답에는 제출 토큰이 없다. 앱을 재시작해 타이머/로그를 잃었다면 `AbortAsync(raceId, "CLIENT_RESTART")` 후 새 판을 만든다.
+
+판 생성에는 서버 환경변수 `GAME_RESPONSE_KEY`가 필요하다. 암호학적 난수 32바이트를 Base64로 인코딩한 값이며 저장소·로그에 넣지 않는다. 동일한 DB를 쓰는 서버가 같은 키를 유지해야 응답 유실 후 제출 토큰을 복원할 수 있다. 키가 없으면 판 생성만 `503 GAME_KEY_NOT_CONFIGURED`로 중단된다. DB에는 제출 토큰 SHA-256 및 AES-256-GCM으로 암호화한 생성 응답만 보관한다. 테스트 코드의 고정 키는 테스트 전용이다.

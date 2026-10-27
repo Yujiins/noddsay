@@ -14,6 +14,7 @@ import static com.noddsay.backend.game.GameSupport.*;
 @Service
 public class RoomService {
     public record Closed(UUID roomId,Instant at) {}
+    public record Inspect(UUID userId) {}
     private final GameSupport g; private final Idempotency idem; private final ApplicationEventPublisher events;
     public RoomService(GameSupport g,Idempotency idem,ApplicationEventPublisher events) { this.g=g; this.idem=idem; this.events=events; }
     public JsonNode create(Principal p,String key) {
@@ -33,7 +34,10 @@ public class RoomService {
         if(rows.isEmpty()) throw error(404,"ROOM_NOT_FOUND"); var r=rows.getFirst();
         return object("roomId",id,"teamId",r.get("team_id"),"status",r.get("status"),"currentRaceId",r.get("current_race_id"),"createdAt",((Timestamp)r.get("created_at")).toInstant(),"expiresAt",((Timestamp)r.get("expires_at")).toInstant());
     }
-    public void expire(UUID user) { for(var r:g.db.queryForList("select room_id from noddsay.rooms where user_id=? and status='OPEN' and expires_at<=? for update",user,Timestamp.from(g.now()))) closeRow((UUID)r.get("room_id"),g.now()); }
+    public void expire(UUID user) {
+        events.publishEvent(new Inspect(user));
+        for(var r:g.db.queryForList("select room_id from noddsay.rooms where user_id=? and status='OPEN' and expires_at<=? for update",user,Timestamp.from(g.now()))) closeRow((UUID)r.get("room_id"),g.now());
+    }
     private void closeRow(UUID room,Instant at) {
         if(g.db.update("update noddsay.rooms set status='CLOSED',current_race_id=null where room_id=? and status='OPEN'",room)>0) events.publishEvent(new Closed(room,at));
     }
