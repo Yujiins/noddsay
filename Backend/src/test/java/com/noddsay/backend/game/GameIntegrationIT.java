@@ -1,0 +1,65 @@
+package com.noddsay.backend.game;
+
+import com.noddsay.backend.auth.*;
+import java.net.URI;
+import java.net.http.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
+import static org.assertj.core.api.Assertions.*;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={"app.auth.requests-per-minute=1000","app.game.response-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+class GameIntegrationIT {
+    @LocalServerPort int port;
+    @Autowired GameSupport g;
+    @Autowired AuthService auth;
+    final HttpClient http=HttpClient.newHttpClient();
+    final List<UUID> users=new ArrayList<>();
+    AuthDtos.AuthSession account() {
+        String suffix=UUID.randomUUID().toString().replace("-","");
+        var user=auth.register(new AuthDtos.RegisterRequest("game-"+suffix+"@example.com","Test_password_123!",suffix.substring(0,10)));
+        users.add(user.userId()); return auth.login(new AuthDtos.LoginRequest(user.email(),"Test_password_123!"));
+    }
+    HttpResponse<String> call(String method,String path,Object body,AuthDtos.AuthSession session,String key) throws Exception {
+        var b=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/v1"+path));
+        if(session!=null) b.header("Authorization","Bearer "+session.accessToken());
+        if(key!=null) b.header("Idempotency-Key",key);
+        if(body!=null) b.header("Content-Type","application/json");
+        return http.send(b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(g.encode(body))).build(),HttpResponse.BodyHandlers.ofString());
+    }
+    JsonNode json(HttpResponse<String> r,int status) { assertThat(r.statusCode()).as(r.body()).isEqualTo(status); return r.body().isEmpty()?null:g.parse(r.body()); }
+    @AfterEach void cleanup() {
+        for(UUID user:users) {
+            g.db.update("delete from noddsay.idempotency where user_id=?",user);
+            g.db.update("delete from noddsay.rooms where user_id=?",user);
+            g.db.update("delete from noddsay.auth_sessions where user_id=?",user);
+            g.db.update("delete from noddsay.teams where user_id=?",user);
+            g.db.update("delete from noddsay.accounts where user_id=?",user);
+        }
+    }
+    @Test void roomsAreOwnedIdempotentAndSessionBound() throws Exception {
+        var a=account();var b=account();String key=UUID.randomUUID().toString();
+        var room=json(call("POST","/rooms",null,a,key),201); String id=room.get("roomId").asText();
+        assertThat(json(call("POST","/rooms",null,a,key),201)).isEqualTo(room);
+        json(call("POST","/rooms",null,a,UUID.randomUUID().toString()),409);
+        json(call("GET","/rooms/"+id,null,b,null),404);
+        assertThat(json(call("GET","/rooms/current",null,a,null),200).get("room")).isEqualTo(room);
+        var otherLogin=auth.login(new AuthDtos.LoginRequest(a.user().email(),"Test_password_123!"));
+        auth.logout(new AuthDtos.RefreshRequest(otherLogin.refreshToken()));
+        assertThat(json(call("GET","/rooms/"+id,null,a,null),200).get("status").asText()).isEqualTo("OPEN");
+        auth.logout(new AuthDtos.RefreshRequest(a.refreshToken()));
+        assertThat(g.db.queryForObject("select status from noddsay.rooms where room_id=?",String.class,UUID.fromString(id))).isEqualTo("CLOSED");
+    }
+    @Test void expiredRoomCanBeReplacedAndCloseIsRepeatable() throws Exception {
+        var a=account();String id=json(call("POST","/rooms",null,a,UUID.randomUUID().toString()),201).get("roomId").asText();
+        g.db.update("update noddsay.rooms set expires_at=now()-interval '1 second' where room_id=?",UUID.fromString(id));
+        assertThat(json(call("GET","/rooms/current",null,a,null),200).get("room").isNull()).isTrue();
+        var next=json(call("POST","/rooms",null,a,UUID.randomUUID().toString()),201);
+        json(call("DELETE","/rooms/"+next.get("roomId").asText(),null,a,null),204);
+        json(call("DELETE","/rooms/"+next.get("roomId").asText(),null,a,null),204);
+        json(call("POST","/rooms",null,a,null),400);
+    }
+}

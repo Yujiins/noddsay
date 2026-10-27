@@ -22,3 +22,7 @@ await session.LogoutAsync(ct);
 - `HttpRequestException`은 네트워크 실패, `OperationCanceledException`은 취소/시간 초과로 처리한다. SDK는 임의 POST 자동 재시도를 하지 않는다.
 - Newtonsoft JSON 3.2.2 UPM 패키지를 사용한다. nullable 수치·중첩 배열·다형성 로그 계약을 유지한다.
 - `dotnet run --project tests/UnityApi`는 HTTP 대역과 Windows DPAPI를 검증한다. Unity Editor/실제 서버 연동 검증과 구분한다.
+
+## 방 연동
+
+`new RoomApi(session)`의 `CreateAsync(Guid key)`, `CurrentAsync()`, `GetAsync(Guid roomId)`, `CloseAsync(Guid roomId)`를 사용한다. 생성 키는 버튼 클릭 때 한 번 만들고 응답 유실 시 같은 키로 재시도한다. 중복 클릭마다 새 키를 만들지 않는다. 현재 방이 없으면 `CurrentRoom.room`은 null이다. 방 ID와 계정은 서버가 결정하고 1P/2P 카메라 배정은 로컬에서 처리한다. 종료·로그아웃 시 해당 세션이 만든 방은 CLOSED가 된다.

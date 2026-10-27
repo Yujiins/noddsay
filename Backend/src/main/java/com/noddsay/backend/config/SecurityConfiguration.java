@@ -35,6 +35,7 @@ public class SecurityConfiguration {
                                 "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
+                        .requestMatchers("/api/v1/rooms", "/api/v1/rooms/**").authenticated()
                         // Enable other APIs only when their authorization is implemented.
                         .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
