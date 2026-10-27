@@ -7,7 +7,7 @@
 - 1차 개발 범위: 노트북 한 대의 카메라로 두 사람을 인식하는 2인 1팀 협동 랭킹전
 - 1차 MVP 목표: 다운로드형 앱에서 회원가입·로그인 → 카메라 확인 → 방 생성 → 맵 선택·레이스 → 결과·랭킹. [최신 범위](docs/planning/mvp-scope.md)를 기준으로 한다.
 - 플랫폼: **Windows 64비트 실행 파일(`.exe`)**. 휴대폰 연결은 후속 확장 범위다.
-- 현재 개발 단계: Unity 공통 구조와 Windows 빌드 구성을 준비했다. 실제 모션 인식·게임 화면·백엔드 연동은 후속 구현 대상이며, [API 계약 v0](docs/api/mvp-api-contract.md)는 검토용 초안이다.
+- 현재 개발 단계: Windows 빌드 구성, 21개 백엔드 API와 Unity 호출 계층을 구현했다. [연동 브랜치 인계표](docs/development/api-integration-handoff.md)와 [API 계약](docs/api/mvp-api-contract.md)을 참고한다. 실제 카메라·물리·게임 UI 연결과 콘텐츠 제작은 별도다.
 
 ## 빠른 시작
 

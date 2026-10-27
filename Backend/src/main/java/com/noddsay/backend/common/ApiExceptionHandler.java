@@ -19,8 +19,10 @@ public class ApiExceptionHandler {
     }
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiError> api(ApiException error, HttpServletRequest request) {
-        return ResponseEntity.status(error.status()).body(new ApiError(error.code(), error.getMessage(),
-                (String) request.getAttribute(RequestIdFilter.ATTRIBUTE), error.details()));
+        var response=ResponseEntity.status(error.status());
+        if("REQUEST_IN_PROGRESS".equals(error.code())) response.header("Retry-After","1");
+        return response.body(new ApiError(error.code(), error.getMessage(),
+                (String) request.getAttribute(RequestIdFilter.ATTRIBUTE), error.details(),error.context()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

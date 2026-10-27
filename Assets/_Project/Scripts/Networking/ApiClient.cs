@@ -82,9 +82,9 @@ namespace Noddsay.Networking
                         if (response.Headers.TryGetValues("X-Request-Id", out var ids)) error.requestId = string.Join(",", ids);
                         var retry = response.Headers.RetryAfter;
                         TimeSpan? delay = retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow);
+                        if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
                         throw new ApiException((int)response.StatusCode, error, delay);
                     }
-                    if ((int)response.StatusCode == 204) return default;
                     try
                     {
                         T value = JsonConvert.DeserializeObject<T>(json, JsonSettings);

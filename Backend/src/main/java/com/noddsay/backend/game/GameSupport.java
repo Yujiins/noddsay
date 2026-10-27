@@ -67,7 +67,8 @@ public class GameSupport {
         var v=n.get(key); if(v==null || !v.isString() || v.asText().isBlank() || v.asText().length()>128) throw error(422,"VALIDATION_FAILED"); return v.asText();
     }
     public static long integer(JsonNode n,String key,long min,long max) {
-        var v=n.get(key); if(v==null || !v.isIntegralNumber() || !v.canConvertToLong()) throw error(422,"VALIDATION_FAILED");
-        long x=v.longValue(); if(x<min || x>max) throw error(422,"VALIDATION_FAILED"); return x;
+        var v=n.get(key); if(v==null || !v.isNumber()) throw error(422,"VALIDATION_FAILED");
+        try { long x=v.decimalValue().longValueExact();if(x<min || x>max) throw error(422,"VALIDATION_FAILED");return x; }
+        catch(ArithmeticException failure) { throw error(422,"VALIDATION_FAILED"); }
     }
 }

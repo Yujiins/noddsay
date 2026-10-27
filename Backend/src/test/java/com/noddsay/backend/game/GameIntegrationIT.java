@@ -19,6 +19,8 @@ class GameIntegrationIT {
     @Autowired ResultWorker worker;
     final HttpClient http=HttpClient.newHttpClient();
     final List<UUID> users=new ArrayList<>();
+    boolean originalMapActive;
+    @BeforeEach void rememberCatalogState() { originalMapActive=Boolean.TRUE.equals(g.db.queryForObject("select active from noddsay.maps where map_id='aegean-delivery' and map_version='1.0.0'",Boolean.class)); }
     AuthDtos.AuthSession account() {
         String suffix=UUID.randomUUID().toString().replace("-","");
         var user=auth.register(new AuthDtos.RegisterRequest("game-"+suffix+"@example.com","Test_password_123!",suffix.substring(0,10)));
@@ -37,6 +39,7 @@ class GameIntegrationIT {
     }
     JsonNode json(HttpResponse<String> r,int status) { assertThat(r.statusCode()).as(r.body()).isEqualTo(status); return r.body().isEmpty()?null:g.parse(r.body()); }
     @AfterEach void cleanup() {
+        g.db.update("update noddsay.maps set active=? where map_id='aegean-delivery' and map_version='1.0.0'",originalMapActive);
         for(UUID user:users) {
             g.db.update("delete from noddsay.idempotency where user_id=?",user);
             g.db.update("delete from noddsay.races where user_id=?",user);
@@ -99,7 +102,7 @@ class GameIntegrationIT {
     @Test void readyExpirationPreventsStarting() throws Exception {
         var a=account();var created=createRace(a);String id=created.get("race").get("raceId").asText();
         g.db.update("update noddsay.races set ready_expires_at=now()-interval '1 second' where race_id=?",UUID.fromString(id));
-        json(call("POST","/races/"+id+"/start",null,a,UUID.randomUUID().toString()),409);
+        json(call("POST","/races/"+id+"/start",null,a,UUID.randomUUID().toString()),410);
         assertThat(json(call("GET","/rooms/current",null,a,null),200).get("room").get("currentRaceId").isNull()).isTrue();
         assertThat(json(call("GET","/races/"+id,null,a,null),200).get("status").asText()).isEqualTo("EXPIRED");
     }
@@ -133,7 +136,16 @@ class GameIntegrationIT {
         json(call("POST",path,body,a,key,"wrong-token"),403);
         json(call("POST",path,body,a,key,token),409);
         json(call("PUT","/races/"+id+"/log-batches/0",rankedLogPayload(),a,null),200);
-        var receipt=json(call("POST",path,body,a,key,token),202);
+        JsonNode receipt;
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var start=new java.util.concurrent.CountDownLatch(1);
+            var first=pool.submit(()->{start.await();return call("POST",path,body,a,key,token);});
+            var second=pool.submit(()->{start.await();return call("POST",path,body,a,key,token);});
+            start.countDown();var left=first.get();var right=second.get();
+            assertThat(left.statusCode()).isIn(202,409);assertThat(right.statusCode()).isIn(202,409);
+            receipt=json(left.statusCode()==202?left:right,202);
+            if(left.statusCode()==202 && right.statusCode()==202) assertThat(g.parse(left.body())).isEqualTo(g.parse(right.body()));
+        }
         assertThat(receipt.get("status").asText()).isEqualTo("PENDING");
         assertThat(json(call("GET",path,null,a,null),200).get("status").asText()).isEqualTo("PENDING");
         json(call("PUT","/races/"+id+"/log-batches/1",rankedLogPayload(),a,null),409);
@@ -183,5 +195,26 @@ class GameIntegrationIT {
             assertThat(result.get("version").asText()).isEqualTo(prefix+"10.0");
             json(call("GET","/client-releases/latest?platform=LINUX&architecture=X64",null,null,null),422);
         } finally { g.db.update("delete from noddsay.client_releases where platform=? and architecture=? and version in (?,?,?)",platform,arch,prefix+"2.0",prefix+"10.0",prefix+"11.0"); }
+    }
+    @Test void simultaneousCreateAndLogoutCannotLeaveAnOpenRoom() throws Exception {
+        var a=account();String key=UUID.randomUUID().toString();
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var start=new java.util.concurrent.CountDownLatch(1);
+            var futures=new ArrayList<java.util.concurrent.Future<HttpResponse<String>>>();
+            for(int i=0;i<4;i++) futures.add(pool.submit(()->{start.await();return call("POST","/rooms",null,a,key);}));
+            start.countDown();var ids=new HashSet<String>();
+            for(var f:futures) { var response=f.get();assertThat(response.statusCode()).isIn(201,409);if(response.statusCode()==201) ids.add(g.parse(response.body()).get("roomId").asText());else assertThat(g.parse(response.body()).get("code").asText()).isEqualTo("REQUEST_IN_PROGRESS"); }
+            assertThat(ids).hasSize(1);
+            var close=pool.submit(()->auth.logout(new AuthDtos.RefreshRequest(a.refreshToken())));
+            var create=pool.submit(()->call("POST","/rooms",null,a,UUID.randomUUID().toString()));
+            close.get();assertThat(create.get().statusCode()).isIn(401,409);
+            assertThat(g.db.queryForObject("select count(*) from noddsay.rooms where user_id=? and status='OPEN'",Integer.class,a.user().userId())).isZero();
+        }
+    }
+    @Test void queryingLongExpiredRaceDoesNotRenewIdleRoom() throws Exception {
+        var a=account();var created=createRace(a);UUID id=UUID.fromString(created.get("race").get("raceId").asText());
+        g.db.update("update noddsay.races set ready_expires_at=now()-interval '2 hours' where race_id=?",id);
+        assertThat(json(call("GET","/rooms/current",null,a,null),200).get("room").isNull()).isTrue();
+        assertThat(json(call("GET","/races/"+id,null,a,null),200).get("status").asText()).isEqualTo("EXPIRED");
     }
 }

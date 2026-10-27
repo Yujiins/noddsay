@@ -1,14 +1,14 @@
 # 1차 MVP API 및 이벤트 계약
 
 - Story: S15P31A206-94
-- 버전: `0.2.0-draft`, 2026-10-26. **인증 API 5개 구현. 전체 게임 API·팀 정책 승인 완료를 뜻하지 않는다.**
+- 버전: `0.3.0-draft`, 2026-10-27. **21개 API와 Unity 호출 계층 구현·로컬 검증 완료, 기능 브랜치 MR 대기. 게임 콘텐츠·팀 정책 최종 승인·운영 배포와 구분한다.**
 - 요구사항 기준: [다운로드형 Unity 앱 MVP 범위](../planning/mvp-scope.md)
 - HTTP 계약: [openapi.yaml](openapi.yaml), OpenAPI 3.0.3
-- 기반: `develop`의 Windows 빌드 구성 `7ddee11` 반영. 기존 `StrokeEvent.cs`는 폰·서버용 초안이므로 이 명세와 호환된다고 가정하지 않는다.
+- 기반: `develop` `378ad8b`에서 시작한 기능 브랜치 묶음. `StrokeEvent.cs`는 1차 로컬 이벤트 계약으로 수정했다. [호출 안내](../development/unity-api-guide.md)와 [MR 인계표](../development/api-integration-handoff.md)를 따른다.
 
 ## 확정한 백엔드 구성 (2026-10-26)
 
-사용자 승인으로 **Java 21 + Spring Boot(Spring MVC) + PostgreSQL**, 하나의 서버 내부에서 기능별 모듈을 분리하는 구성을 채택했다. 구현은 S15P31A206-95의 서버 기반 작업부터 진행한다. 이 결정만으로 아래 21개 API가 구현된 것은 아니다.
+사용자 승인으로 **Java 21 + Spring Boot(Spring MVC) + PostgreSQL**, 하나의 서버 내부에서 기능별 모듈을 분리하는 구성을 채택했다. Redis 없이 인증·게임 상태·멱등 응답·로그·검증 작업·랭킹을 PostgreSQL에 보관한다.
 
 | 구간 | 포트·주소 | 적용 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 | HTTPS 진입점 → Spring Boot | 내부 TCP 8080 | 외부에 직접 공개하지 않음 |
 | Spring Boot → PostgreSQL | 내부 TCP 5432 | 운영 DB는 내부망에서만 접속 |
 
-서버 기반 S15P31A206-95에서 Spring Boot 4.1.2·Java 21·PostgreSQL 18.6으로 빌드·DB 연결을 검증했다. 드라이버·Flyway·Security 버전은 Spring Boot dependency management를 따른다. S15P31A206-114에서 회원가입·로그인·갱신·로그아웃·내 정보 조회 5개를 구현했다. [인증 연동 안내](../development/auth-guide.md)에 실제 적용값과 검증 범위를 정리했다. 방·맵·판·결과·랭킹은 후속 구현 대상이며 아래 게임 제한값은 제안이다.
+서버 기반 S15P31A206-95와 인증 S15P31A206-114를 이어 방·맵·판·로그·결과·랭킹·릴리스 API를 구현했다. 드라이버·Flyway·Security 버전은 Spring Boot dependency management를 따른다. 아래 v0 제한값은 개발 기본값으로 적용했으며 실제 게임 품질 기준과 콘텐츠 등록은 팀 확인이 필요하다.
 
 ## 1. 흐름과 책임
 
@@ -104,7 +104,7 @@ sequenceDiagram
 - Access 토큰 15분, Refresh·로그인 세션은 로그인 시점부터 절대 7일을 개발 기본값으로 적용한다. 환경변수로 조정하며 갱신으로 세션 수명을 연장하지 않는다. 실제 만료는 응답의 `expiresAt`을 따른다. 갱신은 한 번에 하나만 수행하며 Refresh 토큰은 매번 교체한다. 폐기된 토큰 재사용 시 그 로그인 세션의 토큰 묶음을 폐기한다. 이전 Access는 자신의 만료 전까지 유효하되 세션 폐기 시 함께 차단한다.
 - 갱신 응답 유실로 새 토큰을 받지 못하면 기존 Refresh 토큰을 반복 재시도하지 않고 재로그인한다. 다른 API에서 401이면 갱신 한 번 후 같은 멱등 키·본문으로 한 번 재전송한다.
 - 로그아웃은 해당 토큰 묶음의 Access/Refresh를 즉시 무효화하고 그 로그인 세션에서 만든 OPEN 방을 종료한다. 세션 식별·폐기 상태를 인증 검증에서 확인한다. 다른 로그인 세션의 방은 종료하지 않는다.
-- 현재 114번 구현은 세션 무효화와 `AuthSessionRevoked` 이벤트 발행까지다. OPEN 방 종료는 방 Story 96에서 같은 트랜잭션의 이벤트 처리로 연결해야 한다.
+- Story 96의 동기 `AuthSessionRevoked` 처리로 세션 무효화와 해당 OPEN 방 종료·미접수 판 중단을 같은 트랜잭션에서 실행한다.
 - 인증 POST는 본문 최대 16 KiB, IP별 합산 분당 60회 개발 기본값(설정 가능)이며 초과 시 413 또는 429/Retry-After를 반환한다. 프록시 환경의 IP 구분·제한 적용은 [인증 안내](../development/auth-guide.md)의 운영 연결 조건을 따른다.
 - Refresh 토큰은 OS 보안 저장소, Access 토큰은 가능하면 메모리에 보관한다. PlayerPrefs·Git·로그에 평문 비밀을 저장하지 않는다.
 - 이메일 인증·비밀번호 재설정·팀명 변경·탈퇴 API는 이번 사용자 흐름 밖이다. 공개 출시 전 포함 여부를 정해야 하며 구현됐다고 표시하지 않는다.
@@ -289,7 +289,7 @@ Content-Type: application/json
 
 ## 11. 구현 인수 시나리오
 
-이 표는 후속 구현의 인수 조건이며 이번 문서 작업에서 서버 실행 테스트를 통과했다는 뜻이 아니다.
+아래 항목은 구현의 인수 조건이다. 실제 통과한 자동 검증과 미검증 영역은 [MR 인계표](../development/api-integration-handoff.md)의 검증 기록에서 구분한다.
 
 1. 가입 → 로그인 → 카메라 확인 → 방 → 맵 → 판 → 시작 → 로그 → 제출 → 검증 → 랭킹까지 같은 계정·판 ID로 연결된다.
 2. 카메라 권한 거부·1인 미인식은 로컬에서 시작을 막고, 서버 요청만으로 카메라 확인 완료를 증명했다고 표시하지 않는다.
