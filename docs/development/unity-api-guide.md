@@ -50,3 +50,7 @@ await session.LogoutAsync(ct);
 PostgreSQL의 PENDING 결과가 작업 큐다. 서버 재시작 후에도 처리하며 행 잠금 `SKIP LOCKED`로 중복 작업을 방지한다. 검증 내부 오류는 PENDING을 보존하고 30초 후 재시도한다. Redis는 필요 없다. 검증은 sequence/시간/체크포인트/리셋/추적 전환의 일관성과 제출 제한 시간을 확인한다. 잘못된 로그는 REJECTED, 품질 의심은 HELD이며 랭킹에서는 제외한다.
 
 품질 기준은 **개발 기본값**이다: 평균 confidence < 0.5, 플레이어별 1초 구간 stroke > 8, 두 플레이어 중 stroke 없음, 추적 LOST 중 stroke, 보고 시간 > 서버 경과시간+2초를 HELD로 둔다. 앞의 두 값은 `GAME_MIN_CONFIDENCE`, `GAME_MAX_STROKES_PER_SECOND`로 조정한다. 동기화율은 같은 방향·250ms 이내 1:1 짝의 `2×짝 수/전체 stroke`이며 판 규칙의 syncWindowMs를 사용한다. 물리·영상의 진위를 증명하는 부정행위 방지 장치는 아니므로 실제 게임 샘플로 임계값을 조정해야 한다.
+
+## 랭킹
+
+`new LeaderboardApi(api, session).GetAsync(mapId, mapVersion, rulesVersion, "DAILY")`로 Top 3·내 순위·주변 ±2팀을 받는다. 세션 없이 생성하면 익명 Top 조회다. `WEEKLY`는 한국 시각 월요일 0시 기준, `ALL_TIME`은 date를 보내지 않는다. 순위는 검증 통과한 결과 중 팀 최고 하나를 시간 오름차순→싱크율 내림차순→제출 시각→resultId 순으로 정렬한다. 내 기록이 없으면 myEntry는 null이다. PENDING 결과가 ACCEPTED로 바뀐 뒤 랭킹을 다시 조회한다.
