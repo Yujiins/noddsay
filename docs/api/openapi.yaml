@@ -1,8 +1,8 @@
 openapi: 3.0.3
 x-backend:
-  implementationStory: S15P31A206-123
-  status: all-21-apis-implemented-local-verification-MR-pending
-  implementationStories: [S15P31A206-114, S15P31A206-117, S15P31A206-96, S15P31A206-118, S15P31A206-119, S15P31A206-97, S15P31A206-120, S15P31A206-121, S15P31A206-122, S15P31A206-123]
+  implementationStory: S15P31A206-126
+  status: base-21-merged-google-4-in-review
+  implementationStories: [S15P31A206-114, S15P31A206-117, S15P31A206-96, S15P31A206-118, S15P31A206-119, S15P31A206-97, S15P31A206-120, S15P31A206-121, S15P31A206-122, S15P31A206-123, S15P31A206-126]
   auth:
     tokenStorage: PostgreSQL SHA-256 digests of random opaque tokens; no Redis
     accessTtlDefault: PT15M
@@ -19,8 +19,8 @@ x-backend:
     externalHttps: 443
 info:
   title: noddsay 1차 MVP API
-  version: 0.3.0-draft
-  description: 21개 API와 Unity 호출 계층 구현. 기능 브랜치 커밋·푸시 및 로컬 검증 완료, 사용자 MR·운영 반영 대기. 게임 콘텐츠와 팀 정책 최종 승인은 별도이며 개발 기본값은 mvp-api-contract.md 및 unity-api-guide.md 참조.
+  version: 0.4.0-draft
+  description: 기존 21개 API와 Unity 호출 계층은 develop 병합 완료. Google 로그인 4개 API 및 Windows 로그인 UI 추가. Google Cloud 설정·실제 계정 인증·정식 Unity 버전 검증 여부는 google-login-guide.md 참조.
 servers:
 - url: https://api.example.invalid/api/v1
   description: 문서용 자리표시자. 실제 배포 주소 아님.
@@ -35,6 +35,199 @@ tags:
 - name: Results
 - name: Rankings
 paths:
+  /auth/google/start:
+    post:
+      x-implementation-status: implemented
+      operationId: startGoogleLogin
+      tags:
+      - Auth
+      summary: Google 브라우저 로그인 시작
+      description: 5분짜리 일회용 시도. 기본 브라우저·S256 PKCE·state·nonce를 사용한다. Google 미설정이면 GOOGLE_NOT_CONFIGURED(503).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleStartRequest'
+            example:
+              redirectUri: http://127.0.0.1:51024/oauth2/callback/
+              codeChallenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+      responses:
+        '200':
+          description: 성공.
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+              description: 요청 추적 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleStartResponse'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      security: []
+  /auth/google/exchange:
+    post:
+      x-implementation-status: implemented
+      operationId: exchangeGoogleCode
+      tags:
+      - Auth
+      summary: Google 인가 코드 교환
+      description: 시도를 먼저 소비한 후 Google 코드 교환 및 ID 토큰 검증. 기존 사용자는 AUTHENTICATED, 신규는 10분짜리 REGISTRATION_REQUIRED. 응답 유실·Google
+        통신 실패는 브라우저부터 재시작한다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleExchangeRequest'
+            example:
+              attemptToken: g_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
+              state: s_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
+              code: synthetic-google-authorization-code
+              codeVerifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+      responses:
+        '200':
+          description: 성공.
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+              description: 요청 추적 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleExchangeResponse'
+              example:
+                status: REGISTRATION_REQUIRED
+                session: null
+                registrationToken: gr_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
+                email: new-user@example.com
+                expiresAt: '2026-10-28T01:10:00Z'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      security: []
+  /auth/google/register:
+    post:
+      x-implementation-status: implemented
+      operationId: registerGoogleUser
+      tags:
+      - Auth
+      summary: Google 최초 팀 등록
+      description: 계정·팀·Google 고유 ID 연결·noddsay 세션을 원자적으로 생성. 팀 충돌은 같은 티켓으로 수정 가능. 기존 이메일 충돌은 GOOGLE_ACCOUNT_LINK_REQUIRED(409),
+        자동 병합 없음.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleRegisterRequest'
+            example:
+              registrationToken: gr_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
+              teamName: 노젓는팀
+      responses:
+        '201':
+          description: 성공.
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+              description: 요청 추적 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      security: []
+  /auth/google/link:
+    post:
+      x-implementation-status: implemented
+      operationId: linkGoogleIdentity
+      tags:
+      - Auth
+      summary: 기존 이메일 계정에 Google 연결
+      description: 현재 Bearer 세션과 기존 비밀번호 재확인이 필요하다. 두 계정의 이메일이 같다는 이유로 연결하지 않는다. GOOGLE_IDENTITY_ALREADY_LINKED(409), PASSWORD_CONFIRMATION_FAILED(403).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleLinkRequest'
+            example:
+              registrationToken: gr_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG
+              password: synthetic-password-126
+      responses:
+        '200':
+          description: 성공.
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+              description: 요청 추적 ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /client-releases/latest:
     get:
       x-implementation-status: implemented
@@ -1538,6 +1731,152 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    GoogleStartRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - redirectUri
+      - codeChallenge
+      properties:
+        redirectUri:
+          type: string
+          pattern: ^http://127\.0\.0\.1:[0-9]{1,5}/oauth2/callback/$
+          description: 1024~65535 임시 포트. IPv4 loopback만 허용.
+        codeChallenge:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+    GoogleStartResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - attemptToken
+      - authorizationUrl
+      - state
+      - expiresAt
+      properties:
+        attemptToken:
+          type: string
+          pattern: ^g_[A-Za-z0-9_-]{43}$
+        authorizationUrl:
+          type: string
+          format: uri
+        state:
+          type: string
+          pattern: ^s_[A-Za-z0-9_-]{43}$
+        expiresAt:
+          type: string
+          format: date-time
+    GoogleExchangeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - attemptToken
+      - state
+      - code
+      - codeVerifier
+      properties:
+        attemptToken:
+          type: string
+          pattern: ^g_[A-Za-z0-9_-]{43}$
+        state:
+          type: string
+          pattern: ^s_[A-Za-z0-9_-]{43}$
+        code:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        codeVerifier:
+          type: string
+          pattern: ^[A-Za-z0-9._~-]{43,128}$
+    GoogleRegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - registrationToken
+      - teamName
+      properties:
+        registrationToken:
+          type: string
+          pattern: ^gr_[A-Za-z0-9_-]{43}$
+        teamName:
+          type: string
+          minLength: 2
+          maxLength: 10
+          pattern: ^[가-힣A-Za-z0-9_]+$
+          description: NFC·trim 후 검증, 영문 대소문자 무시 고유 비교. v0 정책 제안.
+    GoogleLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - registrationToken
+      - password
+      properties:
+        registrationToken:
+          type: string
+          pattern: ^gr_[A-Za-z0-9_-]{43}$
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+          description: 변형·trim 금지. 12~128 code point는 v0 제안.
+    GoogleAuthenticated:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - session
+      - registrationToken
+      - email
+      - expiresAt
+      properties:
+        status:
+          type: string
+          enum:
+          - AUTHENTICATED
+        session:
+          $ref: '#/components/schemas/AuthSession'
+        registrationToken:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          nullable: true
+    GoogleRegistrationRequired:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - session
+      - registrationToken
+      - email
+      - expiresAt
+      properties:
+        status:
+          type: string
+          enum:
+          - REGISTRATION_REQUIRED
+        session:
+          type: object
+          nullable: true
+          description: 가입 전에는 null. 게임 접근 토큰이 아니다.
+        registrationToken:
+          type: string
+          pattern: ^gr_[A-Za-z0-9_-]{43}$
+        email:
+          type: string
+          format: email
+        expiresAt:
+          type: string
+          format: date-time
+    GoogleExchangeResponse:
+      oneOf:
+      - $ref: '#/components/schemas/GoogleAuthenticated'
+      - $ref: '#/components/schemas/GoogleRegistrationRequired'
     Error:
       type: object
       required:
