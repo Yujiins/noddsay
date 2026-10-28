@@ -337,10 +337,15 @@ namespace Noddsay.Editor
                         && new Vector2(other.Root.position.x - pose.Position.x, other.Root.position.z - pose.Position.z).sqrMagnitude < 1.2f * 1.2f)
                     { issues.Neighbour = true; break; }
             Matrix4x4 matrix = pose.Matrix;
+            // Heights are relative to the local water level (rapids climb, sky river, cave drop). One
+            // projection per pose keeps the cheap height filter ahead of the per-vertex projection;
+            // no plant straddles the plunge, the only place where the level changes within metres.
+            float waterLevel = TropicalRiverCourse.SurfaceHeight(context.ClosestParameter(pose.Position));
             foreach (Vector3 local in plant.Visual)
             {
                 Vector3 p = matrix.MultiplyPoint3x4(local);
-                if (p.y < -1 || p.y > LeafClearHeight) continue;
+                float aboveWater = p.y - waterLevel;
+                if (aboveWater < -1 || aboveWater > LeafClearHeight) continue;
                 float t = context.ClosestParameter(p);
                 Vector3 delta = p - TropicalRiverCourse.Center(t);
                 delta.y = 0;

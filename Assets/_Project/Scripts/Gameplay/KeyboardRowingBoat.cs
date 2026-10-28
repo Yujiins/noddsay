@@ -4,7 +4,11 @@ using UnityEngine.InputSystem;
 
 namespace Noddsay.Gameplay
 {
-    /// <summary>Two independent paddle strokes driving a buoyant, upright prototype canoe.</summary>
+    /// <summary>
+    /// Two independent paddle strokes driving a buoyant prototype canoe. The canoe floats on the
+    /// river's height profile, pitches with the slope, fights the current in the rapids and must
+    /// duck (hold S) under low logs. Motion recognition later feeds the same public entry points.
+    /// </summary>
     [DisallowMultipleComponent, RequireComponent(typeof(Rigidbody))]
     public sealed class KeyboardRowingBoat : MonoBehaviour
     {
@@ -22,6 +26,15 @@ namespace Noddsay.Gameplay
         [SerializeField, Min(0f)] private float turnDrag = 2.5f;
         [SerializeField, Min(1f)] private float buoyancySpring = 35f;
         [SerializeField, Min(0f)] private float buoyancyDamping = 12f;
+        [SerializeField, Min(0f), Tooltip("Downward speed kept when the canoe plunges into water after a fall.")]
+        private float splashEntrySpeed = 6f;
+        [Header("Ducking under low logs (hold S)")]
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of planar speed kept after hitting a log while upright.")]
+        private float logHitSpeedFactor = 0.3f;
+        [SerializeField, Min(0f)] private float logHitStunSeconds = 0.9f;
+        [SerializeField, Tooltip("Trigger volume for the seated rowers' heads, relative to the hull.")]
+        private Vector3 rowerHeadCenter = new Vector3(0f, 1.6f, -0.65f);
+        [SerializeField] private Vector3 rowerHeadSize = new Vector3(2.4f, 0.8f, 1.4f);
         [Header("Paddle visuals")]
         [SerializeField] private Transform leftOar;
         [SerializeField] private Transform rightOar;
@@ -34,6 +47,8 @@ namespace Noddsay.Gameplay
         private float startedAt = -1f, finishedAt;
         private Vector3 previousPhysicsPosition;
         private float routeDistance;
+        private bool leftDucking, rightDucking, keyboardDucking;
+        private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
         private const int RouteCheckpointCount = 20;
 
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
@@ -45,13 +60,31 @@ namespace Noddsay.Gameplay
         public int PassedCheckpoints { get; private set; }
         public int CheckpointCount => RouteCheckpointCount;
         public int FallRecoveries { get; private set; }
+        public int LogHits { get; private set; }
+        public float LastLogHitTime { get; private set; } = -100f;
+        /// <summary>True while flying above the river, as over the plunge; false once back on the water.</summary>
+        public bool IsAirborne { get; private set; }
+        /// <summary>When the canoe last hit the water after a fall; the camera shakes on it.</summary>
+        public float LastSplashTime { get; private set; } = -100f;
         public float NextCheckpointDistance => CheckpointDistance(PassedCheckpoints);
         public float Speed => new Vector2(Body.linearVelocity.x, Body.linearVelocity.z).magnitude;
         public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
         public float LeftStrokePulse => Mathf.Clamp01(1f - (Time.time - leftStrokeTime) / 0.4f);
         public float RightStrokePulse => Mathf.Clamp01(1f - (Time.time - rightStrokeTime) / 0.4f);
-        public bool IsAfloat => IsOverRiver(Body.position) && Body.position.y < floatingHeight + 0.7f
-            && Body.position.y > floatingHeight - 1.5f;
+        /// <summary>True while both rowers are crouched below the log clearance height.</summary>
+        public bool IsDucking => leftDucking && rightDucking;
+        public bool IsStunned => Time.time < stunnedUntil;
+        /// <summary>Water level under the hull, following the rapids climb, sky river and cave drop.</summary>
+        public float SurfaceHeight => SurfaceAt(Body.position);
+        public bool IsAfloat
+        {
+            get
+            {
+                Vector3 position = Body.position;
+                float relative = position.y - (SurfaceAt(position) + floatingHeight);
+                return IsOverRiver(position) && relative < 0.7f && relative > -4f;
+            }
+        }
 
         private void Awake()
         {
@@ -61,6 +94,13 @@ namespace Noddsay.Gameplay
             ResetRouteState();
             if (leftOar != null) leftRest = leftOar.localRotation;
             if (rightOar != null) rightRest = rightOar.localRotation;
+            // Logs are detected against the rowers' heads, not the hull, so ducking has a physical meaning.
+            var heads = new GameObject("Rower heads | duck under logs");
+            heads.transform.SetParent(transform, false);
+            var box = heads.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.center = rowerHeadCenter;
+            box.size = rowerHeadSize;
         }
 
         private void Update()
@@ -71,6 +111,14 @@ namespace Noddsay.Gameplay
                 if (keyboard.rKey.wasPressedThisFrame) Restart();
                 if (keyboard.aKey.wasPressedThisFrame) TryStroke(OarSide.Left);
                 if (keyboard.dKey.wasPressedThisFrame) TryStroke(OarSide.Right);
+                // Only key edges write the crouch, so motion recognition or tests can set it without the keyboard clearing it.
+                bool duck = keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed;
+                if (duck != keyboardDucking)
+                {
+                    keyboardDucking = duck;
+                    SetDucking(OarSide.Left, duck);
+                    SetDucking(OarSide.Right, duck);
+                }
             }
             AnimateOar(leftOar, leftRest, leftStrokeTime, -1f);
             AnimateOar(rightOar, rightRest, rightStrokeTime, 1f);
@@ -79,7 +127,7 @@ namespace Noddsay.Gameplay
         /// <summary>Shared entry point for keyboard input and future motion recognition. Left paddles turn right.</summary>
         public bool TryStroke(OarSide side)
         {
-            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || !IsAfloat) return false;
+            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsStunned || !IsAfloat) return false;
             float last = side == OarSide.Left ? leftStrokeTime : rightStrokeTime;
             if (Time.time - last < strokeCooldown) return false;
             if (startedAt < 0) startedAt = Time.time;
@@ -88,39 +136,89 @@ namespace Noddsay.Gameplay
             return true;
         }
 
+        /// <summary>Crouch state per rower. Motion recognition reports each rower; the keyboard prototype sets both from S.</summary>
+        public void SetDucking(OarSide side, bool ducking)
+        {
+            if (side == OarSide.Left) leftDucking = ducking; else rightDucking = ducking;
+        }
+        public bool IsRowerDucking(OarSide side) => side == OarSide.Left ? leftDucking : rightDucking;
+
+        /// <summary>Called by a log trigger touching the rowers' heads. Ducked rowers pass; upright ones lose most of their speed.</summary>
+        public bool StrikeLowObstacle(LowLogObstacle log)
+        {
+            if (!Application.isPlaying || HasFinished || IsDucking || Time.time < obstacleImmunityUntil) return false;
+            body = Body;
+            obstacleImmunityUntil = Time.time + 1.5f;
+            stunnedUntil = Time.time + logHitStunSeconds;
+            LastLogHitTime = Time.time;
+            LogHits++;
+            Vector3 velocity = body.linearVelocity;
+            body.linearVelocity = new Vector3(velocity.x * logHitSpeedFactor, velocity.y, velocity.z * logHitSpeedFactor);
+            body.angularVelocity = Vector3.zero;
+            pendingLeft = pendingRight = 0;
+            return true;
+        }
+
         private void FixedUpdate()
         {
+            TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(body.position);
+            float surface = projection.SurfaceHeight;
             bool afloat = IsAfloat;
             if (afloat)
             {
-                // Counter gravity at the waterline. Above the water, gravity handles the descent.
-                float lift = -Physics.gravity.y + (floatingHeight - body.position.y) * buoyancySpring
-                    - body.linearVelocity.y * buoyancyDamping;
+                Vector3 velocity = body.linearVelocity;
+                if (IsAirborne && velocity.y < -3f) LastSplashTime = Time.time;
+                IsAirborne = false;
+                // The plunge pool catches a falling canoe: keep a splash, not the full fall speed.
+                if (velocity.y < -splashEntrySpeed) { velocity.y = -splashEntrySpeed; body.linearVelocity = velocity; }
+                // Counter gravity at the local waterline. Above the water, gravity handles the descent.
+                float lift = -Physics.gravity.y + (surface + floatingHeight - body.position.y) * buoyancySpring
+                    - velocity.y * buoyancyDamping;
                 body.AddForce(Vector3.up * Mathf.Clamp(lift, 0f, 60f), ForceMode.Acceleration);
-                Vector3 localVelocity = transform.InverseTransformDirection(body.linearVelocity);
-                localVelocity.x *= Mathf.Exp(-sidewaysDrag * Time.fixedDeltaTime);
-                localVelocity.z *= Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
-                Vector3 velocity = transform.TransformDirection(localVelocity);
-                Vector3 planar = Vector3.ClampMagnitude(new Vector3(velocity.x, 0f, velocity.z), maximumSpeed);
+                Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                Vector3 right = Vector3.Cross(Vector3.up, forward);
+                velocity = body.linearVelocity;
+                float sideways = Vector3.Dot(velocity, right) * Mathf.Exp(-sidewaysDrag * Time.fixedDeltaTime);
+                float ahead = Vector3.Dot(velocity, forward) * Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
+                Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, maximumSpeed);
                 body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
+                // The rapids flow downhill against the canoe; the run to the lip races it towards the falls.
+                float current = TropicalRiverCourse.CurrentAcceleration(projection.Parameter);
+                if (Mathf.Abs(current) > 0.001f) body.AddForce(projection.Tangent * current, ForceMode.Acceleration);
 
-                if (!HasFinished)
+                if (!HasFinished && !IsStunned)
                 {
                     int strokes = pendingLeft + pendingRight;
                     // Applying both sides in one physics step cancels the yaw exactly.
-                    Vector3 propelled = Vector3.ClampMagnitude(planar + transform.forward * (strokeSpeed * strokes), maximumSpeed);
+                    Vector3 propelled = Vector3.ClampMagnitude(planar + forward * (strokeSpeed * strokes), maximumSpeed);
                     body.AddForce(propelled - planar, ForceMode.VelocityChange);
                     body.AddTorque(Vector3.up * ((pendingLeft - pendingRight) * strokeTurnDegrees * Mathf.Deg2Rad),
                         ForceMode.VelocityChange);
                 }
+                ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
+                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg);
+            }
+            else
+            {
+                Vector3 velocity = body.linearVelocity;
+                IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
+                float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
+                // Nose down while falling over the plunge.
+                ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch);
             }
             pendingLeft = pendingRight = 0;
             UpdateRouteProgress(afloat);
-            // A fallback outside the existing open-reach recovery volume.
+            // A fallback outside the sky river recovery volume, relative to the local water level.
             bool behindLaunch = Vector3.Dot(body.position - TropicalRiverCourse.Center(0), TropicalRiverCourse.Tangent(0)) < -25f
-                && TropicalRiverCourse.Project(body.position).Distance < 1f;
-            if (body.position.y < -18f || behindLaunch) RecoverToCourse();
+                && projection.Distance < 1f;
+            if (body.position.y < surface - 14f || behindLaunch) RecoverToCourse();
+        }
+
+        private void ApplyPitch(float target)
+        {
+            pitch = Mathf.Lerp(pitch, target, 1f - Mathf.Exp(-5f * Time.fixedDeltaTime));
+            body.MoveRotation(Quaternion.Euler(pitch, body.rotation.eulerAngles.y, 0f));
         }
 
         public void Restart()
@@ -131,8 +229,10 @@ namespace Noddsay.Gameplay
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
             body.WakeUp();
-            pendingLeft = pendingRight = LeftStrokes = RightStrokes = 0;
-            leftStrokeTime = rightStrokeTime = -100f;
+            pendingLeft = pendingRight = LeftStrokes = RightStrokes = LogHits = 0;
+            leftStrokeTime = rightStrokeTime = stunnedUntil = obstacleImmunityUntil = LastLogHitTime = LastSplashTime = -100f;
+            pitch = 0f;
+            IsAirborne = false;
             startedAt = -1f;
             HasFinished = false;
             FallRecoveries = 0;
@@ -140,6 +240,7 @@ namespace Noddsay.Gameplay
         }
 
         public static bool IsOverRiver(Vector3 position) => TropicalRiverCourse.ContainsWater(position);
+        public static float SurfaceAt(Vector3 position) => TropicalRiverCourse.Project(position).SurfaceHeight;
 
         private static float CheckpointDistance(int index)
         {
@@ -180,7 +281,9 @@ namespace Noddsay.Gameplay
                 RewindProgress(global.Distance);
                 FallRecoveries++;
             }
-            if (!afloat || HasFinished || startedAt < 0 || teleported) return;
+            if (HasFinished || startedAt < 0 || teleported) return;
+            // Airborne over the plunge still counts as travelling the course; only a fall beside it does not.
+            if (!afloat && global.SqrDistance > Mathf.Pow(TropicalRiverCourse.HalfWidth(global.Parameter), 2)) return;
 
             // The nearest branch in world space is insufficient on a folded course.
             // Stay near the last earned distance and cross every gate in order.
@@ -190,10 +293,12 @@ namespace Noddsay.Gameplay
             float gateDistance = NextCheckpointDistance;
             float gateT = TropicalRiverCourse.ParameterAtDistance(gateDistance);
             Vector3 gate = TropicalRiverCourse.Center(gateT), downstream = TropicalRiverCourse.Tangent(gateT);
-            bool crossed = Vector3.Dot(previous - gate, downstream) <= 0f
-                && Vector3.Dot(current - gate, downstream) > 0f
-                && Vector3.Dot(current - previous, downstream) > 0f;
-            if (!crossed || Mathf.Abs(Vector3.Dot(current - gate, TropicalRiverCourse.Right(gateT))) > TropicalRiverCourse.HalfWidth(gateT)) return;
+            gate.y = 0f;
+            Vector3 flatPrevious = new Vector3(previous.x, 0f, previous.z), flatCurrent = new Vector3(current.x, 0f, current.z);
+            bool crossed = Vector3.Dot(flatPrevious - gate, downstream) <= 0f
+                && Vector3.Dot(flatCurrent - gate, downstream) > 0f
+                && Vector3.Dot(flatCurrent - flatPrevious, downstream) > 0f;
+            if (!crossed || Mathf.Abs(Vector3.Dot(flatCurrent - gate, TropicalRiverCourse.Right(gateT))) > TropicalRiverCourse.HalfWidth(gateT)) return;
             PassedCheckpoints++;
             routeDistance = local.Distance;
             if (PassedCheckpoints < RouteCheckpointCount) return;
@@ -210,13 +315,14 @@ namespace Noddsay.Gameplay
             body = Body;
             float distance = Mathf.Max(7f, routeDistance - 8f);
             float t = TropicalRiverCourse.ParameterAtDistance(distance);
-            if (t >= TropicalRiverCourse.OpenReachStart && t <= TropicalRiverCourse.OpenReachEnd)
-                distance = TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.OpenReachStart - 0.03f);
+            if (t >= TropicalRiverCourse.RapidsStart && t <= TropicalRiverCourse.PlungeEnd)
+                distance = TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.RecoveryParameter);
             body.position = TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f);
             body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance)));
             body.linearVelocity = body.angularVelocity = Vector3.zero;
             body.WakeUp();
             pendingLeft = pendingRight = 0;
+            pitch = 0f;
             RewindProgress(distance);
             previousPhysicsPosition = body.position;
             FallRecoveries++;

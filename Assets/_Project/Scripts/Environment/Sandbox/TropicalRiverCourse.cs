@@ -2,37 +2,114 @@ using UnityEngine;
 
 namespace Noddsay.EnvironmentSandbox
 {
-    /// <summary>A 488 m folded river. Every public t is normalised travelled distance, not world Z.</summary>
+    /// <summary>
+    /// A 474 m S-folded river with a height profile: log slalom, right-hand island loop, uphill
+    /// rapids, elevated sky river, a 23 m plunge waterfall, left-hand cave bend and finish cove.
+    /// Every public t is normalised horizontal travelled distance, not world Z. The horizontal
+    /// centreline is sampled flat; <see cref="SurfaceHeight"/> adds the water level on top.
+    /// </summary>
     public static class TropicalRiverCourse
     {
         // Compatibility world extent only: never use this as a progress denominator.
-        public const float CourseLengthZ = 205f;
-        public const float OpenReachStart = 0.68f, OpenReachEnd = 0.82f;
+        public const float CourseLengthZ = 161f;
         public const float ReferenceDurationSeconds = 90f;
+
+        /// <summary>Downhill current in the rapids, applied against the direction of travel (m/s²).</summary>
+        public const float UpstreamCurrent = 0.75f;
+        /// <summary>Water racing towards the plunge lip, applied with the direction of travel (m/s²).</summary>
+        public const float LipCurrent = 2.5f;
+        public const float LogClearanceHeight = 1.15f;
+        public const float SkyRiverHeight = 11f, CaveHeight = -11f;
+        /// <summary>A small kicker right before the lip throws the canoe clear of the falls.</summary>
+        public const float KickerHeight = 1.2f;
+        public static readonly Vector3 IslandCenter = new Vector3(36f, 0f, 125f);
+        public const float IslandLoopRadius = 36f, CaveBendRadius = 24f;
+        public static readonly Vector3 CaveBendCenter = new Vector3(96f, CaveHeight, 30f);
         private const int SamplesCount = 2048, CoarseStride = 32;
-        private const float K = 22.09139f;
+        private const float K1 = 0.5522847f * IslandLoopRadius, K2 = 0.5522847f * CaveBendRadius;
         private static readonly Vector2[][] Curves =
         {
-            new[] { new Vector2(0,0), new Vector2(0,28), new Vector2(-24,32), new Vector2(-24,60) },
-            new[] { new Vector2(-24,60), new Vector2(-24,100), new Vector2(0,95), new Vector2(0,135) },
-            new[] { new Vector2(0,135), new Vector2(0,145), new Vector2(0,155), new Vector2(0,165) },
-            new[] { new Vector2(0,165), new Vector2(0,165+K), new Vector2(40-K,205), new Vector2(40,205) },
-            new[] { new Vector2(40,205), new Vector2(40+K,205), new Vector2(80,165+K), new Vector2(80,165) },
-            new[] { new Vector2(80,165), new Vector2(80,135), new Vector2(104,130), new Vector2(104,100) },
-            new[] { new Vector2(104,100), new Vector2(104,70), new Vector2(80,65), new Vector2(80,35) },
-            new[] { new Vector2(80,35), new Vector2(80,20), new Vector2(80,5), new Vector2(80,-10) }
+            // Leg A northbound: launch cove and the log slalom S-bends.
+            new[] { new Vector2(0, 0), new Vector2(0, 30), new Vector2(-22, 34), new Vector2(-22, 62) },
+            new[] { new Vector2(-22, 62), new Vector2(-22, 98), new Vector2(0, 95), new Vector2(0, 125) },
+            // Right-hand U-turn round the island shrine (180 degrees right).
+            new[] { new Vector2(0, 125), new Vector2(0, 125 + K1), new Vector2(36 - K1, 161), new Vector2(36, 161) },
+            new[] { new Vector2(36, 161), new Vector2(36 + K1, 161), new Vector2(72, 125 + K1), new Vector2(72, 125) },
+            // Leg B southbound: uphill rapids, sky river and the plunge.
+            new[] { new Vector2(72, 125), new Vector2(72, 93), new Vector2(72, 62), new Vector2(72, 30) },
+            // Left-hand U-turn inside the dark cave (180 degrees left).
+            new[] { new Vector2(72, 30), new Vector2(72, 30 - K2), new Vector2(96 - K2, 6), new Vector2(96, 6) },
+            new[] { new Vector2(96, 6), new Vector2(96 + K2, 6), new Vector2(120, 30 - K2), new Vector2(120, 30) },
+            // Leg C northbound: cave exit and the finish cove.
+            new[] { new Vector2(120, 30), new Vector2(120, 48), new Vector2(120, 67), new Vector2(120, 85) }
         };
         private static readonly Vector3[] Samples = BuildSamples();
         private static readonly float[] ArcLengths = BuildArcLengths();
         public static float ApproximateLength => ArcLengths[SamplesCount];
 
-        /// <summary>Samples by clamped normalised centreline distance.</summary>
+        // Section boundaries in metres of travelled distance, fixed to the geometry above and
+        // converted to normalised t here. Static initialisation order matters: the samples come first.
+        public static readonly float SlalomStart = Metres(34f), SlalomEnd = Metres(135.2f);
+        public static readonly float IslandLoopStart = Metres(135.2f), IslandLoopEnd = Metres(248.3f);
+        public static readonly float RapidsStart = Metres(249.3f), RapidsEnd = Metres(291.8f);
+        // The falls end 14 m before the cave bend begins, so a canoe launched at full speed lands on
+        // straight water and can line up for the left turn; the mouth is a further 9 m into the bend.
+        public static readonly float OpenReachStart = Metres(291.8f), OpenReachEnd = Metres(321.8f);
+        public static readonly float PlungeStart = Metres(322.3f), PlungeEnd = Metres(329.1f);
+        public static readonly float LipRunStart = Metres(306f), KickerStart = Metres(315.3f), KickerTop = Metres(320.8f);
+        public static readonly float CaveStart = Metres(352f), CaveEnd = Metres(426.2f), ExitClimbEnd = Metres(470f);
+        /// <summary>Where a canoe that falls off the sky river or the plunge is put back: calm water before the stone gate.</summary>
+        public static readonly float RecoveryParameter = Metres(242.5f);
+        /// <summary>Low logs across the river. Rowers must duck below <see cref="LogClearanceHeight"/>.</summary>
+        public static readonly float[] LowLogParameters = { Metres(43f), Metres(80.6f), Metres(116.3f), Metres(440f) };
+        /// <summary>Empty markers where jump and boost assets will be placed later.</summary>
+        public static readonly (float t, string name)[] GameplayMarkers =
+        {
+            (Metres(293.2f), "Boost pad | sky river entry"),
+            (Metres(317.5f), "Jump ramp | before the plunge lip"),
+            (Metres(455f), "Boost pad | finish straight")
+        };
+        public static readonly (float start, string name)[] Sections =
+        {
+            (0f, "LAUNCH COVE"), (SlalomStart, "LOG SLALOM"), (IslandLoopStart, "ISLAND LOOP"),
+            (RapidsStart, "UPHILL RAPIDS"), (OpenReachStart, "SKY RIVER"), (PlungeStart, "THE PLUNGE"),
+            (CaveStart, "DARK CAVE"), (CaveEnd, "FINISH COVE")
+        };
+        private static float Metres(float distance) => distance / ApproximateLength;
+
+        /// <summary>Water surface level in metres: 0 until the rapids, +11 on the sky river (+1.2 kicker at the lip), -11 in the cave, back to 0 for the finish.</summary>
+        public static float SurfaceHeight(float t)
+        {
+            t = Mathf.Clamp01(t);
+            float climb = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(RapidsStart, RapidsEnd, t));
+            float kick = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(KickerStart, KickerTop, t));
+            float drop = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(PlungeStart, PlungeEnd, t));
+            float exit = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(CaveEnd, ExitClimbEnd, t));
+            return SkyRiverHeight * climb + KickerHeight * kick + (CaveHeight - SkyRiverHeight - KickerHeight) * drop - CaveHeight * exit;
+        }
+        public static float SurfaceHeightAtDistance(float distance) => SurfaceHeight(ParameterAtDistance(distance));
+        /// <summary>Rise per metre travelled; positive when the water climbs ahead of the boat.</summary>
+        public static float Slope(float t)
+        {
+            const float step = 1.5f;
+            float distance = Mathf.Clamp01(t) * ApproximateLength;
+            return (SurfaceHeightAtDistance(distance + step) - SurfaceHeightAtDistance(distance - step)) / (2f * step);
+        }
+        /// <summary>Current along the direction of travel: negative up the rapids, positive in the run to the plunge lip.</summary>
+        public static float CurrentAcceleration(float t)
+        {
+            return -UpstreamCurrent * Zone(t, RapidsStart + 0.01f, RapidsEnd, 0.012f)
+                + LipCurrent * Zone(t, LipRunStart, PlungeStart + Metres(2f), Metres(2.5f));
+        }
+
+        /// <summary>Samples by clamped normalised centreline distance, including the water level.</summary>
         public static Vector3 Center(float t)
         {
-            Locate(Mathf.Clamp01(t) * ApproximateLength, out int i, out float f);
-            return Vector3.Lerp(Samples[i], Samples[i + 1], f);
+            t = Mathf.Clamp01(t);
+            Locate(t * ApproximateLength, out int i, out float f);
+            return Vector3.Lerp(Samples[i], Samples[i + 1], f) + Vector3.up * SurfaceHeight(t);
         }
-        /// <summary>Downstream direction, including the return leg towards negative Z.</summary>
+        /// <summary>Horizontal downstream direction. Leg B runs towards negative Z, the finish leg back towards positive Z.</summary>
         public static Vector3 Tangent(float t)
         {
             Locate(Mathf.Clamp01(t) * ApproximateLength, out int i, out float f);
@@ -42,32 +119,51 @@ namespace Noddsay.EnvironmentSandbox
             return new Vector3(d.x, 0, d.y).normalized;
         }
         public static Vector3 Right(float t) => Vector3.Cross(Vector3.up, Tangent(t));
-        public static float OpenReachWeight(float t)
-        {
-            t = Mathf.Clamp01(t);
-            return Mathf.SmoothStep(0, 1, Mathf.InverseLerp(OpenReachStart, .72f, t))
-                * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.78f, OpenReachEnd, t)));
-        }
-        /// <summary>Normal width 21-24 m, broad turn 26 m, exposed reach 12 m.</summary>
+        public static float OpenReachWeight(float t) => Zone(t, OpenReachStart, OpenReachEnd, 0.02f);
+        public static float CaveWeight(float t) => Zone(t, CaveStart, CaveEnd, 0.012f);
+        /// <summary>Normal width 21-24 m, island turn 26 m, rapids 17 m, sky river 12 m, cave 18 m.</summary>
         public static float HalfWidth(float t)
         {
             t = Mathf.Clamp01(t);
-            float ordinary = 10.5f + 1.5f * Mathf.Pow(Mathf.Sin(t * Mathf.PI), 2);
-            float turn = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.32f, .37f, t))
-                * (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.60f, .65f, t)));
-            return Mathf.Lerp(Mathf.Lerp(ordinary, 13f, turn), 6f, OpenReachWeight(t));
+            float width = 10.5f + 1.5f * Mathf.Pow(Mathf.Sin(t * Mathf.PI), 2);
+            width = Mathf.Lerp(width, 13f, Zone(t, IslandLoopStart, IslandLoopEnd, 0.03f));
+            width = Mathf.Lerp(width, 8.5f, Zone(t, RapidsStart, RapidsEnd, 0.02f));
+            width = Mathf.Lerp(width, 6f, OpenReachWeight(t));
+            width = Mathf.Lerp(width, 9f, CaveWeight(t));
+            return width;
+        }
+        public static string SectionName(float t)
+        {
+            string name = Sections[0].name;
+            foreach (var section in Sections) if (t >= section.start) name = section.name;
+            return name;
         }
         public static float ParameterAtDistance(float distance) => Mathf.Clamp01(distance / ApproximateLength);
         public static float DistanceAtParameter(float t) => Mathf.Clamp01(t) * ApproximateLength;
         /// <summary>Extends smoothly along the endpoint tangents beyond the main course.</summary>
         public static Vector3 CenterAtDistance(float distance)
         {
-            if (distance < 0) return Samples[0] + Tangent(0) * distance;
-            if (distance > ApproximateLength) return Samples[SamplesCount] + Tangent(1) * (distance - ApproximateLength);
+            if (distance < 0) return Center(0) + Tangent(0) * distance;
+            if (distance > ApproximateLength) return Center(1) + Tangent(1) * (distance - ApproximateLength);
             return Center(ParameterAtDistance(distance));
         }
 
-        /// <summary>Horizontal closest point; SqrDistance and SignedOffset deliberately ignore height.</summary>
+        /// <summary>Sums heading changes along the centreline. Left paddles turn the canoe right.</summary>
+        public static void TurnTotals(out float leftDegrees, out float rightDegrees)
+        {
+            leftDegrees = rightDegrees = 0f;
+            float previous = HeadingDegrees(Samples[1] - Samples[0]);
+            for (int i = 1; i < SamplesCount; i++)
+            {
+                float heading = HeadingDegrees(Samples[i + 1] - Samples[i]);
+                float delta = Mathf.DeltaAngle(previous, heading);
+                if (delta > 0) rightDegrees += delta; else leftDegrees -= delta;
+                previous = heading;
+            }
+        }
+        private static float HeadingDegrees(Vector3 d) => Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+
+        /// <summary>Horizontal closest point; Point, SqrDistance and SignedOffset deliberately ignore height.</summary>
         public readonly struct RouteProjection
         {
             public readonly float Parameter, Distance, SignedOffset, SqrDistance;
@@ -80,6 +176,8 @@ namespace Noddsay.EnvironmentSandbox
                 SignedOffset = Vector3.Dot(delta, Vector3.Cross(Vector3.up, Tangent));
                 SqrDistance = delta.sqrMagnitude;
             }
+            /// <summary>Water level under the projected point.</summary>
+            public float SurfaceHeight => TropicalRiverCourse.SurfaceHeight(Parameter);
         }
         public static float ClosestNormalizedTime(Vector3 worldPosition) => Project(worldPosition).Parameter;
         /// <summary>Projects onto the folded river using a coarse search followed by fine local segments.</summary>
@@ -111,10 +209,15 @@ namespace Noddsay.EnvironmentSandbox
             if (p.Distance > ApproximateLength - .01f && along > 0) return along <= endpointExtension && Mathf.Abs(p.SignedOffset) <= HalfWidth(1);
             return p.SqrDistance <= Mathf.Pow(HalfWidth(p.Parameter), 2);
         }
+        private static float Zone(float t, float start, float end, float blend)
+        {
+            return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start - blend, start + blend, t))
+                * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(end - blend, end + blend, t)));
+        }
         private static RouteProjection ProjectSegments(Vector3 position, int first, int last, float minimum, float maximum)
         {
             float best = float.PositiveInfinity, distance = minimum;
-            Vector3 closest = Center(ParameterAtDistance(minimum));
+            Vector3 closest = Samples[Mathf.Clamp(first, 0, SamplesCount)];
             for (int i = first; i < last; i++)
             {
                 float length = ArcLengths[i + 1] - ArcLengths[i];

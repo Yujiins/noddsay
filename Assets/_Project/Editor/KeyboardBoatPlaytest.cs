@@ -32,7 +32,7 @@ namespace Noddsay.Editor
         private static readonly float[] ReferenceCadences = { .28f, .32f };
         private static readonly List<float> RouteTimes = new List<float>();
         private static int routeTrial, routeStroke;
-        private static bool recoveryTrial, recoveryFalling;
+        private static bool recoveryTrial, recoveryFalling, ducking;
         private static float recoveryDue, recoveryElapsed, recoveryProgress;
         private static int recoveryStrokeCount, recoveryCheckpointCount;
 
@@ -85,7 +85,7 @@ namespace Noddsay.Editor
             keyboard = InputSystem.AddDevice<Keyboard>("RowingValidationKeyboard");
             keyboard.MakeCurrent();
             InputSystem.onAfterUpdate += KeepTestKeyboardCurrent;
-            failures = 0; route = recoveryTrial = recoveryFalling = false; routeTrial = routeStroke = 0; RouteTimes.Clear();
+            failures = 0; route = recoveryTrial = recoveryFalling = ducking = false; routeTrial = routeStroke = 0; RouteTimes.Clear();
             steps = new Queue<(float, Action)>();
             Add(1, () => Keys());
             Add(1, () => { start = boat.Body.position; initialYaw = boat.transform.eulerAngles.y; Check(boat.IsAfloat && Mathf.Abs(start.y - .03f) < .05f, "idle buoyancy", start.ToString()); Keys(Key.A); });
@@ -99,6 +99,9 @@ namespace Noddsay.Editor
             Add(.3f, () => { Check(boat.LeftStrokes == 1 && boat.RightStrokes == 1 && boat.Speed > 1, "paired keyboard input propels"); Check(Mathf.Abs(Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y)) < .5f, "paired strokes cancel yaw"); coastingSpeed = boat.Speed; Keys(); });
             Add(.7f, () => { Check(boat.Speed > .1f && boat.Speed < coastingSpeed, "inertia and water drag"); Keys(Key.R); });
             Add(.2f, () => { Check(boat.LeftStrokes == 0 && boat.RightStrokes == 0 && Vector3.Distance(start, boat.Body.position) < .1f && boat.Speed < .05f, "R resets pose and counters"); Keys(); Check(boat.TryStroke(KeyboardRowingBoat.OarSide.Left) && !boat.TryStroke(KeyboardRowingBoat.OarSide.Left), "per-oar cooldown"); boat.Restart(); });
+            Add(.1f, () => { Check(LowLogObstacle.Instances.Count == TropicalRiverCourse.LowLogParameters.Length, "low logs registered", "count=" + LowLogObstacle.Instances.Count); PlaceBeforeFirstLog(); Keys(); });
+            Add(2.2f, () => { Check(boat.LogHits == 1 && boat.Speed < 3f && boat.LastLogHitTime > 0, "upright canoe hits the low log and slows", "hits=" + boat.LogHits + " speed=" + boat.Speed.ToString("F2")); PlaceBeforeFirstLog(); Keys(Key.S); });
+            Add(2.2f, () => { float passed = TropicalRiverCourse.Project(boat.Body.position).Distance - LowLogObstacle.Instances[0].RouteDistance; Check(boat.LogHits == 0 && boat.IsDucking && passed > 1f, "ducked canoe passes under the log", "hits=" + boat.LogHits + " ducking=" + boat.IsDucking + " passed=" + passed.ToString("F2")); Keys(); boat.Restart(); });
             for (int i = 0; i < 20; i++) Add(.24f, () => { Check(boat.Speed <= 7.51f, "speed cap", boat.Speed.ToString("F2")); Pair(); });
             Add(.3f, () =>
             {
@@ -109,7 +112,11 @@ namespace Noddsay.Editor
                     Check(KeyboardRowingBoat.IsOverRiver(center), "folded route water " + t);
                     Check(Mathf.Abs(TropicalRiverCourse.ClosestNormalizedTime(center + Vector3.up * 40) - t) < .002f, "height-independent projection " + t);
                 }
-                Check(TropicalRiverCourse.Tangent(.9f).z < 0, "return leg runs towards negative Z");
+                Check(TropicalRiverCourse.Tangent(.6f).z < 0 && TropicalRiverCourse.Tangent(.95f).z > 0, "S-fold: leg B runs towards negative Z, the finish leg back towards positive Z");
+                TropicalRiverCourse.TurnTotals(out float leftTurn, out float rightTurn);
+                Check(Mathf.Abs(leftTurn - rightTurn) < 0.15f * Mathf.Max(leftTurn, rightTurn), "left and right turn totals balanced", "left=" + leftTurn.ToString("F1") + " right=" + rightTurn.ToString("F1"));
+                Check(TropicalRiverCourse.ApproximateLength <= 488.26f + 1f && TropicalRiverCourse.ApproximateLength > 450f, "course not longer than the 488.26 m course it replaces", "length=" + TropicalRiverCourse.ApproximateLength.ToString("F2"));
+                Check(TropicalRiverCourse.SurfaceHeight(.63f) > 8.5f && TropicalRiverCourse.SurfaceHeight(.8f) < -7.5f && TropicalRiverCourse.SurfaceHeight(.3f) == 0, "height profile: sky river up, cave down");
                 Pair(); boat.Body.position = TropicalRiverCourse.CenterAtDistance(TropicalRiverCourse.ApproximateLength - 2) + Vector3.up * .03f;
                 boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(1));
                 boat.Body.linearVelocity = Vector3.zero;
@@ -153,7 +160,7 @@ namespace Noddsay.Editor
                 {
                     if (recoveryTrial)
                     {
-                        if (!recoveryFalling && boat.Progress >= .74f)
+                        if (!recoveryFalling && boat.Progress >= (TropicalRiverCourse.OpenReachStart + TropicalRiverCourse.OpenReachEnd) * .5f)
                         {
                             recoveryFalling = true; recoveryDue = Time.time + 4f;
                             recoveryElapsed = boat.ElapsedSeconds; recoveryProgress = boat.Progress;
@@ -190,6 +197,8 @@ namespace Noddsay.Editor
                         if (boat.HasFinished)
                         {
                             Check(boat.PassedCheckpoints == boat.CheckpointCount && boat.Progress >= .999f, "all ordered checkpoints required at finish");
+                            Check(boat.LogHits == 0, "test steering ducks under every log", "hits=" + boat.LogHits);
+                            Check(boat.FallRecoveries == 0, "plunge lands in the cave pool without a recovery", "falls=" + boat.FallRecoveries);
                             RouteTimes.Add(boat.ElapsedSeconds);
                             if (++routeTrial < ReferenceCadences.Length)
                             {
@@ -205,19 +214,10 @@ namespace Noddsay.Editor
                         }
                         Finish(); return;
                     }
-                    if (Time.time >= nextStroke)
-                    {
-                        float cadence = recoveryTrial ? ReferenceCadences[0] : ReferenceCadences[routeTrial];
-                        nextStroke = Mathf.Max(nextStroke + cadence, Time.time + .01f);
-                        float distance = TropicalRiverCourse.Project(boat.Body.position).Distance;
-                        Vector3 direction = TropicalRiverCourse.CenterAtDistance(distance + 12f) - boat.Body.position; direction.y = 0;
-                        float error = Vector3.SignedAngle(boat.transform.forward, direction, Vector3.up) - boat.Body.angularVelocity.y * Mathf.Rad2Deg * .7f;
-                        KeyboardRowingBoat.OarSide side = Mathf.Abs(error) > 3
-                            ? (error > 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right)
-                            : ((routeStroke & 1) == 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right);
-                        routeStroke++;
-                        boat.TryStroke(side);
-                    }
+                    // Hold the virtual S key while a log is close, like a player who read the sign.
+                    bool nearLog = LowLogObstacle.NextAfter(boat.RouteDistance, 16f) != null;
+                    if (nearLog != ducking) { ducking = nearLog; if (nearLog) Keys(Key.S); else Keys(); }
+                    SteerAlongCourse(boat, recoveryTrial ? ReferenceCadences[0] : ReferenceCadences[routeTrial], ref nextStroke, ref routeStroke);
                     return;
                 }
                 if (Time.time < due) return;
@@ -225,6 +225,32 @@ namespace Noddsay.Editor
                 if (steps.Count > 0) due = Time.time + steps.Peek().delay;
             }
             catch (Exception e) { Check(false, "exception", e.ToString()); Finish(); }
+        }
+
+        /// <summary>Test-only steering: one stroke per cadence, on the side that aims 12 m along the centreline.</summary>
+        public static void SteerAlongCourse(KeyboardRowingBoat boat, float cadence, ref float nextStroke, ref int strokeIndex)
+        {
+            if (Time.time < nextStroke) return;
+            nextStroke = Mathf.Max(nextStroke + cadence, Time.time + .01f);
+            float distance = TropicalRiverCourse.Project(boat.Body.position).Distance;
+            Vector3 direction = TropicalRiverCourse.CenterAtDistance(distance + 12f) - boat.Body.position; direction.y = 0;
+            Vector3 forward = Vector3.ProjectOnPlane(boat.transform.forward, Vector3.up);
+            float error = Vector3.SignedAngle(forward, direction, Vector3.up) - boat.Body.angularVelocity.y * Mathf.Rad2Deg * .7f;
+            KeyboardRowingBoat.OarSide side = Mathf.Abs(error) > 3
+                ? (error > 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right)
+                : ((strokeIndex & 1) == 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right);
+            strokeIndex++;
+            boat.TryStroke(side);
+        }
+
+        private static void PlaceBeforeFirstLog()
+        {
+            float logDistance = TropicalRiverCourse.LowLogParameters[0] * TropicalRiverCourse.ApproximateLength;
+            float t = TropicalRiverCourse.ParameterAtDistance(logDistance - 7f);
+            boat.Restart();
+            boat.Body.position = TropicalRiverCourse.Center(t) + Vector3.up * .03f;
+            boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(t));
+            boat.Body.linearVelocity = TropicalRiverCourse.Tangent(t) * 7.5f;
         }
 
         private static void KeepTestKeyboardCurrent() { if (keyboard != null && keyboard.added) keyboard.MakeCurrent(); }

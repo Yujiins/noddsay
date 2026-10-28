@@ -4,11 +4,11 @@ using UnityEngine;
 
 namespace Noddsay.UI
 {
-    /// <summary>Small, asset-free HUD for the keyboard playtest.</summary>
+    /// <summary>Small, asset-free HUD for the keyboard playtest: section, speed, minimap, duck prompts.</summary>
     public sealed class RowingPrototypeHud : MonoBehaviour
     {
         [SerializeField] private KeyboardRowingBoat boat;
-        private GUIStyle title, label, key, small;
+        private GUIStyle title, label, key, small, warning;
         private Vector2[] mapPoints;
         private Vector2 mapMin, mapSize;
         private Texture2D mapTexture;
@@ -17,6 +17,8 @@ namespace Noddsay.UI
         private static readonly Color Panel = new Color(0.035f, 0.12f, 0.16f, 0.9f);
         private static readonly Color Teal = new Color(0.35f, 0.93f, 0.86f);
         private static readonly Color Gold = new Color(1f, 0.8f, 0.35f);
+        private static readonly Color Ember = new Color(1f, 0.45f, 0.25f);
+        private static readonly Color CaveInk = new Color(0.45f, 0.35f, 0.7f);
         public KeyboardRowingBoat Boat { get => boat; set => boat = value; }
 
         private void OnGUI()
@@ -29,6 +31,8 @@ namespace Noddsay.UI
                 key = MakeStyle(28, FontStyle.Bold);
                 key.alignment = TextAnchor.MiddleCenter;
                 small = MakeStyle(14, FontStyle.Normal);
+                warning = MakeStyle(26, FontStyle.Bold);
+                warning.alignment = TextAnchor.MiddleCenter;
             }
             Matrix4x4 oldMatrix = GUI.matrix;
             Color oldColor = GUI.color;
@@ -36,51 +40,77 @@ namespace Noddsay.UI
             float width = Screen.width / scale;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             DrawRect(new Rect(24, 24, 302, 88), Panel);
-            GUI.Label(new Rect(42, 36, 270, 28), SectionName(boat.Progress), title);
+            GUI.Label(new Rect(42, 36, 270, 28), TropicalRiverCourse.SectionName(boat.Progress), title);
             GUI.Label(new Rect(42, 72, 270, 24), $"{boat.Speed:0.0} m/s    |    {boat.ElapsedSeconds:0.0}s", label);
             DrawRect(new Rect(width - 276, 24, 252, 272), Panel);
             GUI.Label(new Rect(width - 258, 37, 220, 25), $"RIVER PROGRESS   {boat.Progress:P0}", label);
             DrawRect(new Rect(width - 258, 78, 214, 8), new Color(1, 1, 1, 0.18f));
             DrawRect(new Rect(width - 258, 78, 214 * boat.Progress, 8), Teal);
             DrawCourseMap(new Rect(width - 252, 102, 200, 160));
-            GUI.Label(new Rect(width - 258, 268, 220, 20), "JUNGLE LOOP  /  TARGET 1:30", small);
+            GUI.Label(new Rect(width - 258, 268, 220, 20), "S-FOLD RIVER  /  TARGET 1:30", small);
 
-            float x = (width - 566) * 0.5f;
-            DrawRect(new Rect(x, 684, 566, 102), Panel);
-            DrawOar(new Rect(x + 18, 698, 52, 52), "A", "LEFT OAR", boat.LeftStrokePulse, Teal);
-            DrawOar(new Rect(x + 310, 698, 52, 52), "D", "RIGHT OAR", boat.RightStrokePulse, Gold);
-            GUI.Label(new Rect(x + 18, 759, 530, 22), "Tap once per stroke. Pair A + D to go straight.    R  Restart", small);
+            DrawHazardPrompts(width);
+
+            float x = (width - 640) * 0.5f;
+            DrawRect(new Rect(x, 684, 640, 102), Panel);
+            DrawKey(new Rect(x + 18, 698, 52, 52), "A", "LEFT OAR", boat.LeftStrokePulse, Teal);
+            DrawKey(new Rect(x + 232, 698, 52, 52), "S", boat.IsDucking ? "DUCKING" : "HOLD: DUCK", boat.IsDucking ? 1f : 0f, Ember);
+            DrawKey(new Rect(x + 428, 698, 52, 52), "D", "RIGHT OAR", boat.RightStrokePulse, Gold);
+            GUI.Label(new Rect(x + 18, 759, 600, 22), "Tap once per stroke. Pair A + D to go straight. Hold S under logs.    R  Restart", small);
 
             if (boat.HasFinished)
             {
                 DrawRect(new Rect(width / 2 - 220, 286, 440, 142), Panel);
                 GUI.Label(new Rect(width / 2 - 198, 305, 400, 32), "FINISH!", title);
-                GUI.Label(new Rect(width / 2 - 198, 350, 400, 24), $"{boat.ElapsedSeconds:0.0}s  |  {boat.LeftStrokes + boat.RightStrokes} strokes", label);
+                GUI.Label(new Rect(width / 2 - 198, 350, 400, 24), $"{boat.ElapsedSeconds:0.0}s  |  {boat.LeftStrokes + boat.RightStrokes} strokes  |  {boat.LogHits} log hits", label);
                 GUI.Label(new Rect(width / 2 - 198, 389, 400, 22), "Press R to row again", small);
             }
             else if (!boat.IsAfloat)
             {
-                GUI.Label(new Rect(width / 2 - 200, 642, 430, 24), "Away from the water - press R to restart", label);
+                bool plunging = boat.Progress > TropicalRiverCourse.OpenReachEnd - 0.01f && boat.Progress < TropicalRiverCourse.CaveStart;
+                GUI.Label(new Rect(width / 2 - 200, 642, 430, 24), plunging ? "Hold on - over the falls!" : "Away from the water - press R to restart", label);
             }
             GUI.color = oldColor;
             GUI.matrix = oldMatrix;
         }
 
-        private void DrawOar(Rect rect, string letter, string text, float pulse, Color accent)
+        private void DrawHazardPrompts(float width)
+        {
+            float sinceHit = Time.time - boat.LastLogHitTime;
+            if (sinceHit < 1.6f)
+            {
+                float alpha = Mathf.Clamp01(1.6f - sinceHit);
+                DrawRect(new Rect(width / 2 - 230, 150, 460, 56), new Color(0.5f, 0.05f, 0.05f, 0.85f * alpha));
+                GUI.color = new Color(1, 1, 1, alpha);
+                GUI.Label(new Rect(width / 2 - 230, 150, 460, 56), "HIT A LOG!  DUCK NEXT TIME (hold S)", warning);
+                GUI.color = Color.white;
+                return;
+            }
+            LowLogObstacle log = LowLogObstacle.NextAfter(boat.RouteDistance, 38f);
+            if (log != null)
+            {
+                float ahead = log.RouteDistance - boat.RouteDistance;
+                Color tint = boat.IsDucking ? new Color(0.05f, 0.35f, 0.2f, 0.85f) : new Color(0.55f, 0.3f, 0.02f, 0.85f);
+                DrawRect(new Rect(width / 2 - 230, 150, 460, 56), tint);
+                string text = ahead > 0 ? $"LOW LOG IN {ahead:0} m  -  HOLD S TO DUCK" : (boat.IsDucking ? "DUCKING - STAY LOW" : "DUCK NOW!");
+                GUI.Label(new Rect(width / 2 - 230, 150, 460, 56), text, warning);
+                return;
+            }
+            float t = boat.Progress;
+            string hint = null;
+            if (t > TropicalRiverCourse.RapidsStart && t < TropicalRiverCourse.RapidsEnd) hint = "UPHILL RAPIDS - the current pushes back, keep rowing";
+            else if (t > TropicalRiverCourse.OpenReachStart && t < TropicalRiverCourse.OpenReachEnd) hint = "SKY RIVER - no banks, stay centred";
+            else if (t > TropicalRiverCourse.CaveStart && t < TropicalRiverCourse.CaveEnd) hint = "DARK CAVE - follow the torches round the left bend";
+            if (hint == null) return;
+            DrawRect(new Rect(width / 2 - 260, 150, 520, 36), new Color(0.03f, 0.08f, 0.12f, 0.75f));
+            GUI.Label(new Rect(width / 2 - 260, 156, 520, 24), hint, label);
+        }
+
+        private void DrawKey(Rect rect, string letter, string text, float pulse, Color accent)
         {
             DrawRect(rect, Color.Lerp(new Color(0.12f, 0.25f, 0.29f), accent, pulse));
             GUI.Label(rect, letter, key);
-            GUI.Label(new Rect(rect.xMax + 14, rect.y + 15, 155, 24), text, label);
-        }
-
-        private static string SectionName(float progress)
-        {
-            if (progress < 0.14f) return "LAUNCH COVE";
-            if (progress < 0.36f) return "JUNGLE S-BENDS";
-            if (progress < 0.62f) return "ISLAND LOOP";
-            if (progress < 0.68f) return "STONE GATE";
-            if (progress < 0.82f) return "SKY RIVER";
-            return "WATERFALL RUN";
+            GUI.Label(new Rect(rect.xMax + 14, rect.y + 15, 150, 24), text, label);
         }
 
         private void DrawCourseMap(Rect rect)
@@ -121,7 +151,9 @@ namespace Noddsay.UI
                 {
                     float t = i / (float)(mapPoints.Length - 1);
                     Color color = i < passed ? Teal : new Color(0.73f, 0.83f, 0.82f, 0.85f);
-                    if (t >= TropicalRiverCourse.OpenReachStart && t <= TropicalRiverCourse.OpenReachEnd) color = Gold;
+                    if (t >= TropicalRiverCourse.RapidsStart && t < TropicalRiverCourse.OpenReachStart) color = Ember;
+                    else if (t >= TropicalRiverCourse.OpenReachStart && t <= TropicalRiverCourse.PlungeEnd) color = Gold;
+                    else if (t >= TropicalRiverCourse.CaveStart && t <= TropicalRiverCourse.CaveEnd) color = CaveInk;
                     Vector2 a = Pixel(mapPoints[i]), b = Pixel(mapPoints[i + 1]);
                     int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) * 2));
                     for (int step = 0; step <= steps; step++)
@@ -133,6 +165,16 @@ namespace Noddsay.UI
                                 if (x + dx >= 0 && x + dx < MapWidth && y + dy >= 0 && y + dy < MapHeight)
                                     pixels[(y + dy) * MapWidth + x + dx] = color;
                     }
+                }
+                foreach (float logT in TropicalRiverCourse.LowLogParameters)
+                {
+                    Vector3 p = TropicalRiverCourse.Center(logT);
+                    Vector2 pixel = Pixel(new Vector2(p.x, -p.z));
+                    int x = Mathf.RoundToInt(pixel.x), y = MapHeight - 1 - Mathf.RoundToInt(pixel.y);
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                            if (Mathf.Abs(dx) + Mathf.Abs(dy) <= 2 && x + dx >= 0 && x + dx < MapWidth && y + dy >= 0 && y + dy < MapHeight)
+                                pixels[(y + dy) * MapWidth + x + dx] = new Color(0.55f, 0.35f, 0.15f);
                 }
                 mapTexture.SetPixels32(pixels);
                 mapTexture.Apply(false);
