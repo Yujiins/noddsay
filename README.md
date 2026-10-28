@@ -13,7 +13,7 @@
 
 1. Unity Hub에서 **Unity 6000.6.7f1**을 설치한다. 빌드에는 **Windows Build Support (Mono)**가 필요하며 Windows용 Editor에 포함되어 있는지 확인한다.
 2. 저장소를 clone한 뒤 Unity Hub의 `Add project from disk`에서 **저장소 최상위 폴더**를 추가한다.
-3. `Assets/_Project/Scenes/01_Entry/StartScreen_River.unity`를 열고 Play로 시작 화면을 확인한다. 첫 실행에는 패키지 준비와 에셋 임포트가 필요하다. 공통 기반 씬은 `Bootstrap.unity`에 남아 있다.
+3. `Assets/_Project/Scenes/StartScreen_River.unity`를 열고 Play로 시작 화면을 확인한다. 첫 실행에는 패키지 준비와 에셋 임포트가 필요하다. 공통 기반 씬은 `Bootstrap.unity`에 남아 있다.
 4. Git Bash에서 아래 명령으로 협업 훅을 한 번 설정한다.
 
 ```bash

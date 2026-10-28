@@ -17,7 +17,7 @@ namespace Noddsay.Character.Editor
     // Creates (or rebuilds the UI of) scene 02: six character cards over a two-seat boat preview.
     public static class CharacterSceneBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/02_Character/02_Character.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/02_Character.unity";
         private const string ArtFolder = "Assets/_Project/Art/Textures/Characters/";
         private const string RootName = "Character Select UI";
         private static readonly (string id, string file, string name)[] Characters =

@@ -17,7 +17,7 @@ namespace Noddsay.StartScreen.Editor
     /// <summary>Builds persistent, individually editable 3D scenery, not a background image.</summary>
     public static class StartScreenSceneBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/01_Entry/StartScreen_River.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/StartScreen_River.unity";
         private const string Root = "Assets/_Project/StartScreen";
         private const string Generated = Root + "/Generated";
         private static readonly Dictionary<string, Material> Mats = new Dictionary<string, Material>();
