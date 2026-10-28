@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Noddsay.EnvironmentSandbox;
+using Noddsay.Gameplay;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -54,34 +55,9 @@ namespace Noddsay.Editor
             BankColliders.Clear();
             PrepareMaterials();
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            Transform root = Group("JUNGLE RIVER | Synty environment sandbox");
-            Transform course = Group("01 River course and exposed crossing", root);
-            Transform rocks = Group("02 Synty shoreline and cliffs", root);
-            Transform jungle = Group("03 Synty jungle canopy and understory", root);
-            Transform landmarks = Group("04 Waterfalls and route landmarks", root);
-            Transform distant = Group("05 Distant jungle", root);
-            Transform route = Group("06 Course reference and fall recovery", root);
-
-            Mesh waterMesh = SaveMesh(Ribbon(0.03f, 0.18f), "RiverSurface_296m");
-            Mesh bedMesh = SaveMesh(Ribbon(-3.5f, -0.18f), "Riverbed_UnrailedCrossing");
-            MakeMesh("Flowing river | Synty Water River", waterMesh, new[] { riverMaterial }, course);
-            MakeMesh("Riverbed | open crossing has no side barrier", bedMesh, new[] { sandMaterial }, course, true);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                Mesh bank = SaveMesh(BankMesh(side), side < 0 ? "Bank_Left" : "Bank_Right");
-                var bankObject = MakeMesh(side < 0 ? "Left bank" : "Right bank", bank, new[] { sandMaterial, groundMaterial }, course, true);
-                BankColliders[side] = bankObject.GetComponent<MeshCollider>();
-                Physics.SyncTransforms();
-                PopulateShore(side, rocks, jungle, distant);
-            }
-            Mesh skirt = SaveMesh(CrossingSkirt(), "Crossing_StoneUnderside");
-            MakeMesh("Stone underneath the exposed waterway", skirt, new[] { groundMaterial }, course);
-            BuildWaterfall(0.095f, 1, 12, landmarks);
-            BuildWaterfall(0.705f, -1, 9, landmarks);
-            BuildLandmarks(landmarks);
-            ConfigureRecovery(route);
             ConfigureLighting();
-            var cameraObject = new GameObject("Preview Camera | 60s | Space pause | R restart");
+            BuildEnvironment();
+            var cameraObject = new GameObject("Preview Camera | 90s | Space pause | R restart");
             var camera = cameraObject.AddComponent<Camera>();
             camera.tag = "MainCamera";
             camera.fieldOfView = 60;
@@ -101,6 +77,86 @@ namespace Noddsay.Editor
             if (SceneView.lastActiveSceneView != null)
                 SceneView.lastActiveSceneView.LookAt(TropicalRiverCourse.Center(0.15f), Quaternion.Euler(26, -10, 0), 45);
             Debug.Log("SYNTY_RIVER_READY " + ScenePath);
+        }
+
+        /// <summary>Replaces only generated course objects; keeps the current sky, lighting and canoe.</summary>
+        [MenuItem("noddsay/Sandbox/Rebuild 90 Second Course (Keep Sky and Canoe)")]
+        public static void RebuildCourseKeepingPresentation()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play mode before rebuilding the course.");
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            random = new System.Random(100206);
+            Sources.Clear(); BankColliders.Clear();
+            riverMaterial = Load<Material>(Art + "/Materials/River_Synty.mat");
+            sandMaterial = Load<Material>(Art + "/Materials/SandBank_Synty.mat");
+            groundMaterial = Load<Material>(Art + "/Materials/JungleBank_Synty.mat");
+            waterfallMaterial = Load<Material>(Art + "/Materials/Waterfall_Synty.mat");
+            foreach (GameObject oldRoot in scene.GetRootGameObjects())
+                if (oldRoot.name.StartsWith("JUNGLE RIVER", StringComparison.Ordinal))
+                    Undo.DestroyObjectImmediate(oldRoot);
+            BuildEnvironment();
+            var boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
+            if (boat != null)
+            {
+                Undo.RecordObject(boat.transform, "Move canoe to new launch");
+                float start = 7f / TropicalRiverCourse.ApproximateLength;
+                boat.transform.SetPositionAndRotation(TropicalRiverCourse.Center(start) + Vector3.up * 0.03f,
+                    Quaternion.LookRotation(TropicalRiverCourse.Tangent(start)));
+                PrefabUtility.RecordPrefabInstancePropertyModifications(boat.transform);
+            }
+            var preview = Object.FindAnyObjectByType<TropicalRiverPreview>();
+            if (preview != null) preview.DurationSeconds = 90;
+            Physics.SyncTransforms();
+            if (Camera.main != null && Camera.main.TryGetComponent(out BoatFollowCamera follow)) follow.Snap();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            foreach (string guid in AssetDatabase.FindAssets("", new[] { Art, Prefabs }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!AssetDatabase.IsValidFolder(path)) AssetDatabase.SaveAssetIfDirty(AssetDatabase.LoadMainAssetAtPath(path));
+            }
+            Debug.Log("RIVER_90_READY length=" + TropicalRiverCourse.ApproximateLength.ToString("F2"));
+        }
+
+        private static void BuildEnvironment()
+        {
+            string oldWater = Art + "/Meshes/RiverSurface_296m.asset";
+            string newWater = Art + "/Meshes/RiverSurface_90s.asset";
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(oldWater) != null && AssetDatabase.LoadAssetAtPath<Mesh>(newWater) == null)
+            {
+                string error = AssetDatabase.MoveAsset(oldWater, newWater);
+                if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
+            }
+            Transform root = Group("JUNGLE RIVER | Synty environment sandbox");
+            Transform course = Group("01 River course and exposed crossing", root);
+            Transform rocks = Group("02 Synty shoreline and cliffs", root);
+            Transform jungle = Group("03 Synty jungle canopy and understory", root);
+            Transform landmarks = Group("04 Waterfalls and route landmarks", root);
+            Transform distant = Group("05 Distant jungle", root);
+            Transform route = Group("06 Course reference and fall recovery", root);
+
+            Mesh waterMesh = SaveMesh(Ribbon(0.03f, 0.18f), "RiverSurface_90s");
+            Mesh bedMesh = SaveMesh(Ribbon(-3.5f, -0.18f), "Riverbed_UnrailedCrossing");
+            MakeMesh("Flowing river | Synty Water River", waterMesh, new[] { riverMaterial }, course);
+            MakeMesh("Riverbed | open crossing has no side barrier", bedMesh, new[] { sandMaterial }, course, true);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Mesh bank = SaveMesh(BankMesh(side), side < 0 ? "Bank_Left" : "Bank_Right");
+                var bankObject = MakeMesh(side < 0 ? "Left bank" : "Right bank", bank, new[] { sandMaterial, groundMaterial }, course, true);
+                BankColliders[side] = bankObject.GetComponent<MeshCollider>();
+                Physics.SyncTransforms();
+                PopulateShore(side, rocks, jungle, distant);
+            }
+            Mesh skirt = SaveMesh(CrossingSkirt(), "Crossing_StoneUnderside");
+            MakeMesh("Stone underneath the exposed waterway", skirt, new[] { groundMaterial }, course);
+            BuildWaterfall(0.18f, -1, 12, landmarks);
+            BuildWaterfall(0.9f, 1, 10, landmarks);
+            BuildLandmarks(landmarks);
+            ConfigureRecovery(route);
+            JungleRiverFoliageMaterials.Apply(root, false);
+            JungleRiverVegetationPolish.Polish(root, false);
         }
 
         private static T Load<T>(string path) where T : Object
@@ -222,8 +278,8 @@ namespace Noddsay.Editor
         private static Color Hex(string text) { ColorUtility.TryParseHtmlString(text, out Color color); return color; }
         private static Vector3 Center(float t)
         {
-            if (t < 0) return TropicalRiverCourse.Center(0) + TropicalRiverCourse.Tangent(0) * (t * 300);
-            if (t > 1) return TropicalRiverCourse.Center(1) + TropicalRiverCourse.Tangent(1) * ((t - 1) * 300);
+            if (t < 0) return TropicalRiverCourse.Center(0) + TropicalRiverCourse.Tangent(0) * (t * TropicalRiverCourse.ApproximateLength);
+            if (t > 1) return TropicalRiverCourse.Center(1) + TropicalRiverCourse.Tangent(1) * ((t - 1) * TropicalRiverCourse.ApproximateLength);
             return TropicalRiverCourse.Center(t);
         }
 
@@ -235,8 +291,19 @@ namespace Noddsay.Editor
 
         private static Vector3 BankPoint(float t, int side, float offset)
         {
+            offset = Mathf.Min(offset, BankExtent(t, side));
             return Center(t) + TropicalRiverCourse.Right(t) * side * (TropicalRiverCourse.HalfWidth(t) + offset)
                 + Vector3.up * Height(t, offset, side);
+        }
+
+        private static float BankExtent(float t, int side)
+        {
+            Vector3 before = TropicalRiverCourse.Tangent(t - 0.002f), after = TropicalRiverCourse.Tangent(t + 0.002f);
+            float angle = Mathf.Atan2(Vector3.Cross(before, after).y, Vector3.Dot(before, after));
+            if (angle * side <= 0.001f) return 28;
+            float distance = Vector3.Distance(Center(t - 0.002f), Center(t + 0.002f));
+            // A wide ribbon on the inside of a hairpin folds over the river.
+            return Mathf.Clamp(distance / Mathf.Abs(angle) - TropicalRiverCourse.HalfWidth(t) - 3, 12, 28);
         }
 
         private static Mesh Ribbon(float height, float widthOffset)
@@ -273,12 +340,14 @@ namespace Noddsay.Editor
         private static Mesh BankMesh(int side)
         {
             var mesh = new MeshDraft(2);
-            float[] offsets = { -0.05f, 1.8f, 4, 8, 15, 28, 48, 75 };
-            const int rows = 160;
+            float[] offsets = { -0.05f, 1.8f, 4, 8, 14, 20, 28 };
+            const int rows = 320;
             Vector3 Point(int row, int column)
             {
                 float t = Mathf.Lerp(-0.09f, 1.12f, row / (float)rows);
-                Vector3 p = BankPoint(t, side, offsets[column]);
+                float offset = offsets[column] <= 4 ? offsets[column]
+                    : Mathf.Lerp(4, BankExtent(t, side), (offsets[column] - 4) / 24);
+                Vector3 p = BankPoint(t, side, offset);
                 if (column == 0) p.y = -0.45f - TropicalRiverCourse.OpenReachWeight(t) * 30;
                 return p;
             }
@@ -298,7 +367,7 @@ namespace Noddsay.Editor
             const int rows = 60;
             Vector3 Point(int row, int side, float y)
             {
-                float t = Mathf.Lerp(0.32f, 0.65f, row / (float)rows);
+                float t = Mathf.Lerp(TropicalRiverCourse.OpenReachStart - 0.025f, TropicalRiverCourse.OpenReachEnd + 0.025f, row / (float)rows);
                 return Center(t) + TropicalRiverCourse.Right(t) * side * (TropicalRiverCourse.HalfWidth(t) - 0.18f) + Vector3.up * y;
             }
             for (int i = 0; i < rows; i++)
@@ -336,12 +405,24 @@ namespace Noddsay.Editor
             float scale = height / Mathf.Max(0.05f, BoundsOf(go).size.y);
             // Ground vines are almost flat: height alone would enlarge them to
             // tens of metres. Bound the footprint as well as the vertical size.
-            float footprintLimit = name.Contains("Creeper") || name.Contains("Ground_Cover") ? 4f
+            // Palm 02 is a naturally leaning tree; scaling its short height to a
+            // tall palm's height otherwise produces a 30 m horizontal trunk.
+            float footprintLimit = name == "SM_Env_Tree_Palm_02" ? 12f
+                : name.Contains("Creeper") || name.Contains("Ground_Cover") ? 4f
                 : name.StartsWith("SM_Env_Rock_0", StringComparison.Ordinal) ? 9f : 0;
             if (footprintLimit > 0)
             {
                 Vector3 size = BoundsOf(go).size;
-                scale = Mathf.Min(scale, footprintLimit / (Mathf.Max(size.x, size.z) * width));
+                float footprint = Mathf.Max(size.x, size.z);
+                if (name == "SM_Env_Tree_Palm_02")
+                {
+                    Quaternion rotation = go.transform.rotation;
+                    go.transform.rotation = Quaternion.identity;
+                    size = BoundsOf(go).size;
+                    footprint = new Vector2(size.x, size.z).magnitude;
+                    go.transform.rotation = rotation;
+                }
+                scale = Mathf.Min(scale, footprintLimit / (footprint * width));
             }
             go.transform.localScale *= scale;
             go.transform.localScale = Vector3.Scale(go.transform.localScale, new Vector3(width, 1, width));
@@ -358,6 +439,12 @@ namespace Noddsay.Editor
             // the actual mesh instead of leaving roots above the valley rim.
             Bounds bounds = BoundsOf(go);
             bool tree = name.StartsWith("SM_Env_Tree_", StringComparison.Ordinal);
+            if (tree)
+            {
+                // A bent palm's canopy centre is not its planting point.
+                Vector3 plantingPoint = BankPoint(t, side, offset);
+                go.transform.position = new Vector3(plantingPoint.x, go.transform.position.y, plantingPoint.z);
+            }
             Vector3 foot = tree ? go.transform.position : bounds.center;
             var ray = new Ray(new Vector3(foot.x, 100, foot.z), Vector3.down);
             if (BankColliders.TryGetValue(side, out MeshCollider bank) && bank.Raycast(ray, out RaycastHit hit, 200))
@@ -368,14 +455,14 @@ namespace Noddsay.Editor
             return go;
         }
 
-        private static bool CascadeGap(float t, int side) => side > 0 ? Mathf.Abs(t - 0.095f) < 0.025f : Mathf.Abs(t - 0.705f) < 0.023f;
+        private static bool CascadeGap(float t, int side) => side < 0 ? Mathf.Abs(t - 0.18f) < 0.022f : Mathf.Abs(t - 0.9f) < 0.022f;
         private static bool OpenBank(float t) => TropicalRiverCourse.OpenReachWeight(t) > 0.02f;
 
         private static void PopulateShore(int side, Transform rocks, Transform jungle, Transform distant)
         {
-            for (int i = 0; i < 84; i++)
+            for (int i = 0; i < 112; i++)
             {
-                float t = -0.035f + i / 80f + R(-0.003f, 0.003f);
+                float t = -0.035f + i / 108f + R(-0.003f, 0.003f);
                 if (OpenBank(t) || CascadeGap(t, side)) continue;
                 OnBank("SM_Env_Rock_0" + (1 + random.Next(6)), t, side, R(0.6f, 2.2f), R(1.0f, 3.4f), rocks, R(1.05f, 1.75f));
                 if (i % 5 == 0)
@@ -384,27 +471,27 @@ namespace Noddsay.Editor
                 if (i % 3 == 1) OnBank("SM_Env_Flowers_02", t, side, R(3.2f, 5.5f), R(0.6f, 1.2f), jungle);
                 if (i % 2 == 1) OnBank("SM_Env_Ground_Cover_01", t, side, R(1.0f, 2.4f), R(0.35f, 0.65f), jungle, 1.5f);
             }
-            for (int i = 0; i < 29; i++)
+            for (int i = 0; i < 42; i++)
             {
-                float t = -0.02f + i / 27f + R(-0.008f, 0.008f);
+                float t = -0.02f + i / 40f + R(-0.008f, 0.008f);
                 if (OpenBank(t) || CascadeGap(t, side)) continue;
                 OnBank("SM_Env_Tree_Palm_0" + (1 + random.Next(4)), t, side, R(5, 11), R(11.5f, 18), jungle);
                 OnBank("SM_Env_Tree_Banana_0" + (1 + random.Next(3)), t + 0.014f, side, R(5, 9), R(4.0f, 7.0f), jungle);
                 if (i % 2 == 0)
                     OnBank("SM_Env_Tree_Forest_02", t - 0.008f, side, R(5.5f, 8.0f), R(8.5f, 11), jungle);
             }
-            foreach (float baseT in new[] { 0.015f, 0.15f, 0.245f, 0.32f, 0.68f, 0.79f, 0.885f, 0.98f })
+            foreach (float baseT in new[] { 0.015f, 0.15f, 0.245f, 0.32f, 0.43f, 0.55f, 0.65f, 0.86f, 0.94f, 0.98f })
             {
                 float t = baseT + side * 0.009f;
-                if (CascadeGap(t, side)) continue;
+                if (CascadeGap(t, side) || OpenBank(t)) continue;
                 OnBank("SM_Env_Tree_Forest_01", t, side, R(7.5f, 11.5f), R(13, 19), jungle);
                 OnBank("SM_Env_Bush_Palm_01", t - 0.009f, side, R(3.5f, 6), R(2, 3.2f), jungle);
                 if (!OpenBank(t)) OnBank("SM_Env_Creeper_Vine_01", t + 0.009f, side, R(5.0f, 7.5f), R(3.0f, 4.5f), jungle);
             }
-            for (int i = 0; i < 36; i++)
+            for (int i = 0; i < 48; i++)
             {
-                float t = -0.05f + i / 32f + side * 0.014f;
-                OnBank(i % 3 == 0 ? "SM_Env_Tree_Pohutukawa_01" : "SM_Env_Tree_Forest_02", t, side, R(18, 38), R(10, 18), distant);
+                float t = -0.05f + i / 44f + side * 0.014f;
+                OnBank(i % 3 == 0 ? "SM_Env_Tree_Pohutukawa_01" : "SM_Env_Tree_Forest_02", t, side, R(16, 24), R(10, 18), distant);
             }
         }
 
@@ -443,24 +530,66 @@ namespace Noddsay.Editor
         private static void BuildLandmarks(Transform parent)
         {
             OnBank("SM_Env_Dock_01", 0.035f, -1, 2.0f, 2.3f, parent);
-            OnBank("SM_Bld_Ruins_Archway_01", 0.29f, -1, 6, 6, parent);
-            OnBank("SM_Env_Rock_Arch_01", 0.9f, 1, 7, 9, parent);
+            OnBank("SM_Bld_Ruins_Archway_01", 0.31f, -1, 6, 7, parent);
+            Transform island = Group("Island shrine | long right hand turn", parent);
+            Vector3 islandCenter = new Vector3(40, 0, 165);
+            var mound = MakeMesh("Island high ground", SaveMesh(IslandMound(islandCenter), "Island_Shrine_Mound"), new[] { groundMaterial }, island, true).GetComponent<MeshCollider>();
+            Physics.SyncTransforms();
+            Place("SM_Bld_Ruins_Archway_01", islandCenter + Vector3.up * 8, 8, 180, island);
+            foreach (Vector2 p in new[] { new Vector2(-11, 0), new Vector2(10, 2), new Vector2(0, 12), new Vector2(-8, -10), new Vector2(12, -8) })
+            {
+                Vector3 point = islandCenter + new Vector3(p.x, 7, p.y);
+                var tree = Place("SM_Env_Tree_Forest_01", point, R(13, 17), R(0, 360), island);
+                if (mound.Raycast(new Ray(new Vector3(point.x, 100, point.z), Vector3.down), out RaycastHit hit, 200))
+                    tree.transform.position = hit.point - Vector3.up * 0.25f;
+            }
+            foreach (int side in new[] { -1, 1 })
+            {
+                OnBank("SM_Env_Rock_Cliff_01", 0.642f, side, 0.5f, 9, parent, 1.1f);
+                OnBank("SM_Env_Rock_Cliff_03", 0.665f, side, 2, 7, parent);
+                OnBank("SM_Env_Rock_02", 0.66f, side, 0.3f, 2.2f, parent);
+                OnBank("SM_Prop_Tiki_Torch_01", 0.635f, side, 3, 4, parent);
+            }
             OnBank("SM_Env_Dock_02", 1.01f, 1, 2.5f, 2.3f, parent);
+            OnBank("SM_Prop_PirateFlag_01", 1f, 1, 4, 5, parent);
+            // A raised arch beside the finish is visible after the final bend.
+            OnBank("SM_Env_Rock_Arch_01", 0.975f, -1, 7, 9, parent);
+        }
+
+        private static Mesh IslandMound(Vector3 center)
+        {
+            var mesh = new MeshDraft(1);
+            const int sectors = 40;
+            float[] radii = { 0, 6, 14, 24 }, heights = { 9, 8.5f, 6, 1.5f };
+            Vector3 Point(int ring, int i)
+            {
+                float angle = i * Mathf.PI * 2 / sectors;
+                return center + new Vector3(Mathf.Cos(angle) * radii[ring], heights[ring], Mathf.Sin(angle) * radii[ring]);
+            }
+            for (int ring = 0; ring < radii.Length - 1; ring++)
+                for (int i = 0; i < sectors; i++)
+                    if (ring == 0) mesh.Triangle(Point(0, i), Point(1, i + 1), Point(1, i), 0);
+                    else mesh.Quad(Point(ring, i), Point(ring, i + 1), Point(ring + 1, i + 1), Point(ring + 1, i), 0);
+            return mesh.Build();
         }
 
         private static void ConfigureRecovery(Transform route)
         {
-            foreach (var section in new[] { (0f, "00 Launch inlet"), (0.25f, "15s Jungle bend"),
-                         (0.5f, "30s Exposed river crossing"), (0.75f, "45s Waterfall return"), (1f, "60s Arrival cove") })
+            foreach (var section in new[] { (0f, "00 Launch inlet"), (0.14f, "12s Jungle slalom"),
+                         (0.36f, "32s Island loop"), (0.62f, "56s Stone gate"), (0.68f, "61s Sky river"),
+                         (0.84f, "76s Waterfall run"), (1f, "90s Arrival cove") })
                 Group(section.Item2, route).position = TropicalRiverCourse.CenterAtDistance(TropicalRiverCourse.ApproximateLength * section.Item1);
             Transform anchor = Group("Respawn anchor | before open reach", route);
-            anchor.SetPositionAndRotation(TropicalRiverCourse.Center(0.34f) + Vector3.up * 1.5f,
-                Quaternion.LookRotation(TropicalRiverCourse.Tangent(0.34f)));
+            float recoveryT = TropicalRiverCourse.OpenReachStart - 0.03f;
+            anchor.SetPositionAndRotation(TropicalRiverCourse.Center(recoveryT) + Vector3.up * 1.5f,
+                Quaternion.LookRotation(TropicalRiverCourse.Tangent(recoveryT)));
             Transform volume = Group("Fall recovery | dynamic Rigidbody", route);
-            volume.position = TropicalRiverCourse.Center(0.5f) + Vector3.down * 20;
+            Bounds reach = new Bounds(TropicalRiverCourse.Center(TropicalRiverCourse.OpenReachStart), Vector3.zero);
+            for (int i = 1; i <= 24; i++) reach.Encapsulate(TropicalRiverCourse.Center(Mathf.Lerp(TropicalRiverCourse.OpenReachStart, TropicalRiverCourse.OpenReachEnd, i / 24f)));
+            volume.position = reach.center + Vector3.down * 20;
             var box = volume.gameObject.AddComponent<BoxCollider>();
             box.isTrigger = true;
-            box.size = new Vector3(110, 24, 92);
+            box.size = new Vector3(reach.size.x + 36, 24, reach.size.z + 36);
             volume.gameObject.AddComponent<SandboxFallRespawn>().RespawnPoint = anchor;
         }
 
@@ -543,7 +672,11 @@ namespace Noddsay.Editor
             bool asyncCompilation = ShaderUtil.allowAsyncCompilation;
             var preview = Object.FindAnyObjectByType<TropicalRiverPreview>();
             Camera camera = preview.GetComponent<Camera>();
-            string directory = Path.GetFullPath("Builds/SandboxPreview");
+            Vector3 originalPosition = camera.transform.position;
+            Quaternion originalRotation = camera.transform.rotation;
+            bool originalOrthographic = camera.orthographic;
+            float originalOrthographicSize = camera.orthographicSize;
+            string directory = Path.GetFullPath("Builds/Route90Preview");
             Directory.CreateDirectory(directory);
             try
             {
@@ -557,7 +690,7 @@ namespace Noddsay.Editor
                     Shader.SetGlobalFloat("_GaleStrength", weather.weatherIntensity);
                     Shader.SetGlobalFloat("_WindIntensity", weather.windIntensity);
                 }
-                float[] samples = { 0, 0.12f, 0.22f, 0.5f, 0.72f, 0.9f, 1 };
+                float[] samples = { 0, 0.18f, 0.32f, 0.49f, 0.64f, 0.75f, 0.9f, 1 };
                 for (int i = 0; i < samples.Length; i++)
                 {
                     preview.SampleCamera(samples[i]);
@@ -566,8 +699,8 @@ namespace Noddsay.Editor
                 float density = RenderSettings.fogDensity;
                 try
                 {
-                    camera.transform.SetPositionAndRotation(new Vector3(0, 220, 142), Quaternion.Euler(90, 0, 0));
-                    camera.orthographic = true; camera.orthographicSize = 175;
+                    camera.transform.SetPositionAndRotation(new Vector3(40, 250, 90), Quaternion.Euler(90, 0, 0));
+                    camera.orthographic = true; camera.orthographicSize = 170;
                     RenderSettings.fogDensity = 0.00001f;
                     Capture(camera, Path.Combine(directory, "synty-river-overview.png"));
                 }
@@ -579,7 +712,9 @@ namespace Noddsay.Editor
             }
             finally
             {
-                preview.SampleCamera(0);
+                camera.transform.SetPositionAndRotation(originalPosition, originalRotation);
+                camera.orthographic = originalOrthographic;
+                camera.orthographicSize = originalOrthographicSize;
                 ShaderUtil.allowAsyncCompilation = asyncCompilation;
             }
             Validate();
@@ -589,10 +724,11 @@ namespace Noddsay.Editor
         {
             var target = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
             RenderTexture previous = RenderTexture.active;
+            RenderTexture previousTarget = camera.targetTexture;
             Texture2D image = null;
             try
             {
-                target.Create(); camera.targetTexture = target; camera.aspect = 1600f / 900;
+                target.Create(); camera.targetTexture = target;
                 camera.Render(); RenderTexture.active = target;
                 image = new Texture2D(1600, 900, TextureFormat.RGB24, false);
                 image.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); image.Apply();
@@ -600,7 +736,7 @@ namespace Noddsay.Editor
             }
             finally
             {
-                RenderTexture.active = previous; camera.targetTexture = null; camera.ResetAspect();
+                RenderTexture.active = previous; camera.targetTexture = previousTarget;
                 if (image != null) Object.DestroyImmediate(image);
                 target.Release(); Object.DestroyImmediate(target);
             }
@@ -621,13 +757,13 @@ namespace Noddsay.Editor
             if (missing != 0) throw new InvalidOperationException("Scene has missing scripts: " + missing);
             var preview = Object.FindAnyObjectByType<TropicalRiverPreview>();
             var fall = Object.FindAnyObjectByType<SandboxFallRespawn>();
-            if (preview == null || preview.DurationSeconds != 60 || fall == null || fall.RespawnPoint == null)
+            if (preview == null || preview.DurationSeconds != 90 || fall == null || fall.RespawnPoint == null)
                 throw new InvalidOperationException("Course preview/recovery contract failed.");
             var meshes = roots.SelectMany(g => g.GetComponentsInChildren<MeshFilter>(true)).ToArray();
             foreach (var mesh in meshes) if (mesh.sharedMesh == null) throw new InvalidOperationException("Missing mesh: " + mesh.name);
-            string report = $"Scene: {ScenePath}\nArt: purchased Synty Tropical Jungle v1.10.6\nCenterline: {preview.ApproximateLength:F2} m\nReference duration: 60 s\nWidth: 10.4-26 m\nOpen reach: t=.37-.63, 30m drop, dynamic Rigidbody respawn\nRenderers including all LODs: {renderers.Length}\nMesh filters including all LODs: {meshes.Length}\nMissing scripts/materials/meshes: 0\nShader errors: 0\n";
-            Directory.CreateDirectory("Builds/SandboxPreview");
-            File.WriteAllText("Builds/SandboxPreview/synty-validation.txt", report);
+            string report = $"Scene: {ScenePath}\nArt: purchased Synty Tropical Jungle v1.10.6\nCenterline: {preview.ApproximateLength:F2} m\nTarget duration: 90 s\nWidth: 12-26 m\nOpen reach: t=.68-.82, 30m drop, dynamic Rigidbody respawn\nRenderers including all LODs: {renderers.Length}\nMesh filters including all LODs: {meshes.Length}\nMissing scripts/materials/meshes: 0\nShader errors: 0\n";
+            Directory.CreateDirectory("Builds/Route90Preview");
+            File.WriteAllText("Builds/Route90Preview/synty-validation.txt", report);
             Debug.Log("SYNTY_RIVER_VALIDATED " + report);
         }
 

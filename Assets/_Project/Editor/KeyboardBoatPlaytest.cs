@@ -29,6 +29,12 @@ namespace Noddsay.Editor
         private static int failures;
         private static Vector3 start, bankStart, bankDirection;
         private static bool route;
+        private static readonly float[] ReferenceCadences = { .28f, .32f };
+        private static readonly List<float> RouteTimes = new List<float>();
+        private static int routeTrial, routeStroke;
+        private static bool recoveryTrial, recoveryFalling;
+        private static float recoveryDue, recoveryElapsed, recoveryProgress;
+        private static int recoveryStrokeCount, recoveryCheckpointCount;
 
         static KeyboardBoatPlaytest()
         {
@@ -79,7 +85,7 @@ namespace Noddsay.Editor
             keyboard = InputSystem.AddDevice<Keyboard>("RowingValidationKeyboard");
             keyboard.MakeCurrent();
             InputSystem.onAfterUpdate += KeepTestKeyboardCurrent;
-            failures = 0; route = false;
+            failures = 0; route = recoveryTrial = recoveryFalling = false; routeTrial = routeStroke = 0; RouteTimes.Clear();
             steps = new Queue<(float, Action)>();
             Add(1, () => Keys());
             Add(1, () => { start = boat.Body.position; initialYaw = boat.transform.eulerAngles.y; Check(boat.IsAfloat && Mathf.Abs(start.y - .03f) < .05f, "idle buoyancy", start.ToString()); Keys(Key.A); });
@@ -94,16 +100,42 @@ namespace Noddsay.Editor
             Add(.7f, () => { Check(boat.Speed > .1f && boat.Speed < coastingSpeed, "inertia and water drag"); Keys(Key.R); });
             Add(.2f, () => { Check(boat.LeftStrokes == 0 && boat.RightStrokes == 0 && Vector3.Distance(start, boat.Body.position) < .1f && boat.Speed < .05f, "R resets pose and counters"); Keys(); Check(boat.TryStroke(KeyboardRowingBoat.OarSide.Left) && !boat.TryStroke(KeyboardRowingBoat.OarSide.Left), "per-oar cooldown"); boat.Restart(); });
             for (int i = 0; i < 20; i++) Add(.24f, () => { Check(boat.Speed <= 7.51f, "speed cap", boat.Speed.ToString("F2")); Pair(); });
-            Add(.3f, () => { Check(boat.Speed <= 7.51f, "speed cap after sustained rowing"); boat.Restart(); float t = .18f; bankDirection = TropicalRiverCourse.Right(t); bankStart = TropicalRiverCourse.Center(t) + bankDirection * (TropicalRiverCourse.HalfWidth(t) - 4.5f) + Vector3.up * .03f; boat.Body.position = bankStart; boat.Body.rotation = Quaternion.LookRotation(bankDirection); boat.Body.linearVelocity = bankDirection * 7f; });
-            Add(2, () => { float moved = Vector3.Dot(boat.Body.position - bankStart, bankDirection); Check(moved < 4f, "bank collider blocks hull", "moved=" + moved.ToString("F2")); boat.Body.position = TropicalRiverCourse.Center(.5f) + TropicalRiverCourse.Right(.5f) * 12f + Vector3.up; boat.Body.linearVelocity = Vector3.zero; boat.Body.angularVelocity = Vector3.zero; });
-            Add(4, () => { Check(boat.Body.position.z > 90 && boat.Body.position.z < 110 && boat.IsAfloat, "open-reach fall recovery", boat.Body.position.ToString()); boat.Body.position = new Vector3(0, -20, 0); });
-            Add(.5f, CheckFallback);
+            Add(.3f, () =>
+            {
+                Check(boat.Speed <= 7.51f, "speed cap after sustained rowing"); boat.Restart();
+                foreach (float t in new[] { .05f, .27f, .49f, .75f, .95f })
+                {
+                    Vector3 center = TropicalRiverCourse.Center(t);
+                    Check(KeyboardRowingBoat.IsOverRiver(center), "folded route water " + t);
+                    Check(Mathf.Abs(TropicalRiverCourse.ClosestNormalizedTime(center + Vector3.up * 40) - t) < .002f, "height-independent projection " + t);
+                }
+                Check(TropicalRiverCourse.Tangent(.9f).z < 0, "return leg runs towards negative Z");
+                Pair(); boat.Body.position = TropicalRiverCourse.CenterAtDistance(TropicalRiverCourse.ApproximateLength - 2) + Vector3.up * .03f;
+                boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(1));
+                boat.Body.linearVelocity = Vector3.zero;
+            });
+            Add(.3f, () =>
+            {
+                Check(!boat.HasFinished && boat.PassedCheckpoints == 0 && boat.Progress < .1f, "finish teleport cannot skip ordered checkpoints");
+                boat.Restart(); float t = .18f; bankDirection = TropicalRiverCourse.Right(t);
+                bankStart = TropicalRiverCourse.Center(t) + bankDirection * (TropicalRiverCourse.HalfWidth(t) - 4.5f) + Vector3.up * .03f;
+                boat.Body.position = bankStart; boat.Body.rotation = Quaternion.LookRotation(bankDirection); boat.Body.linearVelocity = bankDirection * 7f;
+            });
+            Add(2, () => { float moved = Vector3.Dot(boat.Body.position - bankStart, bankDirection); Check(moved < 4f, "bank collider blocks hull", "moved=" + moved.ToString("F2")); float t = (TropicalRiverCourse.OpenReachStart + TropicalRiverCourse.OpenReachEnd) * .5f; boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 4) + Vector3.up; boat.Body.linearVelocity = Vector3.zero; boat.Body.angularVelocity = Vector3.zero; });
+            Add(4, () =>
+            {
+                var fall = UnityEngine.Object.FindAnyObjectByType<SandboxFallRespawn>();
+                Vector3 anchor = fall.RespawnPoint.position; Vector3 delta = boat.Body.position - anchor; delta.y = 0;
+                Check(delta.magnitude < 2 && boat.IsAfloat, "open-reach fall recovery", boat.Body.position.ToString());
+                boat.Restart(); boat.Body.position = start + Vector3.down * 20;
+            });
+            Add(1.2f, CheckFallback);
             for (int i = 0; i < 5; i++)
             {
-                Add(.15f, () => { boat.Body.position = new Vector3(0, -20, 0); boat.Body.linearVelocity = Vector3.down * 12; });
-                Add(.5f, CheckFallback);
+                Add(.15f, () => { boat.Body.position = start + Vector3.down * 20; boat.Body.linearVelocity = Vector3.down * 12; });
+                Add(1.2f, CheckFallback);
             }
-            Add(.1f, () => { boat.Restart(); ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/keyboard-canoe-game.png"); route = true; routeStarted = Time.time; nextStroke = 0; Time.timeScale = 2; File.AppendAllText(Report, "Running full course with test-only steering...\n"); });
+            Add(.1f, () => { boat.Restart(); ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/keyboard-canoe-game.png"); route = true; routeStarted = Time.time; nextStroke = Time.time; Time.timeScale = 2; File.AppendAllText(Report, "Running two full courses with test-only steering and individual strokes (.28/.32 s cadence)...\n"); });
             due = Time.time + steps.Peek().delay;
             lastTime = Time.time; lastFrameAt = EditorApplication.timeSinceStartup;
             EditorApplication.update -= Tick;
@@ -119,21 +151,72 @@ namespace Noddsay.Editor
                 else if (EditorApplication.timeSinceStartup - lastFrameAt > 30) { Check(false, "game simulation stalled"); Finish(); return; }
                 if (route)
                 {
-                    if (boat.HasFinished || Time.time - routeStarted > 120)
+                    if (recoveryTrial)
                     {
-                        Check(boat.HasFinished, "complete river with paddle propulsion", "elapsed=" + boat.ElapsedSeconds.ToString("F1") + " pos=" + boat.Body.position);
+                        if (!recoveryFalling && boat.Progress >= .74f)
+                        {
+                            recoveryFalling = true; recoveryDue = Time.time + 4f;
+                            recoveryElapsed = boat.ElapsedSeconds; recoveryProgress = boat.Progress;
+                            recoveryStrokeCount = boat.LeftStrokes + boat.RightStrokes;
+                            recoveryCheckpointCount = boat.PassedCheckpoints;
+                            float t = TropicalRiverCourse.ParameterAtDistance(boat.RouteDistance);
+                            boat.Body.position = TropicalRiverCourse.Center(t)
+                                + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 4) + Vector3.up;
+                            boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+                            return;
+                        }
+                        if (recoveryFalling)
+                        {
+                            if (Time.time < recoveryDue) return;
+                            var fall = UnityEngine.Object.FindAnyObjectByType<SandboxFallRespawn>();
+                            float expected = TropicalRiverCourse.ClosestNormalizedTime(fall.RespawnPoint.position);
+                            Check(boat.IsAfloat && Mathf.Abs(boat.Progress - expected) < .025f,
+                                "earned route progress follows recovery anchor", "progress=" + boat.Progress.ToString("F3") + " anchor=" + expected.ToString("F3"));
+                            Check(boat.Progress < recoveryProgress - .03f && boat.PassedCheckpoints <= recoveryCheckpointCount,
+                                "fall rewinds ordered checkpoints without awarding a shortcut");
+                            Check(boat.ElapsedSeconds > recoveryElapsed + 3 && boat.LeftStrokes + boat.RightStrokes == recoveryStrokeCount,
+                                "fall preserves elapsed time and stroke counts");
+                            Check(!boat.HasFinished && boat.FallRecoveries > 0, "recovery leaves race active");
+                            Finish(); return;
+                        }
+                        if (boat.HasFinished || Time.time - routeStarted > 180)
+                        { Check(false, "reach exposed section for earned-progress recovery check"); Finish(); return; }
+                    }
+                    if (boat.HasFinished || Time.time - routeStarted > 180)
+                    {
+                        Check(boat.HasFinished, "complete folded river with paddle propulsion", "trial=" + (routeTrial + 1) + " elapsed=" + boat.ElapsedSeconds.ToString("F1") + " gates=" + boat.PassedCheckpoints + "/" + boat.CheckpointCount + " progress=" + boat.Progress.ToString("F3") + " pos=" + boat.Body.position);
                         Check(Vector3.Distance(Camera.main.transform.position, boat.transform.position) < 13, "camera follows boat");
                         Check(!boat.HasFinished || !boat.TryStroke(KeyboardRowingBoat.OarSide.Left), "finish locks propulsion");
+                        if (boat.HasFinished)
+                        {
+                            Check(boat.PassedCheckpoints == boat.CheckpointCount && boat.Progress >= .999f, "all ordered checkpoints required at finish");
+                            RouteTimes.Add(boat.ElapsedSeconds);
+                            if (++routeTrial < ReferenceCadences.Length)
+                            {
+                                boat.Restart(); routeStarted = Time.time; nextStroke = Time.time; routeStroke = 0;
+                                return;
+                            }
+                            float mean = 0; foreach (float time in RouteTimes) mean += time; mean /= RouteTimes.Count;
+                            Check(mean >= 75 && mean <= 110, "representative average near 90 seconds", "mean=" + mean.ToString("F1") + "s, maxSpeed unchanged at7.5m/s; cadence-dependent reference");
+                            boat.Restart(); routeStarted = Time.time; nextStroke = Time.time; routeStroke = 0;
+                            recoveryTrial = true;
+                            File.AppendAllText(Report, "Running partial third trip to check earned-progress fall recovery; excluded from completion-time average.\n");
+                            return;
+                        }
                         Finish(); return;
                     }
                     if (Time.time >= nextStroke)
                     {
-                        nextStroke = Time.time + .24f;
-                        float t = Mathf.Clamp01((boat.Body.position.z + 9f) / TropicalRiverCourse.CourseLengthZ);
-                        Vector3 direction = TropicalRiverCourse.Center(t) - boat.Body.position; direction.y = 0;
-                        float error = Vector3.SignedAngle(boat.transform.forward, direction, Vector3.up) - boat.Body.angularVelocity.y * Mathf.Rad2Deg * .5f;
-                        if (Mathf.Abs(error) < 3) Pair();
-                        else boat.TryStroke(error > 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right);
+                        float cadence = recoveryTrial ? ReferenceCadences[0] : ReferenceCadences[routeTrial];
+                        nextStroke = Mathf.Max(nextStroke + cadence, Time.time + .01f);
+                        float distance = TropicalRiverCourse.Project(boat.Body.position).Distance;
+                        Vector3 direction = TropicalRiverCourse.CenterAtDistance(distance + 12f) - boat.Body.position; direction.y = 0;
+                        float error = Vector3.SignedAngle(boat.transform.forward, direction, Vector3.up) - boat.Body.angularVelocity.y * Mathf.Rad2Deg * .7f;
+                        KeyboardRowingBoat.OarSide side = Mathf.Abs(error) > 3
+                            ? (error > 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right)
+                            : ((routeStroke & 1) == 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right);
+                        routeStroke++;
+                        boat.TryStroke(side);
                     }
                     return;
                 }
@@ -147,8 +230,12 @@ namespace Noddsay.Editor
         private static void KeepTestKeyboardCurrent() { if (keyboard != null && keyboard.added) keyboard.MakeCurrent(); }
         private static void Keys(params Key[] keys) { keyboard.MakeCurrent(); InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys)); }
         private static void Pair() { boat.TryStroke(KeyboardRowingBoat.OarSide.Left); boat.TryStroke(KeyboardRowingBoat.OarSide.Right); }
-        private static void CheckFallback() => Check(Vector3.Distance(start, boat.Body.position) < .1f && boat.LeftStrokes == 0 && boat.RightStrokes == 0,
-            "deep fall fallback", "start=" + start + " actual=" + boat.Body.position + " velocity=" + boat.Body.linearVelocity);
+        private static void CheckFallback()
+        {
+            Vector3 delta = boat.Body.position - start; delta.y = 0;
+            Check(delta.magnitude < .25f && boat.IsAfloat && boat.LeftStrokes == 0 && boat.RightStrokes == 0,
+                "deep fall fallback", "start=" + start + " actual=" + boat.Body.position + " velocity=" + boat.Body.linearVelocity);
+        }
         private static void Add(float wait, Action action) => steps.Enqueue((wait, action));
         private static void Check(bool passed, string name, string detail = "")
         {

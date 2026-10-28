@@ -4,14 +4,14 @@ using UnityEngine.InputSystem;
 namespace Noddsay.EnvironmentSandbox
 {
     /// <summary>
-    /// Environment-only sixty-second camera tour. Space pauses/resumes and R restarts.
+    /// Environment-only ninety-second camera tour. Space pauses/resumes and R restarts.
     /// This is a visual timing reference, not a boat controller or gameplay timer.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Camera))]
     public sealed class TropicalRiverPreview : MonoBehaviour
     {
-        [SerializeField, Min(1f)] private float durationSeconds = 60f;
+        [SerializeField, Min(1f)] private float durationSeconds = 90f;
         [SerializeField] private bool automaticPreview = true;
         [SerializeField, Range(2.5f, 6f)] private float cameraHeight = 3.4f;
         [SerializeField, Min(0f)] private float trailingDistance = 10f;
@@ -23,7 +23,7 @@ namespace Noddsay.EnvironmentSandbox
 
         /// <summary>Centreline length in metres; duration determines the preview travel speed.</summary>
         public float ApproximateLength => TropicalRiverCourse.ApproximateLength;
-        public float DurationSeconds => durationSeconds;
+        public float DurationSeconds { get => durationSeconds; set => durationSeconds = Mathf.Max(1f, value); }
         public bool IsRunning => isRunning;
         public float NormalizedTime => Mathf.Clamp01(elapsedSeconds / Mathf.Max(1f, durationSeconds));
 

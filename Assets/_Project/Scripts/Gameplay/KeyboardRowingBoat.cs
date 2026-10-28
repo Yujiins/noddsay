@@ -32,12 +32,20 @@ namespace Noddsay.Gameplay
         private float leftStrokeTime = -100f, rightStrokeTime = -100f;
         private int pendingLeft, pendingRight;
         private float startedAt = -1f, finishedAt;
+        private Vector3 previousPhysicsPosition;
+        private float routeDistance;
+        private const int RouteCheckpointCount = 20;
 
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
         public int LeftStrokes { get; private set; }
         public int RightStrokes { get; private set; }
         public bool HasFinished { get; private set; }
-        public float Progress => Mathf.Clamp01(transform.position.z / TropicalRiverCourse.CourseLengthZ);
+        public float Progress => HasFinished ? 1f : Mathf.Clamp01(routeDistance / TropicalRiverCourse.ApproximateLength);
+        public float RouteDistance => routeDistance;
+        public int PassedCheckpoints { get; private set; }
+        public int CheckpointCount => RouteCheckpointCount;
+        public int FallRecoveries { get; private set; }
+        public float NextCheckpointDistance => CheckpointDistance(PassedCheckpoints);
         public float Speed => new Vector2(Body.linearVelocity.x, Body.linearVelocity.z).magnitude;
         public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
         public float LeftStrokePulse => Mathf.Clamp01(1f - (Time.time - leftStrokeTime) / 0.4f);
@@ -50,6 +58,7 @@ namespace Noddsay.Gameplay
             body = GetComponent<Rigidbody>();
             startPosition = body.position;
             startRotation = body.rotation;
+            ResetRouteState();
             if (leftOar != null) leftRest = leftOar.localRotation;
             if (rightOar != null) rightRest = rightOar.localRotation;
         }
@@ -105,17 +114,13 @@ namespace Noddsay.Gameplay
                     body.AddTorque(Vector3.up * ((pendingLeft - pendingRight) * strokeTurnDegrees * Mathf.Deg2Rad),
                         ForceMode.VelocityChange);
                 }
-                if (!HasFinished && startedAt >= 0 && body.position.z >= TropicalRiverCourse.CourseLengthZ - 3f)
-                {
-                    HasFinished = true;
-                    finishedAt = Time.time;
-                    body.linearVelocity = Vector3.zero;
-                    body.angularVelocity = Vector3.zero;
-                }
             }
             pendingLeft = pendingRight = 0;
+            UpdateRouteProgress(afloat);
             // A fallback outside the existing open-reach recovery volume.
-            if (body.position.y < -18f || body.position.z < -25f) Restart();
+            bool behindLaunch = Vector3.Dot(body.position - TropicalRiverCourse.Center(0), TropicalRiverCourse.Tangent(0)) < -25f
+                && TropicalRiverCourse.Project(body.position).Distance < 1f;
+            if (body.position.y < -18f || behindLaunch) RecoverToCourse();
         }
 
         public void Restart()
@@ -130,21 +135,91 @@ namespace Noddsay.Gameplay
             leftStrokeTime = rightStrokeTime = -100f;
             startedAt = -1f;
             HasFinished = false;
+            FallRecoveries = 0;
+            ResetRouteState();
         }
 
-        public static bool IsOverRiver(Vector3 position)
+        public static bool IsOverRiver(Vector3 position) => TropicalRiverCourse.ContainsWater(position);
+
+        private static float CheckpointDistance(int index)
         {
-            if (position.z < -20f || position.z > TropicalRiverCourse.CourseLengthZ + 20f) return false;
-            float t = Mathf.Clamp01(position.z / TropicalRiverCourse.CourseLengthZ);
-            Vector3 center = TropicalRiverCourse.Center(t);
-            // Extend the launch/arrival channel along its endpoint tangent.
-            if (position.z < 0f || position.z > TropicalRiverCourse.CourseLengthZ)
+            float length = TropicalRiverCourse.ApproximateLength;
+            return Mathf.Min((Mathf.Clamp(index, 0, RouteCheckpointCount - 1) + 1) * length / RouteCheckpointCount, length - 4f);
+        }
+
+        private void ResetRouteState()
+        {
+            PassedCheckpoints = 0;
+            routeDistance = Mathf.Min(TropicalRiverCourse.Project(body.position).Distance, CheckpointDistance(0));
+            previousPhysicsPosition = body.position;
+        }
+
+        private void RewindProgress(float distance)
+        {
+            // Recovery cannot award checkpoints. A return before a previously crossed
+            // gate makes the boat cross that gate again, while the race clock continues.
+            // A recovery anchor may sit exactly on an already earned gate. A small
+            // tolerance avoids putting it infinitesimally beyond an unearned plane
+            // because of projection rounding. Min still prevents awarding a gate.
+            int before = Mathf.Clamp(Mathf.FloorToInt((distance + 0.1f) * RouteCheckpointCount / TropicalRiverCourse.ApproximateLength), 0, RouteCheckpointCount - 1);
+            PassedCheckpoints = Mathf.Min(PassedCheckpoints, before);
+            routeDistance = Mathf.Min(distance, NextCheckpointDistance);
+        }
+
+        private void UpdateRouteProgress(bool afloat)
+        {
+            Vector3 previous = previousPhysicsPosition;
+            Vector3 current = body.position;
+            previousPhysicsPosition = current;
+            if (HasFinished) return;
+            bool teleported = Vector3.Distance(previous, current) > Mathf.Max(8f, maximumSpeed * Time.fixedDeltaTime * 4f);
+            var global = TropicalRiverCourse.Project(current);
+            if (teleported && global.Distance < routeDistance - 3f
+                && global.SqrDistance < Mathf.Pow(TropicalRiverCourse.HalfWidth(global.Parameter), 2))
             {
-                Vector3 tangent = TropicalRiverCourse.Tangent(t);
-                center += tangent * ((position.z - center.z) / tangent.z);
+                RewindProgress(global.Distance);
+                FallRecoveries++;
             }
-            float across = Mathf.Abs(Vector3.Dot(position - center, TropicalRiverCourse.Right(t)));
-            return across <= TropicalRiverCourse.HalfWidth(t);
+            if (!afloat || HasFinished || startedAt < 0 || teleported) return;
+
+            // The nearest branch in world space is insufficient on a folded course.
+            // Stay near the last earned distance and cross every gate in order.
+            var local = TropicalRiverCourse.ProjectRange(current, Mathf.Max(0, routeDistance - 14f), NextCheckpointDistance + 5f);
+            if (local.SqrDistance > Mathf.Pow(TropicalRiverCourse.HalfWidth(local.Parameter), 2)) return;
+            routeDistance = Mathf.Min(local.Distance, NextCheckpointDistance);
+            float gateDistance = NextCheckpointDistance;
+            float gateT = TropicalRiverCourse.ParameterAtDistance(gateDistance);
+            Vector3 gate = TropicalRiverCourse.Center(gateT), downstream = TropicalRiverCourse.Tangent(gateT);
+            bool crossed = Vector3.Dot(previous - gate, downstream) <= 0f
+                && Vector3.Dot(current - gate, downstream) > 0f
+                && Vector3.Dot(current - previous, downstream) > 0f;
+            if (!crossed || Mathf.Abs(Vector3.Dot(current - gate, TropicalRiverCourse.Right(gateT))) > TropicalRiverCourse.HalfWidth(gateT)) return;
+            PassedCheckpoints++;
+            routeDistance = local.Distance;
+            if (PassedCheckpoints < RouteCheckpointCount) return;
+            HasFinished = true;
+            routeDistance = TropicalRiverCourse.ApproximateLength;
+            finishedAt = Time.time;
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+        }
+
+        /// <summary>Returns to the last safe part of this run without erasing elapsed time or stroke counts.</summary>
+        public void RecoverToCourse()
+        {
+            if (HasFinished) return;
+            body = Body;
+            float distance = Mathf.Max(7f, routeDistance - 8f);
+            float t = TropicalRiverCourse.ParameterAtDistance(distance);
+            if (t >= TropicalRiverCourse.OpenReachStart && t <= TropicalRiverCourse.OpenReachEnd)
+                distance = TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.OpenReachStart - 0.03f);
+            body.position = TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f);
+            body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance)));
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+            body.WakeUp();
+            pendingLeft = pendingRight = 0;
+            RewindProgress(distance);
+            previousPhysicsPosition = body.position;
+            FallRecoveries++;
         }
 
         private static void AnimateOar(Transform oar, Quaternion rest, float strokeTime, float side)
