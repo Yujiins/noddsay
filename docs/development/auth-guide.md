@@ -71,9 +71,9 @@ Invoke-RestMethod -Method Post -Uri "$api/auth/logout" -ContentType 'application
 
 ## 후속 연결
 
-- 방 Story 96에서 방의 `authSessionId`를 기록하고 `AuthSessionRevoked`를 동기 `@EventListener`로 처리해 **같은 트랜잭션에서** 해당 세션 OPEN 방만 종료해야 한다. 현재는 이벤트를 발행하며 방 테이블·종료 기능은 아직 없다.
+- 방 Story 96에서 `authSessionId`와 동기 `AuthSessionRevoked` 처리로 **같은 트랜잭션에서** 해당 세션 OPEN 방을 종료한다. 판이 생긴 뒤에는 미접수 판도 중단한다. 다른 로그인 세션의 방은 유지한다.
 - 이메일 소유 확인, 비밀번호 재설정, 팀명 변경, 탈퇴, 운영 금칙어 목록은 이번 구현에 포함하지 않는다.
-- 프록시 HTTPS, Unity 빌드·UI·OS 보안 저장소 연동은 별도 통합 검증 대상이다.
+- [Unity 호출 계층](unity-api-guide.md)의 Windows DPAPI 로그인 유지와 실제 API HTTP 연동을 검증했다. 프록시 HTTPS·Unity Editor 빌드·게임 UI 연동은 별도 검증 대상이다.
 
 ## 검증
 
