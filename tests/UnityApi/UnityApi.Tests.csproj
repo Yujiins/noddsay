@@ -7,6 +7,7 @@
     <Compile Include="../../Assets/_Project/Scripts/Networking/**/*.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="LiveFlow.cs" />
+    <Compile Include="GoogleAuthChecks.cs" />
     <Reference Include="Newtonsoft.Json" Condition="'$(NewtonsoftPath)' != ''"><HintPath>$(NewtonsoftPath)</HintPath></Reference>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" Condition="'$(NewtonsoftPath)' == ''" />
   </ItemGroup>
