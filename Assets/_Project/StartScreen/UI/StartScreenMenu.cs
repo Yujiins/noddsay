@@ -47,6 +47,7 @@ namespace Noddsay.StartScreen
 
         private void Start()
         {
+            StartScreenAccountPanel.Install(this);
             if (startButton) startButton.Select();
         }
 

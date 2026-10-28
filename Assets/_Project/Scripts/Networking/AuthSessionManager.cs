@@ -60,6 +60,37 @@ namespace Noddsay.Networking
             finally { gate.Release(); }
         }
         public Task<User> GetMeAsync(CancellationToken ct = default) => SendAsync<User>("GET", "/users/me", cancellation: ct);
+
+        internal async Task<GoogleExchangeResponse> ExchangeGoogleAsync(GoogleExchangeRequest request, long expectedIdentity, CancellationToken ct)
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                lock (sync) { if (identityVersion != expectedIdentity) throw Required(); }
+                Clear();
+                var result = await api.SendAsync<GoogleExchangeResponse>("POST", "/auth/google/exchange", request, cancellation: ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (result.status == "AUTHENTICATED") Set(result.session);
+                else if (result.status != "REGISTRATION_REQUIRED" || string.IsNullOrEmpty(result.registrationToken))
+                    throw new ApiException(200, new ApiError { code = "INVALID_API_RESPONSE" });
+                result.localIdentityVersion = IdentityVersion;
+                return result;
+            }
+            finally { gate.Release(); }
+        }
+
+        internal async Task<User> RegisterGoogleAsync(GoogleRegisterRequest request, long expectedIdentity, CancellationToken ct)
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                lock (sync) { if (identityVersion != expectedIdentity) throw Required(); }
+                var session = await api.SendAsync<AuthSession>("POST", "/auth/google/register", request, cancellation: ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                Clear(); Set(session); return CurrentUser;
+            }
+            finally { gate.Release(); }
+        }
         public async Task<T> SendAsync<T>(string method, string path, object body = null, string idempotencyKey = null,
             string raceToken = null, CancellationToken cancellation = default)
         {

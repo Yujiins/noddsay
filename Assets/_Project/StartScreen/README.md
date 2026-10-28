@@ -22,6 +22,8 @@ Unity **6000.6.7f1 / URP 17.6.0**용 시작 화면입니다.
 
 ## 현재 동작 범위
 
+Story 126에서 우측 상단 `로그인 / 내 계정` 메뉴를 추가했다. 이메일 가입·로그인·로그아웃, Google 브라우저 로그인, 최초 팀 등록 및 기존 이메일 계정 연결을 제공한다. Google Cloud 설정과 테스트 범위는 [Google 로그인 안내](../../../docs/development/google-login-guide.md)를 따른다. 계정 메뉴는 런타임 생성되므로 씬 재생성이 필요 없다. API 주소는 `Assets/_Project/Resources/noddsay-api.json`에서 설정한다.
+
 `플레이 방법`, 랭킹 빈 화면, 설정 창, 음량·음소거, 전체 화면 전환 버튼을 구현했습니다. **모험 시작은 현재 강 미리보기이며 실제 게임·로비 연결은 아직 없습니다.** 랭킹도 서버나 저장된 경기 기록과 연결되지 않았습니다. 음량은 `AudioListener.volume`을 조절하며 이 씬에 배경음 파일은 포함하지 않았습니다.
 
 오른쪽 상단 설정·오디오 버튼은 `UI/Art/Icons`의 Kenney 흰색 아이콘을 사용합니다. 표시 크기는 48×48, 클릭 영역은 72×72이며 기존 설정/음소거 동작을 유지합니다. 음소거 상태에 따라 `audioOn`/`audioOff`가 전환됩니다. 원본 아이콘 팩의 CC0 라이선스는 같은 폴더의 `Kenney-license.txt`에 포함했습니다. 메뉴 `noddsay > Start Screen > Apply Utility Icons`로 저장된 씬에 아이콘 배치를 다시 적용할 수 있습니다.
