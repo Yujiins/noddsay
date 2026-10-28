@@ -36,6 +36,7 @@ public class SecurityConfiguration {
                                 "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/google/link").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/leaderboards").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()
                         .requestMatchers("/api/v1/rooms", "/api/v1/rooms/**").authenticated()

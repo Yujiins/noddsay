@@ -20,7 +20,8 @@ public class AuthRequestFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !"POST".equals(request.getMethod())
-                || !BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.contains(request.getServletPath());
+                || !(BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.contains(request.getServletPath())
+                     || "/api/v1/auth/google/link".equals(request.getServletPath()));
     }
 
     @Override

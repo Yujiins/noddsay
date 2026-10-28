@@ -74,12 +74,30 @@ public class AuthService {
         return transactions.execute(status -> {
             var current = repository.accountById(account.get().user().userId());
             requireEnabled(current.enabled());
-            UUID sessionId = UUID.randomUUID();
-            Instant now = now();
-            Instant expiresAt = now.plus(refreshTtl);
-            repository.insertSession(sessionId, current.user().userId(), now, expiresAt);
-            return issue(current.user(), sessionId, now, expiresAt);
+            return createSession(current.user().userId());
         });
+    }
+
+    // Caller participates in the account/identity transaction; social login uses the same token lifecycle.
+    AuthDtos.AuthSession createSession(UUID userId) {
+        var account = repository.accountById(userId);
+        requireEnabled(account.enabled());
+        UUID sessionId = UUID.randomUUID();
+        Instant now = now();
+        Instant expiresAt = now.plus(refreshTtl);
+        repository.insertSession(sessionId, userId, now, expiresAt);
+        return issue(account.user(), sessionId, now, expiresAt);
+    }
+
+    void confirmPassword(AuthDtos.Principal principal, String password) {
+        var session = repository.lockSession(principal.sessionId());
+        if (session.revokedAt() != null || !now().isBefore(session.expiresAt())) throw unauthenticated();
+        var account = repository.accountById(principal.userId());
+        requireEnabled(account.enabled());
+        String hash = account.passwordHash();
+        if (!passwords.matches(AuthInput.password(password), hash == null ? dummyHash : hash) || hash == null) {
+            throw new ApiException(403, "PASSWORD_CONFIRMATION_FAILED", "비밀번호를 확인해주세요.");
+        }
     }
 
     public AuthDtos.AuthSession refresh(AuthDtos.RefreshRequest request) {
