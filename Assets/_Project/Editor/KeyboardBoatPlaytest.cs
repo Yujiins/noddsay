@@ -94,7 +94,8 @@ namespace Noddsay.Editor
             steps = new Queue<(float, Action)>();
             Add(1, () => Keys());
             Add(1, () => { start = boat.Body.position; initialYaw = boat.transform.eulerAngles.y; Check(boat.IsAfloat && Mathf.Abs(start.y - .03f) < .05f, "idle buoyancy", start.ToString()); Keys(Key.A); });
-            Add(.35f, () => { Check(boat.LeftStrokes == 1 && boat.RightStrokes == 0 && boat.Speed > .1f, "A stroke propels", "left=" + boat.LeftStrokes + " speed=" + boat.Speed.ToString("F2") + " virtualKeyboardCurrent=" + (Keyboard.current == keyboard)); Check(Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y) > 1, "left oar turns right"); });
+            Add(.3f, () => ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/stroke.png"));
+            Add(.05f, () => { Check(boat.LeftStrokes == 1 && boat.RightStrokes == 0 && boat.Speed > .1f, "A stroke propels", "left=" + boat.LeftStrokes + " speed=" + boat.Speed.ToString("F2") + " virtualKeyboardCurrent=" + (Keyboard.current == keyboard)); Check(Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y) > 1, "left oar turns right"); });
             Add(.7f, () => { Check(boat.LeftStrokes == 1, "holding A does not repeat"); Keys(); });
             Add(.15f, () => Keys(Key.A));
             Add(.3f, () => { Check(boat.LeftStrokes == 2, "release and press adds a stroke"); Keys(); boat.Restart(); });
