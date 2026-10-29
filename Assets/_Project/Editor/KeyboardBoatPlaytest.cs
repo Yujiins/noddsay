@@ -35,7 +35,7 @@ namespace Noddsay.Editor
         private static bool recoveryTrial, recoveryFalling, ducking;
         private static float recoveryDue, recoveryElapsed, recoveryProgress;
         private static int recoveryStrokeCount, recoveryCheckpointCount;
-        private static float escapeRoute;
+        private static float escapeRoute, maxSubmersion, maxSubmersionProgress;
         private static readonly List<int> earnedCheckpoints = new List<int>();
 
         static KeyboardBoatPlaytest()
@@ -221,6 +221,8 @@ namespace Noddsay.Editor
                             earnedCheckpoints.Clear();
                             Check(boat.LogHits == 0, "test steering ducks under every log", "hits=" + boat.LogHits);
                             Check(boat.FallRecoveries == 0, "plunge lands in the cave pool without a recovery", "falls=" + boat.FallRecoveries);
+                            Check(maxSubmersion < .3f, "raft stays at the waterline on the climbs", "maxSubmersion=" + maxSubmersion.ToString("F2") + " m at progress=" + maxSubmersionProgress.ToString("F3"));
+                            maxSubmersion = 0f;
                             RouteTimes.Add(boat.ElapsedSeconds);
                             if (++routeTrial < ReferenceCadences.Length)
                             {
@@ -236,6 +238,9 @@ namespace Noddsay.Editor
                         }
                         Finish(); return;
                     }
+                    // The raft must ride the climbs at its waterline; splashes and respawns are excluded.
+                    if (boat.IsAfloat && !boat.IsAirborne && Time.time - boat.LastSplashTime > 2f && Time.time - boat.LastRespawnTime > 2f
+                        && boat.Submersion > maxSubmersion) { maxSubmersion = boat.Submersion; maxSubmersionProgress = boat.Progress; }
                     // Hold the virtual S key while a log is close, like a player who read the sign.
                     bool nearLog = LowLogObstacle.NextAfter(boat.RouteDistance, 16f) != null;
                     if (nearLog != ducking) { ducking = nearLog; if (nearLog) Keys(Key.S); else Keys(); }

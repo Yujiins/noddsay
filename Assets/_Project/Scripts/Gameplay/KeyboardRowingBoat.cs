@@ -95,6 +95,8 @@ namespace Noddsay.Gameplay
         public float LastSplashTime { get; private set; } = -100f;
         public float NextCheckpointDistance => CheckpointDistance(PassedCheckpoints);
         public float Speed => new Vector2(Body.linearVelocity.x, Body.linearVelocity.z).magnitude;
+        /// <summary>How far the hull origin sits under its resting waterline right now (negative when above it).</summary>
+        public float Submersion => SurfaceHeight + floatingHeight - Body.position.y;
         public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
         public float LeftStrokePulse => Mathf.Clamp01(1f - (Time.time - leftStrokeTime) / 0.4f);
         public float RightStrokePulse => Mathf.Clamp01(1f - (Time.time - rightStrokeTime) / 0.4f);
@@ -238,8 +240,12 @@ namespace Noddsay.Gameplay
                 // The plunge pool catches a falling canoe: keep a splash, not the full fall speed.
                 if (velocity.y < -splashEntrySpeed) { velocity.y = -splashEntrySpeed; body.linearVelocity = velocity; }
                 // Counter gravity at the local waterline. Above the water, gravity handles the descent.
+                // On the rapids climb and the cave exit the surface itself rises under the hull: damping
+                // the vertical speed relative to that rise keeps the deck at the waterline instead of
+                // letting the spring sag the raft 0.6 m under while it climbs.
+                float surfaceRate = TropicalRiverCourse.Slope(projection.Parameter) * Vector3.Dot(velocity, projection.Tangent);
                 float lift = -Physics.gravity.y + (surface + floatingHeight - body.position.y) * buoyancySpring
-                    - velocity.y * buoyancyDamping;
+                    - (velocity.y - surfaceRate) * buoyancyDamping;
                 body.AddForce(Vector3.up * Mathf.Clamp(lift, 0f, 60f), ForceMode.Acceleration);
                 Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
                 Vector3 right = Vector3.Cross(Vector3.up, forward);
