@@ -835,26 +835,106 @@ namespace Noddsay.Editor
             }
         }
 
+        public const string PlungeCascadeName = "Plunge cascade | SM_Waterfall_Mesh_01";
+        /// <summary>
+        /// Cascade placement. The Synty model's pivot is its upper lip; a flat, bevelled feed slab and a
+        /// foam band lie between the pivot and the top of the curtain face. Both showed as a pointed slab
+        /// above the sky river at the lip, so the derived <c>PlungeCurtain</c> mesh keeps only the curtain
+        /// face, whose top edge is placed just under the lip's water; the curtain matches the river's
+        /// width and bows downstream.
+        /// </summary>
+        public const float PlungeCascadeSink = 0.2f, PlungeCascadeWidthPad = 0f, PlungeCascadeDepthScale = 0.6f;
+        /// <summary>Model-space height (pivot = 0) below which the waterfall model is its curtain face.</summary>
+        private const float CurtainFeedCut = -0.4f;
+
+        /// <summary>Positions and scales the plunge cascade; shared by the course build and the tuning command.</summary>
+        public static void PlaceCascade(GameObject cascade, float sink, float widthPad, float depthScale)
+        {
+            var filter = cascade.GetComponentInChildren<MeshFilter>();
+            filter.sharedMesh = CurtainMesh(Source("SM_Waterfall_Mesh_01").GetComponentInChildren<MeshFilter>().sharedMesh);
+            float t = TropicalRiverCourse.PlungeStart;
+            Vector3 along = TropicalRiverCourse.Tangent(t);
+            Vector3 lip = TropicalRiverCourse.Center(t + 0.0015f);
+            // The curtain must still reach the pool after being sunk below the lip.
+            float drop = TropicalRiverCourse.SurfaceHeight(t) - TropicalRiverCourse.CaveHeight + 0.6f - sink;
+            float width = TropicalRiverCourse.HalfWidth(t) * 2f + widthPad;
+            cascade.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            cascade.transform.localScale = Vector3.one;
+            Bounds raw = BoundsOf(cascade);
+            float heightScale = drop / Mathf.Max(0.1f, raw.size.y);
+            cascade.transform.localScale = new Vector3(width / Mathf.Max(0.1f, raw.size.x), heightScale, depthScale);
+            // The curtain's top edge sits 'sink' below the lip water; the model's own top may be under its pivot.
+            Vector3 position = lip - Vector3.up * (sink + raw.max.y * heightScale);
+            // The curtain bows toward +Z, so aim +Z downstream.
+            cascade.transform.SetPositionAndRotation(position, Quaternion.LookRotation(along));
+        }
+
+        /// <summary>The waterfall model without its feed slab and foam band: only triangles that reach below the cut remain.</summary>
+        private static Mesh CurtainMesh(Mesh source)
+        {
+            string path = Art + "/Meshes/PlungeCurtain.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null) return existing;
+            Vector3[] vertices = source.vertices;
+            var mesh = new Mesh { name = "PlungeCurtain", indexFormat = source.indexFormat };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(source.normals);
+            if (source.tangents.Length == vertices.Length) mesh.SetTangents(source.tangents);
+            if (source.uv.Length == vertices.Length) mesh.SetUVs(0, source.uv);
+            if (source.uv2.Length == vertices.Length) mesh.SetUVs(1, source.uv2);
+            if (source.colors.Length == vertices.Length) mesh.SetColors(source.colors);
+            mesh.subMeshCount = source.subMeshCount;
+            for (int s = 0; s < source.subMeshCount; s++)
+            {
+                int[] indices = source.GetTriangles(s);
+                var kept = new List<int>(indices.Length);
+                for (int i = 0; i + 2 < indices.Length; i += 3)
+                {
+                    float lowest = Mathf.Min(vertices[indices[i]].y, vertices[indices[i + 1]].y, vertices[indices[i + 2]].y);
+                    if (lowest > CurtainFeedCut) continue;
+                    kept.Add(indices[i]); kept.Add(indices[i + 1]); kept.Add(indices[i + 2]);
+                }
+                mesh.SetTriangles(kept, s);
+            }
+            // Unreferenced feed vertices stay in the buffer, so the bounds come from the kept triangles only.
+            Bounds bounds = default; bool any = false;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+                foreach (int index in mesh.GetTriangles(s))
+                {
+                    if (!any) { bounds = new Bounds(vertices[index], Vector3.zero); any = true; } else bounds.Encapsulate(vertices[index]);
+                }
+            mesh.bounds = bounds;
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        /// <summary>Finds the cascade in the open scene and re-places it with new tuning values.</summary>
+        public static string TuneCascade(float sink, float widthPad, float depthScale)
+        {
+            GameObject cascade = null;
+            foreach (var renderer in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (renderer.name == PlungeCascadeName || (renderer.name == "SM_Waterfall_Mesh_01" && renderer.transform.parent != null && renderer.transform.parent.name.StartsWith("Plunge waterfall", StringComparison.Ordinal)))
+                    cascade = renderer.gameObject;
+            if (cascade == null) throw new InvalidOperationException("No plunge cascade in the scene.");
+            Undo.RecordObject(cascade.transform, "Tune plunge cascade");
+            Undo.RecordObject(cascade, "Name plunge cascade");
+            cascade.name = PlungeCascadeName;
+            PlaceCascade(cascade, sink, widthPad, depthScale);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(cascade.transform);
+            EditorSceneManager.MarkSceneDirty(cascade.scene);
+            Bounds bounds = BoundsOf(cascade);
+            return $"cascade sink={sink} pad={widthPad} depth={depthScale} pos={cascade.transform.position:F2} scale={cascade.transform.localScale:F2} bounds={bounds.min:F2}..{bounds.max:F2} lipSurface={TropicalRiverCourse.SurfaceHeight(TropicalRiverCourse.PlungeStart + 0.0015f):F2}";
+        }
+
         /// <summary>The sky river drops 17 m over a lip into the pool before the cave.</summary>
         private static void BuildPlunge(Transform parent)
         {
             Transform assembly = Group("Plunge waterfall | sky river drops into the cave pool", parent);
             float t = TropicalRiverCourse.PlungeStart;
-            Vector3 along = TropicalRiverCourse.Tangent(t);
-            Vector3 lip = TropicalRiverCourse.Center(t + 0.0015f);
-            float drop = TropicalRiverCourse.SurfaceHeight(t) - TropicalRiverCourse.CaveHeight + 0.6f;
-            float width = TropicalRiverCourse.HalfWidth(t) * 2f + 2f;
             var cascade = (GameObject)PrefabUtility.InstantiatePrefab(Source("SM_Waterfall_Mesh_01"));
+            cascade.name = PlungeCascadeName;
             cascade.transform.SetParent(assembly, false);
-            cascade.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-            cascade.transform.localScale = Vector3.one;
-            Bounds raw = BoundsOf(cascade);
-            float heightScale = drop / Mathf.Max(0.1f, raw.size.y);
-            // A short feed section: the sky river surface itself leads to the lip, so the flat feed
-            // part of the model sits just under the water instead of hovering above the canoe.
-            cascade.transform.localScale = new Vector3(width / Mathf.Max(0.1f, raw.size.x), heightScale, 0.6f);
-            // The pivot is the upper lip and the curtain bows toward +Z, so aim +Z downstream.
-            cascade.transform.SetPositionAndRotation(lip - Vector3.up * 0.25f, Quaternion.LookRotation(along));
+            PlaceCascade(cascade, PlungeCascadeSink, PlungeCascadeWidthPad, PlungeCascadeDepthScale);
             foreach (var renderer in cascade.GetComponentsInChildren<MeshRenderer>(true))
                 renderer.sharedMaterials = Enumerable.Repeat(waterfallMaterial, renderer.sharedMaterials.Length).ToArray();
             // The curtain spans the whole river: it must never be a wall for the falling canoe.

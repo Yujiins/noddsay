@@ -1,8 +1,8 @@
 # 열대 강 환경 샌드박스 — Synty 패키지 적용
 
-구매한 [POLYGON Tropical Jungle v1.10.6](https://assetstore.unity.com/packages/3d/environments/landscapes/polygon-tropical-jungle-nature-biomes-3d-environment-art-by-synt-234253)의 나무·식생·바위·폭포·물 재질로 구성한 강에서 키보드로 카누를 조작하는 프로토타입이다. 기존 씬 경로와 GUID, 코스·낙하 복귀 스크립트는 유지한다. 캐릭터 탑승과 실제 동작 인식은 아직 연결하지 않는다.
+구매한 [POLYGON Tropical Jungle v1.10.6](https://assetstore.unity.com/packages/3d/environments/landscapes/polygon-tropical-jungle-nature-biomes-3d-environment-art-by-synt-234253)의 나무·식생·바위·폭포·물 재질로 구성한 강에서, 무료 팩 [Low Poly Boats and Raft](https://assetstore.unity.com/packages/3d/vehicles/sea/low-poly-boats-and-raft-290711)(PixelDevZ)의 뗏목에 무료 팩 [Free Pack - Stick Man](https://assetstore.unity.com/packages/3d/characters/free-pack-stick-man-389802)(PolyOne Studio)의 스틱맨 두 명을 태워 키보드로 조작하는 프로토타입이다. 기존 씬 경로와 GUID, 코스·낙하 복귀 스크립트는 유지한다. 실제 동작 인식과 노젓기 애니메이션은 아직 연결하지 않는다.
 
-환경 생성 당시의 투어·구조 검증은 아래에 기록했다. 현재 씬은 출발 지점의 키보드 카누와 추적 카메라를 사용하며, 환경 자동 투어 컴포넌트는 꺼 둔다.
+환경 생성 당시의 투어·구조 검증은 아래에 기록했다. 현재 씬은 출발 지점의 키보드 뗏목과 추적 카메라를 사용하며, 환경 자동 투어 컴포넌트는 꺼 둔다.
 
 ## 열기와 둘러보기
 
@@ -21,11 +21,11 @@
 
 현재 중심선 길이는 약 **473.7m**(개편 전 488.26m, 폭포·급류에 걸리는 시간만큼 도착 직선을 15m 줄임), 강 폭은 **12~26m**다. 목표 플레이 시간은 **평균 90초 안팎**이며 실제 완주 시간은 입력 리듬·조향·낙하 횟수·통나무 충돌에 따라 달라진다. 키를 놓으면 관성으로 이동하다가 물 저항으로 감속한다. HUD에는 속도·시간·진행도와 각 노의 입력 반응, 다가오는 통나무까지의 거리와 숙이기 안내, 통나무 충돌 경고를 표시하며 도착하면 기록과 충돌 횟수를 표시한다. 직진할 때 양쪽을 함께 젓고 굽이에서는 한쪽 입력을 추가한다. 최대 속도 기본값은 7.5m/s이다.
 
-숙이기는 `KeyboardRowingBoat.SetDucking(OarSide, bool)`로 노잡이별로 설정할 수 있고, 키보드 프로토타입은 `S`를 누르고 떼는 순간에만 양쪽을 함께 바꾼다. 따라서 이후 동작 인식이 같은 API로 노잡이별 숙이기를 넣어도 키보드가 값을 덮어쓰지 않는다. 카누에는 좌석 머리 높이(선체 기준 1.2~2.0m)의 트리거 볼륨이 있고, 통나무의 트리거는 수면 위 1.15m부터 시작한다. 숙이지 않은 채 통나무에 닿으면 평면 속도가 30%로 줄고 0.9초 동안 노젓기가 무시되며 HUD가 빨간 경고를 띄운다. 숙인 상태에서는 아무 페널티 없이 통과한다.
+숙이기는 `KeyboardRowingBoat.SetDucking(OarSide, bool)`로 노잡이별로 설정할 수 있고, 키보드 프로토타입은 `S`를 누르고 떼는 순간에만 양쪽을 함께 바꾼다. 따라서 이후 동작 인식이 같은 API로 노잡이별 숙이기를 넣어도 키보드가 값을 덮어쓰지 않는다. 뗏목에는 좌석 머리 높이(선체 기준 1.57~2.37m)의 트리거 볼륨이 있고, 통나무의 트리거는 수면 위 1.15m부터 시작한다. 숙이지 않은 채 통나무에 닿으면 평면 속도가 30%로 줄고 0.9초 동안 노젓기가 무시되며 HUD가 빨간 경고를 띄운다. 숙인 상태에서는 아무 페널티 없이 통과한다.
 
-`KeyboardCanoe`는 Synty 카누의 길이를 유지하면서 가운데 선체 폭을 넓힌 파생 프리팹이다. 원본 메시의 중앙 폭을 세 배로 늘리고 양옆 보조대는 바깥으로 옮겨, 전체 폭이 과도하게 커지지 않도록 했다. 파생 메시 `KeyboardCanoeHull.asset`은 원본 재질과 UV를 사용한다. 두 명이 나란히 앉는 콘셉트에 맞춰 차양은 끄고 1.3m 간격의 `LeftSeat`·`RightSeat` 탑승 기준점을 추가했다. 실제 캐릭터 모델·앉기·노젓기 애니메이션은 후속 작업이다. 배는 직립을 유지하는 Rigidbody와 단순 선체 콜라이더, 수면 높이에 맞춘 부력으로 움직인다. 파도별 부력이나 전복을 구현한 물리 시뮬레이션은 아니다. `KeyboardRowingBoat.TryStroke`가 추진 입력의 공통 진입점이다.
+`KeyboardRaft`는 Low Poly Boats and Raft 팩의 `Low Poly Raft` 프리팹을 묶은 파생 프리팹이다. 두 명이 나란히 앉는 콘셉트에 맞춰 좁고 긴 카누 대신 통나무 뗏목을 쓴다. `KeyboardBoatSetup`이 원본의 통나무 슬래브(가장 긴 렌더러들)를 재서 길이 5.6m가 되도록 평면 배율을 정하고(통나무 두께 배율은 1.5배로 제한), 통나무 바닥이 수면 아래 0.15m에 오도록 시각 오브젝트를 내린다. 갑판 윗면은 슬래브 정점의 높이 분포에서 찾아 `LeftSeat`·`RightSeat`(1.6m 간격, 갑판 위 0.45m)과 양쪽 노(좌석 바깥 0.45m, 갑판 위 0.55m)·선체 BoxCollider·노잡이 머리 트리거를 자동으로 배치한다. 팩의 돛대·활대·돛은 통나무 장애물 높이(수면 위 1.15m)에 걸리므로 숨기고, 팩의 노는 게임 노(Synty `SM_Prop_Raft_Oar_01`)로 대체한다. 팩 재질은 Built-in Standard라 URP에서 분홍으로 나오므로 같은 색의 URP Lit 재질을 `Assets/_Project/Art/Materials/Boats/`에 복제해 연결한다. 원본 팩 폴더는 수정하지 않는다. 다른 뗏목 모델로 바꾸려면 `KeyboardBoatSetup.RaftSourcePrefab` 경로만 바꾸고 `noddsay > Sandbox > Rebuild Keyboard Raft Prefab`을 실행한다. 두 좌석에는 Free Pack - Stick Man의 `Free Pack - Stick Man` 프리팹(휴머노이드 리그, URP 재질)을 `Left rower`·`Right rower`로 태운다. `KeyboardBoatSetup.AddRider`가 T-포즈 키가 2.2m(추적 카메라 거리에서 잘 보이도록 실제보다 크게)가 되도록 배율을 정하고, 팩의 `Sitting` 클립 마지막 프레임을 프리팹에 샘플링해 에디터에서도 앉은 자세로 보이게 한다. 자세 측정은 `SkinnedMeshRenderer.BakeMesh`로 실제 정점을 재서 한다(렌더러 bounds는 바인드 포즈 상자를 그대로 유지한다). 앉은 자세는 의자 높이라 발은 갑판에 두고 엉덩이(갑판 위 약 0.5m) 아래에는 뗏목 팩의 통(`Barrel`)을 `Left seat barrel`·`Right seat barrel`로 복제해 깔며, 머리 꼭대기는 수면 위 약 2m로 머리 트리거 안에 든다. 각 rower 피벗은 엉덩이 높이에 있고 `RaftRider`가 Play 시작 시 Animator로 `Sitting` 상태를 재생하며, 그 쪽 노잡이가 숙이는 동안(`KeyboardRowingBoat.IsRowerDucking`) 캐릭터를 0.35m 내리고 75° 앞으로 숙여 머리가 통나무 높이(1.15m) 아래로 내려가게 한다. 팩 폴더(`KeyboardBoatSetup.RiderSourceFolder`)가 없으면 캐릭터 없이 뗏목만 만든다. 노젓기 애니메이션은 후속 작업이다. 배는 직립을 유지하는 Rigidbody와 단순 선체 콜라이더, 수면 높이에 맞춘 부력으로 움직인다. 파도별 부력이나 전복을 구현한 물리 시뮬레이션은 아니다. `KeyboardRowingBoat.TryStroke`가 추진 입력의 공통 진입점이다.
 
-코스는 S자로 두 번 접힌 세 개의 직선 구간으로 구성한다. 출발 만 → 낮은 통나무 세 개가 걸린 정글 S자 굽이(통나무 슬라럼) → 중앙 섬을 감싸는 오른쪽 U턴 → 물을 거슬러 11m를 올라가는 오르막 급류(바위 관문·바위·거품) → 양옆이 뚫린 하늘 수로 → 23m 폭포 낙하 → 횃불과 발광 버섯이 있는 어두운 동굴 속 왼쪽 U턴 → 마지막 통나무와 도착 만 순서다. 섬 U턴이 오른쪽으로 180°, 동굴 U턴이 왼쪽으로 180°이고 S자 굽이는 좌우 대칭이라 코스 전체의 좌회전·우회전 합이 각각 약 250°로 같다. 20개 체크포인트를 순서대로 통과해야 완주하며, HUD에는 현재 구간과 코스 미니맵(급류 주황, 하늘 수로·폭포 금색, 동굴 보라, 통나무 점)을 표시한다. 물가에는 양치류·열대 관목·꽃·지피 식생, 그 뒤에는 야자수·바나나 나무·정글 나무와 덩굴을 배치한다. 하늘 수로에서는 양옆을 비우고 멀리 아래에 정글이 보이도록 하고, 동굴 안에는 식생 대신 바위·종유석·버섯·횃불을 둔다.
+코스는 S자로 두 번 접힌 세 개의 직선 구간으로 구성한다. 출발 만 → 낮은 통나무 세 개가 걸린 정글 S자 굽이(통나무 슬라럼) → 중앙 섬을 감싸는 오른쪽 U턴 → 물을 거슬러 11m를 올라가는 오르막 급류(바위 관문·바위·거품) → 양옆이 뚫린 하늘 수로 → 23m 폭포 낙하 → 횃불과 발광 버섯이 있는 어두운 동굴 속 왼쪽 U턴 → 마지막 통나무와 도착 만 순서다. 섬 U턴이 오른쪽으로 180°, 동굴 U턴이 왼쪽으로 180°이고 S자 굽이는 좌우 대칭이라 코스 전체의 좌회전·우회전 합이 각각 약 250°로 같다. 폭포 커튼은 Synty `SM_Waterfall_Mesh_01`에서 피벗 아래 0.4m 위로만 있는 삼각형(평평한 급수부와 거품 띠)을 제거한 파생 메시 `PlungeCurtain`을 쓴다. 원본의 급수부는 양끝이 비스듬히 깎인 판이라 하늘 수로 턱 위로 솟아 양옆에 뾰족하게 보였다. 커튼은 강 폭과 같게 맞추고 윗변이 턱 수면 0.2m 아래에 오도록 두며(`TropicalRiverSandboxBuilder.PlaceCascade`), 코스 재생성과 `plunge` 명령이 같은 배치를 쓴다. 20개 체크포인트를 순서대로 통과해야 완주하며, HUD에는 현재 구간과 코스 미니맵(급류 주황, 하늘 수로·폭포 금색, 동굴 보라, 통나무 점)을 표시한다. 물가에는 양치류·열대 관목·꽃·지피 식생, 그 뒤에는 야자수·바나나 나무·정글 나무와 덩굴을 배치한다. 하늘 수로에서는 양옆을 비우고 멀리 아래에 정글이 보이도록 하고, 동굴 안에는 식생 대신 바위·종유석·버섯·횃불을 둔다.
 
 코스 좌표와 폭, 구간 경계, 수면 높이 프로파일(`SurfaceHeight`), 급류의 역류 세기, 통나무·마커 위치는 모두 `TropicalRiverCourse`가 가진다. 카누는 투영한 지점의 수면 높이에 뜨고 경사를 따라 기울며, 급류 구간에서는 진행 방향 반대로 0.75m/s²의 역류를 받는다. 폭포에서는 떨어지는 동안 노젓기가 멈추고 아래 웅덩이에 떨어질 때 하강 속도를 6m/s로 제한해 가라앉지 않는다. 추적 카메라(`BoatFollowCamera`)는 자기 위치의 수면보다 2.4m 아래로는 내려가지 않고, 앞쪽 30m 안에 수면 낙차가 있으면 낙차 1m당 0.3m씩 시점을 높여 폭포 턱과 아래 웅덩이가 미리 보인다. 배가 공중에 뜨면(`KeyboardRowingBoat.IsAirborne`) 배 위 5.5m·뒤 4m로 바짝 붙어 함께 떨어지면서 낙하 방향을 앞서 보고, 빠르게 떨어지는 동안 화각을 18° 넓히며, 착수(`LastSplashTime`) 뒤 0.55초 동안 흔들린다. 공중이거나 배가 카메라 위치의 수면보다 1m 이상 아래에 있는 동안은 지형 가림 보정(SphereCast)을 쉬어 턱 자체가 장애물로 처리되지 않고, 잔잔한 물로 내려앉을 때만 느린 하강 보간(초당 3)을 쓴다. 점프대·부스트 발판은 `09 Signs and future gameplay markers` 아래 빈 `MARKER | ...` 오브젝트 세 개(하늘 수로 진입, 폭포 직전, 마지막 직선)로만 자리를 잡아 두었고, 지름길 갈림길은 아직 만들지 않았다.
 
@@ -38,15 +38,19 @@
 | `Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle/` | 구매 패키지의 원본 모델·재질·프리팹·샘플 씬 |
 | `Assets/Synty/PolygonGeneric/` | 패키지에 포함된 공통 모델·재질·프리팹 |
 | `Assets/Synty/PNB_Core/` | 원본 공통 셰이더·스카이돔·날씨 구성 |
+| `Assets/Low Poly Boats & Raft/` | 원본 뗏목·노 젓는 배 팩(PixelDevZ, 무료). 수정하지 않는다 |
+| `Assets/PolyOne/Free Stickman/` | 노잡이 캐릭터 팩(PolyOne Studio, 무료): 휴머노이드 스틱맨 프리팹·Sitting 등 애니메이션. 수정하지 않는다 |
 | `Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity` | 기존 경로와 GUID를 유지하는 환경 씬 |
-| `Assets/_Project/Art/Maps/JungleRiver/Meshes/` | 강 수면·강바닥·강둑·개방 수로 하부 메시 |
+| `Assets/_Project/Art/Maps/JungleRiver/Meshes/` | 강 수면·강바닥·강둑·개방 수로 하부 메시, 급수부를 잘라낸 폭포 커튼 `PlungeCurtain` |
 | `Assets/_Project/Art/Maps/JungleRiver/Materials/` | 원본을 복제한 `River_Synty`, `Waterfall_Synty`, `JungleBank_Synty`, `SandBank_Synty` 재질 |
 | `Assets/_Project/Prefabs/Environment/JungleRiver/` | 원본 프리팹을 조합한 `Waterfall_Sunlit`, `Waterfall_JungleReturn` 폭포 묶음 |
-| `Assets/_Project/Prefabs/Boats/KeyboardCanoe.prefab` | 두 자리 기준점·양쪽 노·Rigidbody·노젓기 컨트롤러를 묶은 플레이용 카누 |
+| `Assets/_Project/Prefabs/Boats/KeyboardRaft.prefab` | 두 자리 기준점·앉은 스틱맨 둘과 통 좌석·양쪽 노·Rigidbody·노젓기 컨트롤러를 묶은 플레이용 뗏목 |
+| `Assets/_Project/Art/Materials/Boats/` | 뗏목 팩 재질의 URP Lit 복제본 |
 | `Assets/_Project/Scripts/Gameplay/KeyboardRowingBoat.cs` | A/D 입력, 추진·회전·부력·재시작·도착 판정 |
+| `Assets/_Project/Scripts/Gameplay/RaftRider.cs` | 좌석 캐릭터: 앉기 애니메이션 재생, 숙일 때 몸 낮추기 |
 | `Assets/_Project/Scripts/Gameplay/BoatFollowCamera.cs` | 배 추적, 지형 충돌 시 거리 조정, 수면 아래로 내려가지 않는 폭포 낙하 시점 |
 | `Assets/_Project/Scripts/UI/RowingPrototypeHud.cs` | 키 안내, 속도·시간·진행도·도착 표시 |
-| `Assets/_Project/Editor/KeyboardBoatSetup.cs` | 환경을 다시 만들지 않고 카누·추적 카메라를 연결하는 메뉴 |
+| `Assets/_Project/Editor/KeyboardBoatSetup.cs` | 뗏목 프리팹 생성(배율·수면선·좌석·노·선체 자동 계산)과 추적 카메라 연결 메뉴 |
 | `Assets/_Project/Editor/KeyboardBoatPlaytest.cs` | 실제 입력 시스템과 강 지형을 사용하는 Editor Play 통합 검증 |
 | `Assets/_Project/Settings/JungleRiver/JungleDaylight.asset` | 원본 `Demo_Day` Volume Profile을 복제한 맵 전용 후처리 설정 |
 | `Assets/_Project/Scripts/Environment/Sandbox/TropicalRiverCourse.cs` | 코스 좌표·폭·누적 거리·개방 구간 |
@@ -78,13 +82,13 @@
 
 `noddsay > Sandbox > Rebuild Synty Tropical River`는 확인창을 거쳐 환경 씬과 `JungleRiver`의 파생 메시·재질·폭포 묶음·Volume 설정을 다시 만든다. 원본 `Assets/Synty/` 에셋은 수정하지 않는다. Play나 기존 씬 열기만으로 재생성하지 않는다.
 
-기존 하늘·조명·카누를 유지한 채 코스만 다시 만들려면 `noddsay > Sandbox > Rebuild 90 Second Course (Keep Sky and Canoe)`를 사용한다. 이 메뉴는 생성된 환경 루트와 코스 메시를 새로 만들고 카누를 새 출발점으로 옮긴다. 물·폭포 재질과 하늘·조명은 현재 값을 유지한다. 전체 초기화 메뉴인 `Rebuild Synty Tropical River`는 하늘과 카누도 초기화하므로, 실행 후 원하는 Skybox Material을 다시 지정하고 `noddsay > Sandbox > Setup Keyboard Canoe`를 실행하면 플레이용 배와 추적 카메라를 연결한다. 이 카누 메뉴 자체는 하늘과 환경을 변경하지 않으며 현재 씬을 저장한다. 카누가 이미 있으면 중복 생성하지 않는다.
+기존 하늘·조명·뗏목을 유지한 채 코스만 다시 만들려면 `noddsay > Sandbox > Rebuild 90 Second Course (Keep Sky and Canoe)`를 사용한다. 이 메뉴는 생성된 환경 루트와 코스 메시를 새로 만들고 뗏목을 새 출발점으로 옮긴다. 물·폭포 재질과 하늘·조명은 현재 값을 유지한다. 전체 초기화 메뉴인 `Rebuild Synty Tropical River`는 하늘과 뗏목도 초기화하므로, 실행 후 원하는 Skybox Material을 다시 지정하고 `noddsay > Sandbox > Setup Keyboard Raft`를 실행하면 플레이용 배와 추적 카메라를 연결한다. 이 뗏목 메뉴 자체는 하늘과 환경을 변경하지 않으며 현재 씬을 저장한다. 뗏목이 이미 있으면 중복 생성하지 않는다. 뗏목 프리팹 자체를 다시 만들려면 `noddsay > Sandbox > Rebuild Keyboard Raft Prefab`이 씬의 배와 프리팹을 지우고 새로 만든 뒤 카메라·HUD를 다시 연결한다.
 
 일상적인 배치·색상 수정은 맵 씬과 프로젝트 파생 에셋에서 수행한다. 수작업 변형을 보존하려면 재생성 전에 씬과 수정한 파생 에셋을 생성 대상 폴더 밖으로 복제하고 복제된 에셋을 연결한다. 씬만 복제하면 같은 메시·재질을 공유하므로 재생성의 영향을 받는다.
 
 식생 배치만 다듬을 때는 `noddsay > Sandbox > Polish Existing Jungle Vegetation`을 사용한다. `JungleRiverVegetationPolish`는 현재 씬의 나무와 하부 식생에 대해 강둑 접지, 바위와 줄기의 간격, 낮은 가지의 수로 침범을 확인하고 문제가 있는 개체의 위치를 조정한다. 하늘·카누·카메라·강 지형을 다시 만들지 않는다. 나무는 수관의 중심 대신 실제 뿌리 피벗을 기준으로 심으며, 옆으로 누운 `SM_Env_Tree_Palm_02`는 가로 크기를 12m 이내로 제한해 높이 기준 확대 때문에 줄기가 수십 m 길어지는 문제를 막는다. 보정 규칙은 환경 전체 재생성에도 적용한다. `JungleRiverFoliageMaterials`는 이 씬의 식생 Renderer에만 맵 전용 바람 재질을 연결한다.
 
-에디터를 열어 둔 채 바깥에서 메뉴를 실행해야 할 때는 `SandboxAutomation`을 쓴다. `Builds/Automation/request.txt`에 명령 이름(`state`, `course-report`, `rebuild-course`, `validate`, `capture`, `playtest`, `tour`, `save`, `stop-play`, `refresh`)만 적어 두면 에디터가 1초 간격으로 읽어 실행하고 `result.txt`에 결과를 쓴다. `tour`는 테스트 전용 조향으로 완주하면서 구간별 Game 화면을 `Builds/Redesign/`에 저장한다. 이 폴더는 Git에서 제외된다.
+에디터를 열어 둔 채 바깥에서 메뉴를 실행해야 할 때는 `SandboxAutomation`을 쓴다. `Builds/Automation/request.txt`에 명령 이름(`state`, `course-report`, `rebuild-course`, `rebuild-boat`, `validate`, `capture`, `playtest`, `tour`, `save`, `stop-play`, `refresh`, `probe x y z`, `bounds <프리팹 경로>`, `snapshot <파일.png> [yaw pitch distance]`)만 적어 두면 에디터가 1초 간격으로 읽어 실행하고 `result.txt`에 결과를 쓴다. `rebuild-boat`는 뗏목 프리팹을 다시 만들고 경계를 보고하며, `bounds`는 프리팹의 렌더러 경계와 5cm 단위 높이 분포를, `snapshot`은 메인 카메라의 화면을 PNG로 저장하며 `yaw pitch distance`(배 주위 궤도), `@ x y z yaw pitch`(월드 좌표), `course metres back up [yaw]`(코스 거리 기준 시점) 중 하나로 시점을 정할 수 있다. `plunge sink widthPad depthScale`은 씬의 폭포 커튼을 다시 배치해 튜닝 값을 바로 확인한다. `tour`는 테스트 전용 조향으로 완주하면서 구간별 Game 화면을 `Builds/Redesign/`에 저장한다. 이 폴더는 Git에서 제외된다.
 
 이 메뉴는 변경한 씬과 전용 식생 재질을 저장하며, 위치·회전·크기와 Renderer 재질 연결은 Editor Undo로 복구할 수 있다. 보정 전 식생 Transform 기록과 전후 진단은 Git에서 제외되는 `Builds/JunglePolish/`에 저장한다. `Validate Jungle Vegetation Placement`는 배치를 변경하지 않고 동일 검사를 실행한다. 진단은 정적 줄기 메시 샘플과 바위 Collider의 간격 검사이며, 모든 잎의 애니메이션을 연속적으로 검사하는 물리 검증은 아니다.
 
@@ -94,7 +98,7 @@
 
 `noddsay > Sandbox > Capture Tropical River Views`로 구간별 시점과 조감도를 캡처한다. 현재 90초 코스 출력은 Git에서 제외되는 `Builds/Route90Preview/`에 저장된다.
 
-환경 캡처 메뉴는 자동 투어 기준으로 카메라를 임시로 움직이고, 캡처 후 기존 위치·회전·투영 설정을 복원한다. 자동 투어를 별도로 보려면 카메라의 `BoatFollowCamera`·`RowingPrototypeHud`와 카누를 끄고 `TropicalRiverPreview`를 켠 복제 씬을 사용한다.
+환경 캡처 메뉴는 자동 투어 기준으로 카메라를 임시로 움직이고, 캡처 후 기존 위치·회전·투영 설정을 복원한다. 자동 투어를 별도로 보려면 카메라의 `BoatFollowCamera`·`RowingPrototypeHud`와 뗏목을 끄고 `TropicalRiverPreview`를 켠 복제 씬을 사용한다.
 
 - `synty-river-0.png`~`synty-river-9.png`: 진입, 첫 통나무, S자 굽이, 섬 U턴, 급류, 하늘 수로, 폭포, 동굴, 도착 직선, 도착까지 10개 시점
 - `synty-river-overview.png`: 새 코스 조감도

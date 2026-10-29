@@ -15,7 +15,8 @@ namespace Noddsay.Editor
     /// File-driven editor commands for unattended sessions. Write a command name into
     /// Builds/Automation/request.txt; the result appears in Builds/Automation/result.txt.
     /// Polled once per second while the editor is idle. Commands: state, course-report,
-    /// rebuild-course, validate, capture, playtest, tour, save, stop-play, refresh.
+    /// rebuild-course, rebuild-boat, validate, capture, playtest, tour, save, stop-play, refresh,
+    /// probe x y z, bounds prefabPath, snapshot file.png [yaw pitch distance].
     /// </summary>
     [InitializeOnLoad]
     public static class SandboxAutomation
@@ -68,8 +69,17 @@ namespace Noddsay.Editor
                 case "save": EditorSceneManager.SaveOpenScenes(); AssetDatabase.SaveAssets(); return "saved";
                 case "stop-play": EditorApplication.isPlaying = false; return "stopping play mode";
                 case "refresh": AssetDatabase.Refresh(); return "refreshed";
+                case "rebuild-boat": KeyboardBoatSetup.Rebuild(); return AssetBounds(KeyboardBoatSetup.PrefabPath) + "\n" + State();
                 default:
                     if (command.StartsWith("probe ", StringComparison.Ordinal)) return Probe(command.Substring(6));
+                    if (command.StartsWith("bounds ", StringComparison.Ordinal)) return AssetBounds(command.Substring(7));
+                    if (command.StartsWith("snapshot ", StringComparison.Ordinal)) return Snapshot(command.Substring(9));
+                    if (command.StartsWith("plunge ", StringComparison.Ordinal))
+                    {
+                        // "plunge sink widthPad depthScale": re-place the plunge cascade in the open scene.
+                        string[] parts = command.Substring(7).Trim().Split(' ');
+                        return TropicalRiverSandboxBuilder.TuneCascade(float.Parse(parts[0]), float.Parse(parts[1]), float.Parse(parts[2]));
+                    }
                     throw new InvalidOperationException("Unknown command: " + command);
             }
         }
@@ -87,6 +97,95 @@ namespace Noddsay.Editor
             foreach (Collider collider in Physics.OverlapBox(point + Vector3.up * 0.2f, new Vector3(2.6f, 0.3f, 3.25f), Quaternion.identity, ~0, QueryTriggerInteraction.Collide))
                 builder.AppendLine($"  hull overlap {Path(collider.transform)} trigger={collider.isTrigger} bounds={collider.bounds.min.ToString("F1")}..{collider.bounds.max.ToString("F1")}");
             return builder.ToString();
+        }
+
+        /// <summary>Renderer bounds of a prefab asset: "bounds Assets/.../Thing.prefab".</summary>
+        private static string AssetBounds(string path)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path.Trim());
+            if (prefab == null) throw new InvalidOperationException("No prefab at " + path);
+            var builder = new StringBuilder();
+            bool any = false; var total = new Bounds();
+            foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
+            {
+                var filter = renderer.GetComponent<MeshFilter>();
+                Bounds local = filter != null && filter.sharedMesh != null ? filter.sharedMesh.bounds : renderer.bounds;
+                builder.AppendLine($"  {Path(renderer.transform)} localScale={renderer.transform.localScale} meshBounds center={local.center:F3} size={local.size:F3} world={renderer.bounds.center:F3} size={renderer.bounds.size:F3}");
+                if (!any) { total = renderer.bounds; any = true; } else total.Encapsulate(renderer.bounds);
+            }
+            builder.AppendLine($"Total center={total.center:F3} size={total.size:F3} min={total.min:F3} max={total.max:F3}");
+            var first = prefab.GetComponentInChildren<MeshFilter>();
+            if (first != null && first.sharedMesh != null)
+            {
+                // Vertex count per 5 cm of height in the renderer's local space, to find deck tops and gunwales.
+                var counts = new System.Collections.Generic.SortedDictionary<int, int>();
+                foreach (Vector3 v in first.sharedMesh.vertices) { int bucket = Mathf.FloorToInt(v.y * 20f); counts[bucket] = counts.TryGetValue(bucket, out int n) ? n + 1 : 1; }
+                builder.Append("Height histogram (" + first.name + "):");
+                foreach (var pair in counts) builder.Append($" {pair.Key * 0.05f:F2}:{pair.Value}");
+                builder.AppendLine();
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>
+        /// Renders the main camera to a PNG: "snapshot file.png" from the camera's current pose, or
+        /// "snapshot file.png yaw pitch distance" orbiting the boat (yaw 0 = behind it, degrees),
+        /// "snapshot file.png @ x y z yaw pitch" at a world pose, or "snapshot file.png course metres back up [yaw]".
+        /// </summary>
+        private static string Snapshot(string arguments)
+        {
+            string[] parts = arguments.Trim().Split(' ');
+            Camera camera = Camera.main;
+            if (camera == null) throw new InvalidOperationException("No main camera.");
+            Vector3 position = camera.transform.position; Quaternion rotation = camera.transform.rotation;
+            try
+            {
+                if (parts.Length >= 7 && parts[1] == "@")
+                {
+                    // World pose: "snapshot file.png @ x y z yaw pitch".
+                    var at = new Vector3(float.Parse(parts[2]), float.Parse(parts[3]), float.Parse(parts[4]));
+                    camera.transform.SetPositionAndRotation(at, Quaternion.Euler(float.Parse(parts[6]), float.Parse(parts[5]), 0f));
+                }
+                else if (parts.Length >= 5 && parts[1] == "course")
+                {
+                    // Course pose: "snapshot file.png course metres back up [yaw]" looks downstream from a point
+                    // 'back' metres before the course distance, 'up' metres above its water, turned by yaw.
+                    float metres = float.Parse(parts[2]), back = float.Parse(parts[3]), up = float.Parse(parts[4]);
+                    float yaw = parts.Length >= 6 ? float.Parse(parts[5]) : 0f;
+                    float t = TropicalRiverCourse.ParameterAtDistance(metres);
+                    Vector3 focus = TropicalRiverCourse.CenterAtDistance(metres);
+                    Vector3 eye = TropicalRiverCourse.CenterAtDistance(metres - back) + Vector3.up * up;
+                    Quaternion look = Quaternion.LookRotation(focus - eye) * Quaternion.Euler(0f, yaw, 0f);
+                    camera.transform.SetPositionAndRotation(eye, look);
+                }
+                else if (parts.Length >= 4)
+                {
+                    var boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
+                    if (boat == null) throw new InvalidOperationException("No boat to orbit.");
+                    float yaw = float.Parse(parts[1]), pitch = float.Parse(parts[2]), distance = float.Parse(parts[3]);
+                    Vector3 focus = boat.transform.position + Vector3.up * 0.8f;
+                    Quaternion look = boat.transform.rotation * Quaternion.Euler(pitch, 180f + yaw, 0f);
+                    camera.transform.SetPositionAndRotation(focus - look * Vector3.forward * distance, look);
+                }
+                const int width = 1600, height = 900;
+                var target = new RenderTexture(width, height, 24);
+                RenderTexture previousTarget = camera.targetTexture, previousActive = RenderTexture.active;
+                camera.targetTexture = target;
+                camera.Render();
+                camera.targetTexture = previousTarget;
+                RenderTexture.active = target;
+                var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
+                texture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                texture.Apply();
+                RenderTexture.active = previousActive;
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(parts[0])));
+                File.WriteAllBytes(parts[0], texture.EncodeToPNG());
+                Object.DestroyImmediate(texture);
+                target.Release();
+                Object.DestroyImmediate(target);
+                return "saved " + parts[0];
+            }
+            finally { camera.transform.SetPositionAndRotation(position, rotation); }
         }
 
         private static string Path(Transform t)
