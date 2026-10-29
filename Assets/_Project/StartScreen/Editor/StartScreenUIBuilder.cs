@@ -18,8 +18,8 @@ namespace Noddsay.StartScreen.Editor
         private const string FontFolder = "Assets/_Project/StartScreen/UI/Fonts/";
         private const string IconFolder = "Assets/_Project/StartScreen/UI/Art/Icons/";
         private const string DisplayFontName = "Jalnan2TTF";
-        private static readonly Color Navy = new Color(.035f, .105f, .18f);
-        private static readonly Color Cream = new Color(1f, .965f, .835f);
+        internal static readonly Color Navy = new Color(.035f, .105f, .18f);
+        internal static readonly Color Cream = new Color(1f, .965f, .835f);
         private static TMP_FontAsset normal;
         private static TMP_FontAsset bold;
 
@@ -272,7 +272,7 @@ namespace Noddsay.StartScreen.Editor
             overlay.gameObject.SetActive(false);
         }
 
-        private static void EnsureEventSystem()
+        internal static void EnsureEventSystem()
         {
             foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
                 if (root.GetComponentInChildren<EventSystem>(true) != null) return;
@@ -280,7 +280,7 @@ namespace Noddsay.StartScreen.Editor
             go.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
         }
 
-        private static Button CreateButton(string name, Transform parent, string text, Vector2 pos, Vector2 size, Color top, Color bottom, int fontSize)
+        internal static Button CreateButton(string name, Transform parent, string text, Vector2 pos, Vector2 size, Color top, Color bottom, int fontSize)
         {
             RectTransform rt = Rect(name, parent, pos, size);
             RoundedPanel edge = Surface(rt, new Color(.12f, .23f, .27f), new Color(.10f, .17f, .21f), size.y * .5f, true);
@@ -301,7 +301,7 @@ namespace Noddsay.StartScreen.Editor
             return button;
         }
 
-        private static RoundedPanel Surface(RectTransform rt, Color top, Color bottom, float radius, bool shadow)
+        internal static RoundedPanel Surface(RectTransform rt, Color top, Color bottom, float radius, bool shadow)
         {
             RoundedPanel p = rt.gameObject.AddComponent<RoundedPanel>();
             p.color = top;
@@ -318,7 +318,7 @@ namespace Noddsay.StartScreen.Editor
             return p;
         }
 
-        private static TextMeshProUGUI Label(string name, Transform parent, string text, Vector2 pos, Vector2 size, int fontSize, Color color, bool heavy)
+        internal static TextMeshProUGUI Label(string name, Transform parent, string text, Vector2 pos, Vector2 size, int fontSize, Color color, bool heavy)
         {
             RectTransform rt = Rect(name, parent, pos, size);
             TextMeshProUGUI label = rt.gameObject.AddComponent<TextMeshProUGUI>();
@@ -390,7 +390,7 @@ namespace Noddsay.StartScreen.Editor
             }
         }
 
-        private static void PrepareFonts()
+        internal static void PrepareFonts()
         {
             const string localSettingsPath = "Assets/_Project/StartScreen/UI/Resources/TMP Settings.asset";
             // Bootstrap only the resources required by this UI when the project has no TMP setup yet.
@@ -460,7 +460,7 @@ namespace Noddsay.StartScreen.Editor
             return asset;
         }
 
-        private static RectTransform Rect(string name, Transform parent, Vector2 pos, Vector2 size)
+        internal static RectTransform Rect(string name, Transform parent, Vector2 pos, Vector2 size)
         {
             var go = new GameObject(name, typeof(RectTransform));
             var rt = (RectTransform)go.transform;
@@ -471,7 +471,7 @@ namespace Noddsay.StartScreen.Editor
             return rt;
         }
 
-        private static RectTransform FullRect(string name, Transform parent)
+        internal static RectTransform FullRect(string name, Transform parent)
         {
             var rt = Rect(name, parent, Vector2.zero, Vector2.zero);
             rt.anchorMin = Vector2.zero;
