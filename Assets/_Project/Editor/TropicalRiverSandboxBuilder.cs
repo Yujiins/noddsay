@@ -1314,7 +1314,7 @@ namespace Noddsay.Editor
             Validate();
         }
 
-        private static void Capture(Camera camera, string path)
+        internal static void Capture(Camera camera, string path)
         {
             var target = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
             RenderTexture previous = RenderTexture.active;

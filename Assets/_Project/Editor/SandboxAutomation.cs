@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using Noddsay.EnvironmentSandbox;
@@ -15,7 +16,8 @@ namespace Noddsay.Editor
     /// <summary>
     /// File-driven editor commands for unattended sessions. Write a command name into
     /// Builds/Automation/request.txt; the result appears in Builds/Automation/result.txt.
-    /// Polled once per second while the editor is idle. Commands: state, course-report,
+    /// Enabled explicitly from the Sandbox menu for the current editor session, then polled once per second.
+    /// Commands: state, course-report,
     /// rebuild-course, rebuild-boat, validate, capture, playtest, tour, save, stop-play, refresh,
     /// probe x y z, bounds prefabPath, snapshot file.png [yaw pitch distance].
     /// </summary>
@@ -24,12 +26,33 @@ namespace Noddsay.Editor
     {
         public const string Folder = "Builds/Automation";
         private const string RequestPath = Folder + "/request.txt", ResultPath = Folder + "/result.txt";
+        private const string EnabledKey = "Noddsay.SandboxAutomation.Enabled";
+        private const string EnableMenu = "noddsay/Sandbox/Enable File Automation (This Session)";
         private static double nextPoll;
         private static int errorCount;
         private static readonly StringBuilder RecentErrors = new StringBuilder();
 
         static SandboxAutomation()
         {
+            SetEnabled(SessionState.GetBool(EnabledKey, false));
+        }
+
+        [MenuItem(EnableMenu)]
+        private static void ToggleEnabled() => SetEnabled(!SessionState.GetBool(EnabledKey, false));
+
+        [MenuItem(EnableMenu, true)]
+        private static bool ValidateEnabledMenu()
+        {
+            Menu.SetChecked(EnableMenu, SessionState.GetBool(EnabledKey, false));
+            return true;
+        }
+
+        private static void SetEnabled(bool enabled)
+        {
+            SessionState.SetBool(EnabledKey, enabled);
+            EditorApplication.update -= Poll;
+            Application.logMessageReceived -= OnLog;
+            if (!enabled) return;
             EditorApplication.update += Poll;
             Application.logMessageReceived += OnLog;
         }
@@ -80,7 +103,7 @@ namespace Noddsay.Editor
                     {
                         // "plunge sink widthPad depthScale": re-place the plunge cascade in the open scene.
                         string[] parts = command.Substring(7).Trim().Split(' ');
-                        return TropicalRiverSandboxBuilder.TuneCascade(float.Parse(parts[0]), float.Parse(parts[1]), float.Parse(parts[2]));
+                        return TropicalRiverSandboxBuilder.TuneCascade(ParseNumber(parts[0]), ParseNumber(parts[1]), ParseNumber(parts[2]));
                     }
                     throw new InvalidOperationException("Unknown command: " + command);
             }
@@ -90,7 +113,7 @@ namespace Noddsay.Editor
         private static string Probe(string arguments)
         {
             string[] parts = arguments.Split(' ');
-            var point = new Vector3(float.Parse(parts[0]), float.Parse(parts[1]), float.Parse(parts[2]));
+            var point = new Vector3(ParseNumber(parts[0]), ParseNumber(parts[1]), ParseNumber(parts[2]));
             Physics.SyncTransforms();
             var builder = new StringBuilder();
             builder.AppendLine("Probe " + point.ToString("F2") + " surface=" + TropicalRiverCourse.Project(point).SurfaceHeight.ToString("F2"));
@@ -145,16 +168,15 @@ namespace Noddsay.Editor
                 if (parts.Length >= 7 && parts[1] == "@")
                 {
                     // World pose: "snapshot file.png @ x y z yaw pitch".
-                    var at = new Vector3(float.Parse(parts[2]), float.Parse(parts[3]), float.Parse(parts[4]));
-                    camera.transform.SetPositionAndRotation(at, Quaternion.Euler(float.Parse(parts[6]), float.Parse(parts[5]), 0f));
+                    var at = new Vector3(ParseNumber(parts[2]), ParseNumber(parts[3]), ParseNumber(parts[4]));
+                    camera.transform.SetPositionAndRotation(at, Quaternion.Euler(ParseNumber(parts[6]), ParseNumber(parts[5]), 0f));
                 }
                 else if (parts.Length >= 5 && parts[1] == "course")
                 {
                     // Course pose: "snapshot file.png course metres back up [yaw]" looks downstream from a point
                     // 'back' metres before the course distance, 'up' metres above its water, turned by yaw.
-                    float metres = float.Parse(parts[2]), back = float.Parse(parts[3]), up = float.Parse(parts[4]);
-                    float yaw = parts.Length >= 6 ? float.Parse(parts[5]) : 0f;
-                    float t = TropicalRiverCourse.ParameterAtDistance(metres);
+                    float metres = ParseNumber(parts[2]), back = ParseNumber(parts[3]), up = ParseNumber(parts[4]);
+                    float yaw = parts.Length >= 6 ? ParseNumber(parts[5]) : 0f;
                     Vector3 focus = TropicalRiverCourse.CenterAtDistance(metres);
                     Vector3 eye = TropicalRiverCourse.CenterAtDistance(metres - back) + Vector3.up * up;
                     Quaternion look = Quaternion.LookRotation(focus - eye) * Quaternion.Euler(0f, yaw, 0f);
@@ -164,31 +186,23 @@ namespace Noddsay.Editor
                 {
                     var boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
                     if (boat == null) throw new InvalidOperationException("No boat to orbit.");
-                    float yaw = float.Parse(parts[1]), pitch = float.Parse(parts[2]), distance = float.Parse(parts[3]);
+                    float yaw = ParseNumber(parts[1]), pitch = ParseNumber(parts[2]), distance = ParseNumber(parts[3]);
                     Vector3 focus = boat.transform.position + Vector3.up * 0.8f;
                     Quaternion look = boat.transform.rotation * Quaternion.Euler(pitch, 180f + yaw, 0f);
                     camera.transform.SetPositionAndRotation(focus - look * Vector3.forward * distance, look);
                 }
-                const int width = 1600, height = 900;
-                var target = new RenderTexture(width, height, 24);
-                RenderTexture previousTarget = camera.targetTexture, previousActive = RenderTexture.active;
-                camera.targetTexture = target;
-                camera.Render();
-                camera.targetTexture = previousTarget;
-                RenderTexture.active = target;
-                var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
-                texture.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                texture.Apply();
-                RenderTexture.active = previousActive;
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(parts[0])));
-                File.WriteAllBytes(parts[0], texture.EncodeToPNG());
-                Object.DestroyImmediate(texture);
-                target.Release();
-                Object.DestroyImmediate(target);
+                // Share the capture path that already restores render targets and releases textures on failure.
+                TropicalRiverSandboxBuilder.Capture(camera, parts[0]);
                 return "saved " + parts[0];
             }
-            finally { camera.transform.SetPositionAndRotation(position, rotation); }
+            finally
+            {
+                camera.transform.SetPositionAndRotation(position, rotation);
+            }
         }
+
+        private static float ParseNumber(string value) => float.Parse(value, CultureInfo.InvariantCulture);
 
         private static string Path(Transform t)
         {

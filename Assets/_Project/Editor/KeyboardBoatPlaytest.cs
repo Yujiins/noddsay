@@ -36,6 +36,9 @@ namespace Noddsay.Editor
         private static float recoveryDue, recoveryElapsed, recoveryProgress;
         private static int recoveryStrokeCount, recoveryCheckpointCount;
         private static float escapeRoute, maxSubmersion, maxSubmersionProgress;
+        private static Vector3 escapePosition;
+        private static Renderer disabledRenderer, hiddenRenderer;
+        private static RigidbodyConstraints originalBoatConstraints;
         private static readonly List<int> earnedCheckpoints = new List<int>();
 
         static KeyboardBoatPlaytest()
@@ -110,7 +113,17 @@ namespace Noddsay.Editor
             Add(2.2f, () => { float passed = TropicalRiverCourse.Project(boat.Body.position).Distance - LowLogObstacle.Instances[0].RouteDistance; Check(boat.LogHits == 0 && boat.IsDucking && passed > 1f, "ducked canoe passes under the log", "hits=" + boat.LogHits + " ducking=" + boat.IsDucking + " passed=" + passed.ToString("F2")); Keys(); boat.Restart(); });
             Add(.1f, () => { Check(CheckpointGate.Instances.Count == TropicalRiverCourse.Checkpoints.Length, "checkpoint gates registered", "gates=" + CheckpointGate.Instances.Count); boat.Restart(); Keys(); Pair(); });
             for (int i = 0; i < 6; i++) Add(.25f, Pair);
-            Add(.1f, () => { escapeRoute = boat.RouteDistance; Keys(Key.E); });
+            Add(.1f, () =>
+            {
+                escapeRoute = boat.RouteDistance;
+                originalBoatConstraints = boat.Body.constraints;
+                Renderer[] renderers = boat.GetComponentsInChildren<Renderer>();
+                disabledRenderer = Array.Find(renderers, renderer => renderer.enabled && !renderer.forceRenderingOff);
+                hiddenRenderer = Array.Find(renderers, renderer => renderer != disabledRenderer && renderer.enabled && !renderer.forceRenderingOff);
+                disabledRenderer.enabled = false;
+                hiddenRenderer.forceRenderingOff = true;
+                Keys(Key.E);
+            });
             Add(.4f, () =>
             {
                 Keys();
@@ -120,8 +133,37 @@ namespace Noddsay.Editor
                     "E escape stops the boat on the centreline just behind its progress", "distance=" + projection.Distance.ToString("F1") + " expected=" + expected.ToString("F1") + " offset=" + Mathf.Sqrt(projection.SqrDistance).ToString("F2") + " speed=" + boat.Speed.ToString("F2"));
                 Check(!boat.TryStroke(KeyboardRowingBoat.OarSide.Left) && !boat.TryEscape(), "escape hold blocks strokes and a second escape");
                 Check(boat.LastCheckpointNumber == 0, "reset target before the first gate is the start", "number=" + boat.LastCheckpointNumber);
+                escapePosition = boat.Body.position;
+                boat.Body.AddForce(Vector3.forward * 10f, ForceMode.VelocityChange);
             });
-            Add(3.2f, () => { Check(!boat.IsEscapeHeld && boat.EscapeCooldownRemaining > 0 && !boat.TryEscape(), "escape hold ends and the cooldown blocks the next escape", "cooldown=" + boat.EscapeCooldownRemaining.ToString("F1")); boat.Restart(); });
+            Add(.6f, () =>
+            {
+                Vector3 drift = Vector3.ProjectOnPlane(boat.Body.position - escapePosition, Vector3.up);
+                Check(boat.IsEscapeHeld && drift.magnitude < .02f && boat.Speed < .05f,
+                    "escape hold resists external forces", "drift=" + drift.magnitude.ToString("F3"));
+            });
+            Add(3.2f, () =>
+            {
+                Check(!boat.IsEscapeHeld && boat.EscapeCooldownRemaining > 0 && !boat.TryEscape(), "escape hold ends and the cooldown blocks the next escape", "cooldown=" + boat.EscapeCooldownRemaining.ToString("F1"));
+                Check(boat.Body.constraints == originalBoatConstraints, "escape restores original rigidbody constraints");
+                Check(!disabledRenderer.enabled && hiddenRenderer.forceRenderingOff, "escape blink preserves previously disabled and hidden renderers");
+                disabledRenderer.enabled = true;
+                hiddenRenderer.forceRenderingOff = false;
+                boat.Restart();
+                Check(boat.TryEscape(), "restart clears escape cooldown");
+            });
+            Add(.15f, () =>
+            {
+                boat.enabled = false;
+                Check(boat.Body.constraints == originalBoatConstraints && !boat.IsEscapeHeld,
+                    "disabling during escape releases the hold");
+                bool visible = true;
+                foreach (Renderer renderer in boat.GetComponentsInChildren<Renderer>())
+                    if (renderer.forceRenderingOff) visible = false;
+                Check(visible, "disabling during escape restores visibility");
+                boat.enabled = true;
+                boat.Restart();
+            });
             for (int i = 0; i < 20; i++) Add(.24f, () => { Check(boat.Speed <= 7.51f, "speed cap", boat.Speed.ToString("F2")); Pair(); });
             Add(.3f, () =>
             {
@@ -289,6 +331,8 @@ namespace Noddsay.Editor
             Vector3 delta = boat.Body.position - start; delta.y = 0;
             Check(delta.magnitude < .25f && boat.IsAfloat && boat.LeftStrokes == 0 && boat.RightStrokes == 0,
                 "deep fall fallback", "start=" + start + " actual=" + boat.Body.position + " velocity=" + boat.Body.linearVelocity);
+            Check(!boat.IsAirborne && Time.time - boat.LastRespawnTime < 1.3f,
+                "start recovery resets airborne state and records respawn time");
         }
         private static void Add(float wait, Action action) => steps.Enqueue((wait, action));
         private static void RecordCheckpoint(int index, float elapsed) => earnedCheckpoints.Add(index);

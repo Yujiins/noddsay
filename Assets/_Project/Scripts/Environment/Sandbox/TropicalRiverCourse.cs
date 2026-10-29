@@ -88,6 +88,22 @@ namespace Noddsay.EnvironmentSandbox
             for (int i = 0; i < Checkpoints.Length; i++) if (Checkpoints[i].Distance <= distance + 0.1f) index = i;
             return index;
         }
+
+        /// <summary>Resolves an escape onto safe water without advancing beyond earned progress.</summary>
+        public static float EscapeDistance(float requestedDistance, float earnedDistance)
+        {
+            float t = ParameterAtDistance(requestedDistance);
+            if (t > RapidsStart && t < OpenReachStart)
+                return Mathf.Min(earnedDistance, DistanceAtParameter(RecoveryParameter));
+            if (t >= LipRunStart && t <= PlungeEnd)
+            {
+                int checkpoint = CheckpointIndexAt(DistanceAtParameter(LipRunStart));
+                if (checkpoint >= 0) return Mathf.Min(earnedDistance, Checkpoints[checkpoint].RespawnDistance);
+            }
+            if (t > PlungeEnd && t < CaveStart)
+                return Mathf.Min(earnedDistance, Mathf.Max(DistanceAtParameter(PlungeEnd) + 2f, requestedDistance));
+            return Mathf.Min(earnedDistance, requestedDistance);
+        }
         /// <summary>Low logs across the river. Rowers must duck below <see cref="LogClearanceHeight"/>.</summary>
         public static readonly float[] LowLogParameters = { Metres(43f), Metres(80.6f), Metres(116.3f), Metres(440f) };
         /// <summary>Empty markers where jump and boost assets will be placed later.</summary>

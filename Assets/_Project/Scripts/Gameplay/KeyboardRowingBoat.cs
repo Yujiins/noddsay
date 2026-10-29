@@ -45,6 +45,7 @@ namespace Noddsay.Gameplay
         [SerializeField, Min(0f), Tooltip("How far behind its earned progress an escape puts the boat on the centreline.")]
         private float escapeSetback = 4f;
         [Header("Paddle visuals")]
+        [SerializeField, Min(0.01f)] private float strokeAnimationSeconds = 0.4f;
         [SerializeField] private Transform leftOar;
         [SerializeField] private Transform rightOar;
 
@@ -60,7 +61,9 @@ namespace Noddsay.Gameplay
         private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
         private float escapeHoldUntil = -100f, escapeReadyAt = -100f;
         private Renderer[] blinkRenderers;
+        private bool[] previousRenderingOff;
         private bool blinkHidden;
+        private RigidbodyConstraints? constraintsBeforeEscape;
         /// <summary>Internal gates every 5% of the course that stop shortcuts; the visible respawn checkpoints are coarser.</summary>
         private const int RouteCheckpointCount = 20;
 
@@ -98,8 +101,8 @@ namespace Noddsay.Gameplay
         /// <summary>How far the hull origin sits under its resting waterline right now (negative when above it).</summary>
         public float Submersion => SurfaceHeight + floatingHeight - Body.position.y;
         public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
-        public float LeftStrokePulse => Mathf.Clamp01(1f - (Time.time - leftStrokeTime) / 0.4f);
-        public float RightStrokePulse => Mathf.Clamp01(1f - (Time.time - rightStrokeTime) / 0.4f);
+        public float LeftStrokePulse => StrokePulse(leftStrokeTime);
+        public float RightStrokePulse => StrokePulse(rightStrokeTime);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
         public bool IsStunned => Time.time < stunnedUntil || IsEscapeHeld;
@@ -160,9 +163,35 @@ namespace Noddsay.Gameplay
         {
             bool hide = IsEscapeHeld && Mathf.FloorToInt(EscapeHoldRemaining * 8f) % 2 == 1;
             if (hide == blinkHidden) return;
-            blinkHidden = hide;
-            if (blinkRenderers == null) blinkRenderers = GetComponentsInChildren<Renderer>(true);
-            foreach (var renderer in blinkRenderers) if (renderer != null) renderer.enabled = !hide;
+            if (!hide)
+            {
+                RestoreVisibility();
+                return;
+            }
+
+            blinkRenderers = GetComponentsInChildren<Renderer>(true);
+            previousRenderingOff = new bool[blinkRenderers.Length];
+            for (int i = 0; i < blinkRenderers.Length; i++)
+            {
+                previousRenderingOff[i] = blinkRenderers[i].forceRenderingOff;
+                blinkRenderers[i].forceRenderingOff = true;
+            }
+            blinkHidden = true;
+        }
+
+        private void RestoreVisibility()
+        {
+            if (!blinkHidden) return;
+            for (int i = 0; i < blinkRenderers.Length; i++)
+                if (blinkRenderers[i] != null) blinkRenderers[i].forceRenderingOff = previousRenderingOff[i];
+            blinkHidden = false;
+        }
+
+        private void ReleaseEscapeConstraints()
+        {
+            if (!constraintsBeforeEscape.HasValue) return;
+            Body.constraints = constraintsBeforeEscape.Value;
+            constraintsBeforeEscape = null;
         }
 
         /// <summary>
@@ -176,14 +205,13 @@ namespace Noddsay.Gameplay
             if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsAirborne || IsEscapeHeld || Time.time < escapeReadyAt) return false;
             body = Body;
             float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
-            float t = TropicalRiverCourse.ParameterAtDistance(distance);
-            if (t > TropicalRiverCourse.RapidsStart && t < TropicalRiverCourse.OpenReachStart)
-                distance = TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.RecoveryParameter);
-            else if (t >= TropicalRiverCourse.LipRunStart && t <= TropicalRiverCourse.PlungeEnd)
-                distance = TropicalRiverCourse.Checkpoints[1].RespawnDistance;
-            else if (t > TropicalRiverCourse.PlungeEnd && t < TropicalRiverCourse.CaveStart)
-                // Landed in the pool: never back under the falling water, never ahead of the earned progress.
-                distance = Mathf.Min(routeDistance, Mathf.Max(TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.PlungeEnd) + 2f, distance));
+            distance = TropicalRiverCourse.EscapeDistance(distance, routeDistance);
+            ReleaseEscapeConstraints();
+            constraintsBeforeEscape = body.constraints;
+            // Keep vertical buoyancy active while preventing current or collisions from moving the boat away.
+            body.constraints |= RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ
+                | RigidbodyConstraints.FreezeRotationY;
+            // Teleport after changing constraints: the physics lock must use the new position.
             PlaceOnCourse(distance);
             escapeHoldUntil = Time.time + escapeHoldSeconds;
             escapeReadyAt = Time.time + escapeHoldSeconds + escapeCooldownSeconds;
@@ -229,6 +257,7 @@ namespace Noddsay.Gameplay
 
         private void FixedUpdate()
         {
+            if (!IsEscapeHeld) ReleaseEscapeConstraints();
             TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(body.position);
             float surface = projection.SurfaceHeight;
             bool afloat = IsAfloat;
@@ -257,7 +286,8 @@ namespace Noddsay.Gameplay
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
                 // The rapids flow downhill against the canoe; the run to the lip races it towards the falls.
                 float current = TropicalRiverCourse.CurrentAcceleration(projection.Parameter);
-                if (Mathf.Abs(current) > 0.001f) body.AddForce(projection.Tangent * current, ForceMode.Acceleration);
+                if (!IsEscapeHeld && Mathf.Abs(current) > 0.001f)
+                    body.AddForce(projection.Tangent * current, ForceMode.Acceleration);
 
                 if (!HasFinished && !IsStunned)
                 {
@@ -295,6 +325,7 @@ namespace Noddsay.Gameplay
 
         public void Restart()
         {
+            ReleaseEscapeConstraints();
             body = Body;
             body.position = startPosition;
             body.rotation = startRotation;
@@ -418,14 +449,7 @@ namespace Noddsay.Gameplay
             int checkpoint = Mathf.Min(LastCheckpointIndex, TropicalRiverCourse.Checkpoints.Length - 2);
             if (checkpoint < 0)
             {
-                body.position = startPosition;
-                body.rotation = startRotation;
-                body.linearVelocity = body.angularVelocity = Vector3.zero;
-                body.WakeUp();
-                pendingLeft = pendingRight = 0;
-                pitch = 0f;
-                RewindProgress(StartDistance);
-                previousPhysicsPosition = body.position;
+                PlaceAt(startPosition, startRotation, StartDistance);
             }
             else PlaceOnCourse(TropicalRiverCourse.Checkpoints[checkpoint].RespawnDistance);
             FallRecoveries++;
@@ -435,8 +459,14 @@ namespace Noddsay.Gameplay
         /// <summary>Puts the stopped boat on the centreline at a travelled distance, facing downstream, and rewinds its progress there.</summary>
         private void PlaceOnCourse(float distance)
         {
-            body.position = TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f);
-            body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance)));
+            PlaceAt(TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f),
+                Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance))), distance);
+        }
+
+        private void PlaceAt(Vector3 position, Quaternion rotation, float distance)
+        {
+            body.position = position;
+            body.rotation = rotation;
             body.linearVelocity = body.angularVelocity = Vector3.zero;
             body.WakeUp();
             pendingLeft = pendingRight = 0;
@@ -447,14 +477,22 @@ namespace Noddsay.Gameplay
             LastRespawnTime = Time.time;
         }
 
-        private static void AnimateOar(Transform oar, Quaternion rest, float strokeTime, float side)
+        private float StrokePulse(float strokeTime) => Mathf.Clamp01(1f - (Time.time - strokeTime) / Mathf.Max(0.01f, strokeAnimationSeconds));
+
+        private void AnimateOar(Transform oar, Quaternion rest, float strokeTime, float side)
         {
             if (oar == null) return;
-            float phase = Mathf.Clamp01((Time.time - strokeTime) / 0.4f);
+            float phase = 1f - StrokePulse(strokeTime);
             float sweep = Mathf.Sin(phase * Mathf.PI);
             oar.localRotation = rest * Quaternion.Euler(sweep * 28f, side * sweep * 38f, 0f);
         }
 
-        private void OnDisable() { pendingLeft = pendingRight = 0; }
+        private void OnDisable()
+        {
+            pendingLeft = pendingRight = 0;
+            escapeHoldUntil = -100f;
+            ReleaseEscapeConstraints();
+            RestoreVisibility();
+        }
     }
 }

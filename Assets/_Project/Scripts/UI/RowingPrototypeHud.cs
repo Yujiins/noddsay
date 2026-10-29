@@ -123,6 +123,10 @@ namespace Noddsay.UI
                 toast = (earned == count - 1 ? "FINISH LINE" : $"CHECKPOINT {earned + 1} / {count}") + $"   {boat.ElapsedSeconds:0.0}s";
                 toastUntil = Time.time + 2.5f;
             }
+            else if (earned < shownCheckpoint)
+            {
+                toastUntil = -100f;
+            }
             shownCheckpoint = earned;
             if (Time.time < toastUntil && !boat.HasFinished)
             {

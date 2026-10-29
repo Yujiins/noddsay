@@ -24,12 +24,6 @@ namespace Noddsay.Editor
         private const string OarSourcePrefab = "Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle/Prefabs/Props/SM_Prop_Raft_Oar_01.prefab";
         /// <summary>URP copies of the pack's Built-in Standard materials are written here.</summary>
         private const string MaterialFolder = "Assets/_Project/Art/Materials/Boats";
-        /// <summary>Earlier canoe prefab and its widened hull mesh, removed when the raft is (re)built.</summary>
-        private static readonly string[] LegacyAssets =
-        {
-            "Assets/_Project/Prefabs/Boats/KeyboardCanoe.prefab",
-            "Assets/_Project/Prefabs/Boats/KeyboardCanoeHull.asset"
-        };
         /// <summary>Length of the log deck along the raft's forward axis; width follows the same planar scale.</summary>
         private const float DeckLength = 5.6f;
         /// <summary>Logs are not thickened beyond this factor, so a stretched deck keeps a low profile.</summary>
@@ -100,7 +94,7 @@ namespace Noddsay.Editor
             Debug.Log("KEYBOARD_RAFT_READY: Play, tap A/D to row, R to restart. " + PrefabPath);
         }
 
-        /// <summary>Removes the boat in the scene and its prefab, then builds the raft again and reconnects camera and HUD.</summary>
+        /// <summary>Updates the prefab in place, preserving its GUID and existing scene instance references.</summary>
         [MenuItem("noddsay/Sandbox/Rebuild Keyboard Raft Prefab")]
         public static void Rebuild()
         {
@@ -108,11 +102,9 @@ namespace Noddsay.Editor
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != TropicalRiverSandboxBuilder.ScenePath)
                 throw new InvalidOperationException("Open the TropicalRiverSandbox scene first.");
-            foreach (var boat in Object.FindObjectsByType<KeyboardRowingBoat>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                Undo.DestroyObjectImmediate(boat.gameObject);
-            foreach (string path in LegacyAssets) AssetDatabase.DeleteAsset(path);
-            AssetDatabase.DeleteAsset(PrefabPath);
-            AssetDatabase.SaveAssets();
+            // SaveAsPrefabAsset overwrites the existing asset without replacing its .meta file.
+            // Build successfully before touching the scene; a missing source must not delete its boat.
+            CreatePrefab();
             Setup();
         }
 
