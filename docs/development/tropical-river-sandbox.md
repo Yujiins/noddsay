@@ -16,6 +16,7 @@
 | `D` | 오른쪽 노: 전진하면서 왼쪽으로 회전 |
 | `A` + `D` | 양쪽 동시 입력: 직진 추진 |
 | `S` (또는 `↓`) 홀드 | 숙이기: 낮은 통나무 아래를 통과. 놓으면 다시 일어남 |
+| `E` | 긴급 탈출: 진행 위치 4m 뒤 중앙선으로 복귀해 3초간 깜박이며 정지, 이후 8초 쿨타임 |
 | `R` | 출발 위치·진행 시간·노젓기 횟수·통나무 충돌 횟수 초기화 |
 | Play 종료 | 편집 모드로 복귀 |
 
@@ -55,7 +56,8 @@
 | `Assets/_Project/Settings/JungleRiver/JungleDaylight.asset` | 원본 `Demo_Day` Volume Profile을 복제한 맵 전용 후처리 설정 |
 | `Assets/_Project/Scripts/Environment/Sandbox/TropicalRiverCourse.cs` | 코스 좌표·폭·누적 거리·개방 구간 |
 | `Assets/_Project/Scripts/Environment/Sandbox/TropicalRiverPreview.cs` | 90초 카메라 투어 |
-| `Assets/_Project/Scripts/Environment/Sandbox/SandboxFallRespawn.cs` | 낙하 영역과 동적 Rigidbody 복귀 |
+| `Assets/_Project/Scripts/Environment/Sandbox/SandboxFallRespawn.cs` | 낙하 영역: 뗏목은 마지막 체크포인트로, 다른 Rigidbody는 고정 앵커로 복귀 |
+| `Assets/_Project/Scripts/Gameplay/CheckpointGate.cs` | 체크포인트 게이트 띠 색: 미통과 흰색, 다음 목표 금색 깜박임, 통과 초록, 복귀 시 1.2초 금색 |
 | `Assets/_Project/Editor/TropicalRiverSandboxBuilder.cs` | Synty 배치, 파생 에셋 생성, 캡처와 구조 확인 도구 |
 
 원본 프리팹의 LOD 구성과 포함된 Collider를 유지하고, 생성한 강바닥·강둑에는 MeshCollider를 추가한다. 물 재질은 원본 `Water_River.mat`을 복제하며 `Assets/Synty/PNB_Core/Shaders/Water.shadergraph`를 사용한다. 잔파도·노멀 흐름은 복제한 재질에서 조정한다. 카메라의 Depth Texture와 Color Texture 요청도 활성화한다.
@@ -72,11 +74,26 @@
 
 코스 매개변수 `t`는 수평 누적 이동 거리의 비율이며, 구간 경계는 `TropicalRiverCourse`에 미터 단위로 적고 `t`로 변환한다. 수면 높이는 급류(249~292m)에서 0m에서 +11m로 올라가고, 하늘 수로(292~322m)에서 +11m를 유지하다가 턱 직전 5.5m 구간의 작은 킥(+1.2m)을 지나 폭포(322~329m)에서 -11m로 약 23m 떨어지며, 웅덩이(329~352m)와 동굴(352~426m)은 -11m, 동굴 출구부터 470m까지 다시 0m로 올라와 도착 만은 출발과 같은 높이다. 하늘 수로 마지막 16m에는 턱 쪽으로 2.5m/s²의 물살이 있어 배가 최고 속도로 턱을 넘는다. 착수 지점(턱에서 약 15m)은 동굴 굽이가 시작되기 전 직선 수면에 있고, 동굴 입구는 그보다 15m 뒤라 떨어진 배가 입구 바위에 닿지 않는다. 강둑·강바닥·소품 배치는 모두 이 수면 높이를 기준으로 생성한다. 하늘 수로는 양옆에 난간이 없는 폭 12m 수로로, 90초 투어에서 약 55~60초에 지나며 옆 지형이 수면보다 약 30m 아래로 내려간다. 물이 높은 길 위를 흐르는 의도적인 판타지 지형이며, 수면 아래 강바닥 메시와 MeshCollider가 동적 오브젝트를 지지한다. 양옆에는 이동을 막는 벽을 두지 않는다.
 
-`SandboxFallRespawn`의 낙하 영역은 하늘 수로 방향으로 회전한 상자로, 수면 20m 아래를 중심으로 하고 폭포 턱 11m 앞에서 끝나 폭포 낙하 자체는 복귀를 일으키지 않는다. 영역에 들어온 동적 Rigidbody는 급류 바위 관문 앞 242.5m 지점, 수면 위 1.5m인 복귀 지점으로 이동하고 선속도·각속도를 0으로 만든다. 즉 하늘 수로에서 떨어지면 급류를 다시 올라야 한다. 정적 콜라이더와 Kinematic Rigidbody는 복귀 대상에서 제외한다. 카누가 영역 밖에서 현재 위치의 수면보다 14m 아래로 떨어지면 현재 진행 위치 부근의 안전한 코스로 복귀하며, 그 위치가 급류·하늘 수로·폭포 안이면 같은 복귀 지점을 사용한다. 낙하 복귀는 시간과 노젓기 횟수를 유지하고 체크포인트 진행을 복귀 위치에 맞게 되돌린다. `R`은 출발점으로 돌아가 기록 전체를 초기화한다.
+리스폰 체크포인트는 `TropicalRiverCourse.Checkpoints`에 네 개를 둔다. 이름이나 문자열 ID는 두지 않고 순번(1~4, 0은 출발점)만 쓰며, 각 항목은 게이트 거리와 게이트 바로 뒤 잔잔한 물의 복귀 거리만 가진다. 서버 맵 목록(`GET /maps`)의 `checkpoints[].order`와 순번으로 대응하면 로그에 적을 `checkpointId`가 나온다.
+
+| 번호 | 게이트 | 복귀 지점 | 위치 |
+| --- | --- | --- | --- |
+| 1 | 130m | 134m | 통나무 슬라럼 끝, 섬 U턴 진입 전 |
+| 2 | 290m | 299m | 급류 꼭대기, 하늘 수로 입구 |
+| 3 | 340m | 344m | 폭포 착수 뒤 동굴 웅덩이 |
+| 4 | 470m | - | 결승선(서버 로그의 마지막 체크포인트) |
+
+배가 진행 거리로 게이트를 지나면(내부 20개 관문 사이에서도 매 물리 스텝 판정) `KeyboardRowingBoat.LastCheckpointIndex`가 올라가고 `CheckpointPassed(index, 초)` 이벤트가 난다. `LastCheckpointNumber`는 복귀 대상 번호(0 = 출발점)다. 결승은 완주 시점에 4번으로 기록한다.
+
+**낙하·코스 이탈**은 마지막으로 지난 체크포인트의 복귀 지점으로 돌아간다(`RecoverToCourse`, 로그 사유 `OUT_OF_BOUNDS`, 대상은 마지막 체크포인트 번호). `SandboxFallRespawn`의 낙하 영역은 하늘 수로 방향으로 회전한 상자로, 수면 20m 아래를 중심으로 하고 폭포 턱 11m 앞에서 끝나 폭포 낙하 자체는 복귀를 일으키지 않는다. 영역에 들어온 뗏목은 `RecoverToCourse`를 부르므로 하늘 수로에서 떨어지면 2번 복귀 지점(299m, 하늘 수로 위)에서 다시 시작하고 급류를 다시 오르지 않는다. 뗏목이 아닌 동적 Rigidbody는 예전처럼 급류 관문 앞 242.5m 앵커로 간다. 영역 밖에서 수면보다 14m 아래로 떨어지거나 출발점 뒤 25m를 넘어도 같은 복귀를 한다. 복귀는 중앙선 위 하류 방향, 속도 0이며 시간과 노젓기 횟수를 유지하고 내부 관문 진행을 복귀 위치에 맞게 되돌린다. 아직 1번을 지나지 않았으면 출발 위치로 돌아간다.
+
+**긴급 탈출(`E`, `TryEscape`)**은 끼인 배를 빼는 용도라 멀리 되돌리지 않는다. 진행 거리 4m 뒤 중앙선으로 옮기고 3초간 배를 깜박이며 노젓기를 막은 뒤 8초 쿨타임을 둔다(로그 사유 `ESCAPE`, 대상은 마지막 체크포인트). 급류 안에서는 역류 한가운데 세울 수 없으므로 급류 관문 앞 242.5m로, 턱 접근 구간(306m~)과 폭포에서는 2번 복귀 지점으로, 웅덩이에서는 폭포 물줄기보다 2m 뒤를 넘지 않는 위치로 보낸다. 공중에 있을 때는 무시한다. `Respawned(사유, 체크포인트)` 이벤트가 두 복귀 모두에 난다. `R`은 출발점으로 돌아가 기록 전체를 초기화한다.
+
+게이트는 `TropicalRiverSandboxBuilder.BuildCheckpointGates`가 09 그룹 아래 `Checkpoint gates | respawn points`로 만든다. 양쪽 둑에 수면 1.5m 아래에서 올라오는 Synty 유적 기둥(`SM_Bld_Ruins_Column_01`, 5.5m)과 그 위 Tiki 횃불을 세우고, 수면 0.4~2.2m 높이에 강 폭보다 0.8m 넓은 반투명 띠(`CheckpointBand_<번호>` 메시, 양면 투명 URP Lit `CheckpointBand.mat`)를 건다. 둑이 없는 하늘 수로에서도 기둥이 물가에 서도록 기둥 발을 수면 아래에 둔다. `CheckpointGate`가 Play 중 띠 색을 바꾸고, 복귀 지점은 각 게이트 아래 `Respawn point` 빈 오브젝트로 표시한다. 게이트만 다시 만들려면 `noddsay > Sandbox > Rebuild Checkpoint Gates` 또는 자동화 명령 `rebuild-gates`를 쓴다(수 초). HUD는 게이트를 지날 때 `CHECKPOINT 2 / 4`와 구간 시간을 2.5초 띄우고, 미니맵에 게이트 점 4개(통과 초록, 다음 금색, 미통과 흰색)를 그리며, 복귀 직후 0.7초 검은 페이드와 `BACK TO CHECKPOINT 2` 안내, 탈출 중에는 남은 정지 시간을 보여준다.
 
 동굴은 352~426m 구간에 세 조각으로 생성한 아치 바위 메시(`CaveShell_0~2`)와 굽이 안쪽 언덕(`Cave_Hill_Mound`)으로 덮는다. 아치 높이는 수면 위 약 10m, 벽 밑은 강폭 밖 3.5m이고, 그 바깥에 3.5m 두꺼운 울퉁불퉁한 겉면과 입구·출구의 테두리 면을 함께 만들어 열린 곳에서 종이처럼 얇은 가장자리가 보이지 않는다. 입구와 출구에는 가로로 걸친 돌 보(`SM_Env_Rock_Cliff_02`), 테두리 바위 6개, 늘어진 덩굴 5개를 두고, 겉면 언덕에는 3.5m마다 바위·열대 관목·양치류를 흩뿌린다. 동굴 구간의 수면은 어두운 `River_Cave_Synty` 재질을 쓰고, 벽에는 Tiki 횃불(`FX_Fire_01`과 따뜻한 Point Light), 바닥 가장자리에는 PolygonGeneric 버섯과 청록색 Point Light, 천장에는 종유석, 공중에는 반딧불이, 출구에는 햇살 FX를 둔다. `CaveAtmosphere`는 Play 중 메인 카메라가 동굴 구간에 있을 때 환경광·안개·태양 세기를 어둡게 보간하고 비활성화되면 원래 값으로 되돌린다. Edit 모드에서는 아무것도 바꾸지 않는다.
 
-진행도와 수면 판정은 월드 Z 좌표가 아닌 경로 투영과 누적 거리로 계산한다. U턴 이후에도 진행도가 이어지며, 도착 지점으로 순간 이동해도 체크포인트를 건너뛸 수 없다.
+진행도와 수면 판정은 월드 Z 좌표가 아닌 경로 투영과 누적 거리로 계산한다. U턴 이후에도 진행도가 이어지며, 도착 지점으로 순간 이동해도 내부 관문과 리스폰 체크포인트를 건너뛸 수 없다.
 
 ## 편집과 재생성
 
@@ -88,7 +105,7 @@
 
 식생 배치만 다듬을 때는 `noddsay > Sandbox > Polish Existing Jungle Vegetation`을 사용한다. `JungleRiverVegetationPolish`는 현재 씬의 나무와 하부 식생에 대해 강둑 접지, 바위와 줄기의 간격, 낮은 가지의 수로 침범을 확인하고 문제가 있는 개체의 위치를 조정한다. 하늘·카누·카메라·강 지형을 다시 만들지 않는다. 나무는 수관의 중심 대신 실제 뿌리 피벗을 기준으로 심으며, 옆으로 누운 `SM_Env_Tree_Palm_02`는 가로 크기를 12m 이내로 제한해 높이 기준 확대 때문에 줄기가 수십 m 길어지는 문제를 막는다. 보정 규칙은 환경 전체 재생성에도 적용한다. `JungleRiverFoliageMaterials`는 이 씬의 식생 Renderer에만 맵 전용 바람 재질을 연결한다.
 
-에디터를 열어 둔 채 바깥에서 메뉴를 실행해야 할 때는 `SandboxAutomation`을 쓴다. `Builds/Automation/request.txt`에 명령 이름(`state`, `course-report`, `rebuild-course`, `rebuild-boat`, `validate`, `capture`, `playtest`, `tour`, `save`, `stop-play`, `refresh`, `probe x y z`, `bounds <프리팹 경로>`, `snapshot <파일.png> [yaw pitch distance]`)만 적어 두면 에디터가 1초 간격으로 읽어 실행하고 `result.txt`에 결과를 쓴다. `rebuild-boat`는 뗏목 프리팹을 다시 만들고 경계를 보고하며, `bounds`는 프리팹의 렌더러 경계와 5cm 단위 높이 분포를, `snapshot`은 메인 카메라의 화면을 PNG로 저장하며 `yaw pitch distance`(배 주위 궤도), `@ x y z yaw pitch`(월드 좌표), `course metres back up [yaw]`(코스 거리 기준 시점) 중 하나로 시점을 정할 수 있다. `plunge sink widthPad depthScale`은 씬의 폭포 커튼을 다시 배치해 튜닝 값을 바로 확인한다. `tour`는 테스트 전용 조향으로 완주하면서 구간별 Game 화면을 `Builds/Redesign/`에 저장한다. 이 폴더는 Git에서 제외된다.
+에디터를 열어 둔 채 바깥에서 메뉴를 실행해야 할 때는 `SandboxAutomation`을 쓴다. `Builds/Automation/request.txt`에 명령 이름(`state`, `course-report`, `rebuild-course`, `rebuild-boat`, `rebuild-gates`, `validate`, `capture`, `playtest`, `tour`, `save`, `stop-play`, `refresh`, `probe x y z`, `bounds <프리팹 경로>`, `snapshot <파일.png> [yaw pitch distance]`)만 적어 두면 에디터가 1초 간격으로 읽어 실행하고 `result.txt`에 결과를 쓴다. `rebuild-boat`는 뗏목 프리팹을 다시 만들고 경계를 보고하며, `rebuild-gates`는 체크포인트 게이트만 다시 만들고 게이트·복귀 거리를 보고하며, `bounds`는 프리팹의 렌더러 경계와 5cm 단위 높이 분포를, `snapshot`은 메인 카메라의 화면을 PNG로 저장하며 `yaw pitch distance`(배 주위 궤도), `@ x y z yaw pitch`(월드 좌표), `course metres back up [yaw]`(코스 거리 기준 시점) 중 하나로 시점을 정할 수 있다. `plunge sink widthPad depthScale`은 씬의 폭포 커튼을 다시 배치해 튜닝 값을 바로 확인한다. `tour`는 테스트 전용 조향으로 완주하면서 구간별 Game 화면을 `Builds/Redesign/`에 저장한다. 이 폴더는 Git에서 제외된다.
 
 이 메뉴는 변경한 씬과 전용 식생 재질을 저장하며, 위치·회전·크기와 Renderer 재질 연결은 Editor Undo로 복구할 수 있다. 보정 전 식생 Transform 기록과 전후 진단은 Git에서 제외되는 `Builds/JunglePolish/`에 저장한다. `Validate Jungle Vegetation Placement`는 배치를 변경하지 않고 동일 검사를 실행한다. 진단은 정적 줄기 메시 샘플과 바위 Collider의 간격 검사이며, 모든 잎의 애니메이션을 연속적으로 검사하는 물리 검증은 아니다.
 

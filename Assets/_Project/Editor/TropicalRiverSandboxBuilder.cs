@@ -171,6 +171,7 @@ namespace Noddsay.Editor
             BuildPlunge(cave);
             BuildCave(cave);
             BuildSignsAndMarkers(markers);
+            BuildCheckpointGates(markers);
             ConfigureRecovery(route);
             JungleRiverFoliageMaterials.Apply(root, false);
             JungleRiverVegetationPolish.Polish(root, false);
@@ -1066,6 +1067,105 @@ namespace Noddsay.Editor
             Bounds standing = BoundsOf(plank);
             plank.transform.position += new Vector3(top.center.x - standing.center.x, top.max.y - standing.min.y, top.center.z - standing.center.z);
             foreach (var collider in sign.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+        }
+
+        public const string CheckpointGatesName = "Checkpoint gates | respawn points";
+        private const string BandMaterialPath = Art + "/Materials/CheckpointBand.mat";
+
+        /// <summary>Replaces only the checkpoint gates in the open scene: seconds instead of a full course rebuild.</summary>
+        [MenuItem("noddsay/Sandbox/Rebuild Checkpoint Gates")]
+        public static void RebuildCheckpointGates()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play mode before rebuilding the gates.");
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            Sources.Clear();
+            Transform markers = null;
+            foreach (GameObject root in scene.GetRootGameObjects())
+                if (root.name.StartsWith("JUNGLE RIVER", StringComparison.Ordinal))
+                    foreach (Transform child in root.transform)
+                        if (child.name.StartsWith("09 ", StringComparison.Ordinal)) markers = child;
+            if (markers == null) throw new InvalidOperationException("No '09 Signs and future gameplay markers' group: rebuild the course first.");
+            Transform old = markers.Find(CheckpointGatesName);
+            if (old != null) Undo.DestroyObjectImmediate(old.gameObject);
+            BuildCheckpointGates(markers);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+            Debug.Log("CHECKPOINT_GATES_READY " + TropicalRiverCourse.Checkpoints.Length);
+        }
+
+        /// <summary>
+        /// One gate per respawn checkpoint: a ruins column with a torch on each bank, planted a little
+        /// under the water so the sky river's bankless edges still carry them, and a translucent band
+        /// across the water that <see cref="CheckpointGate"/> colours by state.
+        /// </summary>
+        private static void BuildCheckpointGates(Transform parent)
+        {
+            Transform group = Group(CheckpointGatesName, parent);
+            Material bandMaterial = EnsureBandMaterial();
+            var checkpoints = TropicalRiverCourse.Checkpoints;
+            for (int i = 0; i < checkpoints.Length; i++)
+            {
+                TropicalRiverCourse.Checkpoint checkpoint = checkpoints[i];
+                float t = checkpoint.Parameter;
+                Transform gate = Group($"Gate {i + 1} | {checkpoint.Distance:F0} m | respawn {checkpoint.RespawnDistance:F0} m", group);
+                Vector3 centre = TropicalRiverCourse.Center(t);
+                Vector3 right = TropicalRiverCourse.Right(t), along = TropicalRiverCourse.Tangent(t);
+                float half = TropicalRiverCourse.HalfWidth(t);
+                float yaw = Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 foot = centre + right * (side * (half + 0.9f)) + Vector3.down * 1.5f;
+                    GameObject column = Place("SM_Bld_Ruins_Column_01", foot, 5.5f, yaw, gate, 1f, 2.2f);
+                    column.name = (side < 0 ? "Left" : "Right") + " column";
+                    Bounds top = BoundsOf(column);
+                    GameObject torch = Place("SM_Prop_Tiki_Torch_01", new Vector3(top.center.x, top.max.y - 0.1f, top.center.z), 1.6f, yaw, gate);
+                    torch.name = (side < 0 ? "Left" : "Right") + " torch";
+                }
+                // A vertical band 0.4-2.2 m above the water, slightly wider than the river so it meets the columns.
+                var draft = new MeshDraft(1);
+                Vector3 a = centre + right * -(half + 0.4f) + Vector3.up * 0.4f;
+                Vector3 b = centre + right * (half + 0.4f) + Vector3.up * 0.4f;
+                draft.Quad(a, a + Vector3.up * 1.8f, b + Vector3.up * 1.8f, b, 0);
+                GameObject band = MakeMesh("Band", SaveMesh(draft.Build(), "CheckpointBand_" + (i + 1)), new[] { bandMaterial }, gate);
+                var renderer = band.GetComponent<MeshRenderer>();
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                foreach (var collider in gate.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                gate.gameObject.AddComponent<CheckpointGate>().Configure(i, renderer);
+                // Respawn marker for the scene view; the boat computes the point from the course.
+                Transform respawn = Group("Respawn point", gate);
+                float r = TropicalRiverCourse.ParameterAtDistance(checkpoint.RespawnDistance);
+                respawn.SetPositionAndRotation(TropicalRiverCourse.Center(r) + Vector3.up * 0.03f, Quaternion.LookRotation(TropicalRiverCourse.Tangent(r)));
+            }
+        }
+
+        /// <summary>Translucent, double-sided URP Lit material for the gate bands; CheckpointGate tints it per gate.</summary>
+        private static Material EnsureBandMaterial()
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(BandMaterialPath);
+            if (existing != null) return existing;
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) throw new InvalidOperationException("URP Lit shader not found.");
+            var material = new Material(lit) { name = "CheckpointBand" };
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_Cull", (float)CullMode.Off);
+            material.SetFloat("_Metallic", 0f);
+            material.SetFloat("_Smoothness", 0.7f);
+            material.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.3f));
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            material.renderQueue = (int)RenderQueue.Transparent;
+            material.SetOverrideTag("RenderType", "Transparent");
+            Directory.CreateDirectory(Path.GetDirectoryName(BandMaterialPath));
+            AssetDatabase.CreateAsset(material, BandMaterialPath);
+            return material;
         }
 
         private static void ConfigureRecovery(Transform route)

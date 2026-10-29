@@ -1,3 +1,4 @@
+using System;
 using Noddsay.EnvironmentSandbox;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -7,7 +8,9 @@ namespace Noddsay.Gameplay
     /// <summary>
     /// Two independent paddle strokes driving a buoyant prototype canoe. The canoe floats on the
     /// river's height profile, pitches with the slope, fights the current in the rapids and must
-    /// duck (hold S) under low logs. Motion recognition later feeds the same public entry points.
+    /// duck (hold S) under low logs. A fall returns it to the last checkpoint it earned; an emergency
+    /// escape (E) puts it back on the centreline where it is. Motion recognition later feeds the same
+    /// public entry points.
     /// </summary>
     [DisallowMultipleComponent, RequireComponent(typeof(Rigidbody))]
     public sealed class KeyboardRowingBoat : MonoBehaviour
@@ -35,6 +38,12 @@ namespace Noddsay.Gameplay
         [SerializeField, Tooltip("Trigger volume for the seated rowers' heads, relative to the hull.")]
         private Vector3 rowerHeadCenter = new Vector3(0f, 1.6f, -0.65f);
         [SerializeField] private Vector3 rowerHeadSize = new Vector3(2.4f, 0.8f, 1.4f);
+        [Header("Emergency escape (E) and respawns")]
+        [SerializeField, Min(0f), Tooltip("The boat blinks and cannot row for this long after an escape.")]
+        private float escapeHoldSeconds = 3f;
+        [SerializeField, Min(0f)] private float escapeCooldownSeconds = 8f;
+        [SerializeField, Min(0f), Tooltip("How far behind its earned progress an escape puts the boat on the centreline.")]
+        private float escapeSetback = 4f;
         [Header("Paddle visuals")]
         [SerializeField] private Transform leftOar;
         [SerializeField] private Transform rightOar;
@@ -49,6 +58,10 @@ namespace Noddsay.Gameplay
         private float routeDistance;
         private bool leftDucking, rightDucking, keyboardDucking;
         private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
+        private float escapeHoldUntil = -100f, escapeReadyAt = -100f;
+        private Renderer[] blinkRenderers;
+        private bool blinkHidden;
+        /// <summary>Internal gates every 5% of the course that stop shortcuts; the visible respawn checkpoints are coarser.</summary>
         private const int RouteCheckpointCount = 20;
 
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
@@ -60,6 +73,20 @@ namespace Noddsay.Gameplay
         public int PassedCheckpoints { get; private set; }
         public int CheckpointCount => RouteCheckpointCount;
         public int FallRecoveries { get; private set; }
+        /// <summary>Index into <see cref="TropicalRiverCourse.Checkpoints"/> of the last visible checkpoint earned; -1 before the first.</summary>
+        public int LastCheckpointIndex { get; private set; } = -1;
+        /// <summary>Number of the last earned checkpoint, which is where a fall returns to; 0 means the start.</summary>
+        public int LastCheckpointNumber => LastCheckpointIndex + 1;
+        public int EmergencyEscapes { get; private set; }
+        public float LastRespawnTime { get; private set; } = -100f;
+        /// <summary>True during the stop after an emergency escape: the boat blinks and ignores strokes.</summary>
+        public bool IsEscapeHeld => Time.time < escapeHoldUntil;
+        public float EscapeHoldRemaining => Mathf.Max(0f, escapeHoldUntil - Time.time);
+        public float EscapeCooldownRemaining => Mathf.Max(0f, escapeReadyAt - Time.time);
+        /// <summary>A visible checkpoint was earned: its index and the race time in seconds.</summary>
+        public event Action<int, float> CheckpointPassed;
+        /// <summary>The boat was put back on the course: the race log reason (ESCAPE or OUT_OF_BOUNDS) and the checkpoint index it returned to (-1 = the start).</summary>
+        public event Action<string, int> Respawned;
         public int LogHits { get; private set; }
         public float LastLogHitTime { get; private set; } = -100f;
         /// <summary>True while flying above the river, as over the plunge; false once back on the water.</summary>
@@ -73,7 +100,7 @@ namespace Noddsay.Gameplay
         public float RightStrokePulse => Mathf.Clamp01(1f - (Time.time - rightStrokeTime) / 0.4f);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
-        public bool IsStunned => Time.time < stunnedUntil;
+        public bool IsStunned => Time.time < stunnedUntil || IsEscapeHeld;
         /// <summary>Water level under the hull, following the rapids climb, sky river and cave drop.</summary>
         public float SurfaceHeight => SurfaceAt(Body.position);
         public bool IsAfloat
@@ -109,6 +136,7 @@ namespace Noddsay.Gameplay
             if (keyboard != null)
             {
                 if (keyboard.rKey.wasPressedThisFrame) Restart();
+                if (keyboard.eKey.wasPressedThisFrame) TryEscape();
                 if (keyboard.aKey.wasPressedThisFrame) TryStroke(OarSide.Left);
                 if (keyboard.dKey.wasPressedThisFrame) TryStroke(OarSide.Right);
                 // Only key edges write the crouch, so motion recognition or tests can set it without the keyboard clearing it.
@@ -122,6 +150,44 @@ namespace Noddsay.Gameplay
             }
             AnimateOar(leftOar, leftRest, leftStrokeTime, -1f);
             AnimateOar(rightOar, rightRest, rightStrokeTime, 1f);
+            Blink();
+        }
+
+        /// <summary>Hides the boat 4 times a second while an escape hold runs, then shows it again.</summary>
+        private void Blink()
+        {
+            bool hide = IsEscapeHeld && Mathf.FloorToInt(EscapeHoldRemaining * 8f) % 2 == 1;
+            if (hide == blinkHidden) return;
+            blinkHidden = hide;
+            if (blinkRenderers == null) blinkRenderers = GetComponentsInChildren<Renderer>(true);
+            foreach (var renderer in blinkRenderers) if (renderer != null) renderer.enabled = !hide;
+        }
+
+        /// <summary>
+        /// Emergency escape for a stuck or wedged boat: back onto the centreline a few metres behind
+        /// its earned progress, stopped and blinking for the hold time. Inside the one-way sections
+        /// (rapids current, lip run, the plunge) it goes to that section's safe water instead. Returns
+        /// false while finished, airborne, held or cooling down.
+        /// </summary>
+        public bool TryEscape()
+        {
+            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsAirborne || IsEscapeHeld || Time.time < escapeReadyAt) return false;
+            body = Body;
+            float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
+            float t = TropicalRiverCourse.ParameterAtDistance(distance);
+            if (t > TropicalRiverCourse.RapidsStart && t < TropicalRiverCourse.OpenReachStart)
+                distance = TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.RecoveryParameter);
+            else if (t >= TropicalRiverCourse.LipRunStart && t <= TropicalRiverCourse.PlungeEnd)
+                distance = TropicalRiverCourse.Checkpoints[1].RespawnDistance;
+            else if (t > TropicalRiverCourse.PlungeEnd && t < TropicalRiverCourse.CaveStart)
+                // Landed in the pool: never back under the falling water, never ahead of the earned progress.
+                distance = Mathf.Min(routeDistance, Mathf.Max(TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.PlungeEnd) + 2f, distance));
+            PlaceOnCourse(distance);
+            escapeHoldUntil = Time.time + escapeHoldSeconds;
+            escapeReadyAt = Time.time + escapeHoldSeconds + escapeCooldownSeconds;
+            EmergencyEscapes++;
+            Respawned?.Invoke("ESCAPE", LastCheckpointIndex);
+            return true;
         }
 
         /// <summary>Shared entry point for keyboard input and future motion recognition. Left paddles turn right.</summary>
@@ -235,9 +301,13 @@ namespace Noddsay.Gameplay
             IsAirborne = false;
             startedAt = -1f;
             HasFinished = false;
-            FallRecoveries = 0;
+            FallRecoveries = EmergencyEscapes = 0;
+            escapeHoldUntil = escapeReadyAt = LastRespawnTime = -100f;
+            Blink();
             ResetRouteState();
         }
+
+        private float StartDistance => TropicalRiverCourse.Project(startPosition).Distance;
 
         public static bool IsOverRiver(Vector3 position) => TropicalRiverCourse.ContainsWater(position);
         public static float SurfaceAt(Vector3 position) => TropicalRiverCourse.Project(position).SurfaceHeight;
@@ -251,8 +321,20 @@ namespace Noddsay.Gameplay
         private void ResetRouteState()
         {
             PassedCheckpoints = 0;
+            LastCheckpointIndex = -1;
             routeDistance = Mathf.Min(TropicalRiverCourse.Project(body.position).Distance, CheckpointDistance(0));
             previousPhysicsPosition = body.position;
+        }
+
+        /// <summary>Earns every visible checkpoint whose gate the route progress has reached, in order.</summary>
+        private void EarnCheckpoints()
+        {
+            var checkpoints = TropicalRiverCourse.Checkpoints;
+            while (LastCheckpointIndex + 1 < checkpoints.Length - 1 && routeDistance >= checkpoints[LastCheckpointIndex + 1].Distance)
+            {
+                LastCheckpointIndex++;
+                CheckpointPassed?.Invoke(LastCheckpointIndex, ElapsedSeconds);
+            }
         }
 
         private void RewindProgress(float distance)
@@ -265,6 +347,8 @@ namespace Noddsay.Gameplay
             int before = Mathf.Clamp(Mathf.FloorToInt((distance + 0.1f) * RouteCheckpointCount / TropicalRiverCourse.ApproximateLength), 0, RouteCheckpointCount - 1);
             PassedCheckpoints = Mathf.Min(PassedCheckpoints, before);
             routeDistance = Mathf.Min(distance, NextCheckpointDistance);
+            // A respawn point lies just beyond its own gate, so the gate stays earned without firing again.
+            LastCheckpointIndex = Mathf.Min(LastCheckpointIndex, Mathf.Min(TropicalRiverCourse.CheckpointIndexAt(distance), TropicalRiverCourse.Checkpoints.Length - 2));
         }
 
         private void UpdateRouteProgress(bool afloat)
@@ -278,8 +362,11 @@ namespace Noddsay.Gameplay
             if (teleported && global.Distance < routeDistance - 3f
                 && global.SqrDistance < Mathf.Pow(TropicalRiverCourse.HalfWidth(global.Parameter), 2))
             {
+                // An outside teleport (a test or an environment trigger) counts as an out-of-bounds reset.
                 RewindProgress(global.Distance);
                 FallRecoveries++;
+                LastRespawnTime = Time.time;
+                Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
             }
             if (HasFinished || startedAt < 0 || teleported) return;
             // Airborne over the plunge still counts as travelling the course; only a fall beside it does not.
@@ -290,6 +377,8 @@ namespace Noddsay.Gameplay
             var local = TropicalRiverCourse.ProjectRange(current, Mathf.Max(0, routeDistance - 14f), NextCheckpointDistance + 5f);
             if (local.SqrDistance > Mathf.Pow(TropicalRiverCourse.HalfWidth(local.Parameter), 2)) return;
             routeDistance = Mathf.Min(local.Distance, NextCheckpointDistance);
+            // Visible gates lie between internal ones, so earn them on every progress update, not only on a crossing.
+            EarnCheckpoints();
             float gateDistance = NextCheckpointDistance;
             float gateT = TropicalRiverCourse.ParameterAtDistance(gateDistance);
             Vector3 gate = TropicalRiverCourse.Center(gateT), downstream = TropicalRiverCourse.Tangent(gateT);
@@ -301,31 +390,55 @@ namespace Noddsay.Gameplay
             if (!crossed || Mathf.Abs(Vector3.Dot(flatCurrent - gate, TropicalRiverCourse.Right(gateT))) > TropicalRiverCourse.HalfWidth(gateT)) return;
             PassedCheckpoints++;
             routeDistance = local.Distance;
+            EarnCheckpoints();
             if (PassedCheckpoints < RouteCheckpointCount) return;
             HasFinished = true;
             routeDistance = TropicalRiverCourse.ApproximateLength;
             finishedAt = Time.time;
             body.linearVelocity = body.angularVelocity = Vector3.zero;
+            // The finish line is the last checkpoint of the race log.
+            LastCheckpointIndex = TropicalRiverCourse.Checkpoints.Length - 1;
+            CheckpointPassed?.Invoke(LastCheckpointIndex, ElapsedSeconds);
         }
 
-        /// <summary>Returns to the last safe part of this run without erasing elapsed time or stroke counts.</summary>
+        /// <summary>
+        /// A fall or an out-of-bounds exit: back to the respawn point of the last earned checkpoint
+        /// (the launch position before the first), without erasing elapsed time or stroke counts.
+        /// </summary>
         public void RecoverToCourse()
         {
             if (HasFinished) return;
             body = Body;
-            float distance = Mathf.Max(7f, routeDistance - 8f);
-            float t = TropicalRiverCourse.ParameterAtDistance(distance);
-            if (t >= TropicalRiverCourse.RapidsStart && t <= TropicalRiverCourse.PlungeEnd)
-                distance = TropicalRiverCourse.DistanceAtParameter(TropicalRiverCourse.RecoveryParameter);
+            int checkpoint = Mathf.Min(LastCheckpointIndex, TropicalRiverCourse.Checkpoints.Length - 2);
+            if (checkpoint < 0)
+            {
+                body.position = startPosition;
+                body.rotation = startRotation;
+                body.linearVelocity = body.angularVelocity = Vector3.zero;
+                body.WakeUp();
+                pendingLeft = pendingRight = 0;
+                pitch = 0f;
+                RewindProgress(StartDistance);
+                previousPhysicsPosition = body.position;
+            }
+            else PlaceOnCourse(TropicalRiverCourse.Checkpoints[checkpoint].RespawnDistance);
+            FallRecoveries++;
+            Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
+        }
+
+        /// <summary>Puts the stopped boat on the centreline at a travelled distance, facing downstream, and rewinds its progress there.</summary>
+        private void PlaceOnCourse(float distance)
+        {
             body.position = TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f);
             body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance)));
             body.linearVelocity = body.angularVelocity = Vector3.zero;
             body.WakeUp();
             pendingLeft = pendingRight = 0;
             pitch = 0f;
+            IsAirborne = false;
             RewindProgress(distance);
             previousPhysicsPosition = body.position;
-            FallRecoveries++;
+            LastRespawnTime = Time.time;
         }
 
         private static void AnimateOar(Transform oar, Quaternion rest, float strokeTime, float side)

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Noddsay.UI
 {
-    /// <summary>Small, asset-free HUD for the keyboard playtest: section, speed, minimap, duck prompts.</summary>
+    /// <summary>Small, asset-free HUD for the keyboard playtest: section, speed, minimap, duck prompts, checkpoint splits, escape and respawn feedback.</summary>
     public sealed class RowingPrototypeHud : MonoBehaviour
     {
         [SerializeField] private KeyboardRowingBoat boat;
@@ -13,6 +13,10 @@ namespace Noddsay.UI
         private Vector2 mapMin, mapSize;
         private Texture2D mapTexture;
         private int mappedProgress = -1;
+        private int shownCheckpoint = -1;
+        private string toast = "";
+        private float toastUntil = -100f;
+        private static readonly Color Passed = new Color(0.35f, 0.95f, 0.5f);
         private const int MapWidth = 224, MapHeight = 176;
         private static readonly Color Panel = new Color(0.035f, 0.12f, 0.16f, 0.9f);
         private static readonly Color Teal = new Color(0.35f, 0.93f, 0.86f);
@@ -50,13 +54,16 @@ namespace Noddsay.UI
             GUI.Label(new Rect(width - 258, 268, 220, 20), "S-FOLD RIVER  /  TARGET 1:30", small);
 
             DrawHazardPrompts(width);
+            DrawCheckpointFeedback(width);
 
             float x = (width - 640) * 0.5f;
             DrawRect(new Rect(x, 684, 640, 102), Panel);
             DrawKey(new Rect(x + 18, 698, 52, 52), "A", "LEFT OAR", boat.LeftStrokePulse, Teal);
             DrawKey(new Rect(x + 232, 698, 52, 52), "S", boat.IsDucking ? "DUCKING" : "HOLD: DUCK", boat.IsDucking ? 1f : 0f, Ember);
             DrawKey(new Rect(x + 428, 698, 52, 52), "D", "RIGHT OAR", boat.RightStrokePulse, Gold);
-            GUI.Label(new Rect(x + 18, 759, 600, 22), "Tap once per stroke. Pair A + D to go straight. Hold S under logs.    R  Restart", small);
+            string escape = boat.IsEscapeHeld ? $"E  Escape ({boat.EscapeHoldRemaining:0.0}s)"
+                : boat.EscapeCooldownRemaining > 0 ? $"E  Escape ready in {boat.EscapeCooldownRemaining:0}s" : "E  Emergency escape";
+            GUI.Label(new Rect(x + 18, 759, 600, 22), $"Tap once per stroke. Pair A + D to go straight. Hold S under logs.    {escape}    R  Restart", small);
 
             if (boat.HasFinished)
             {
@@ -104,6 +111,42 @@ namespace Noddsay.UI
             if (hint == null) return;
             DrawRect(new Rect(width / 2 - 260, 150, 520, 36), new Color(0.03f, 0.08f, 0.12f, 0.75f));
             GUI.Label(new Rect(width / 2 - 260, 156, 520, 24), hint, label);
+        }
+
+        /// <summary>Split time toast when a gate is earned, the escape hold countdown, and a short fade after any respawn.</summary>
+        private void DrawCheckpointFeedback(float width)
+        {
+            int earned = boat.LastCheckpointIndex;
+            if (earned > shownCheckpoint)
+            {
+                int count = TropicalRiverCourse.Checkpoints.Length;
+                toast = (earned == count - 1 ? "FINISH LINE" : $"CHECKPOINT {earned + 1} / {count}") + $"   {boat.ElapsedSeconds:0.0}s";
+                toastUntil = Time.time + 2.5f;
+            }
+            shownCheckpoint = earned;
+            if (Time.time < toastUntil && !boat.HasFinished)
+            {
+                float alpha = Mathf.Clamp01((toastUntil - Time.time) / 0.5f);
+                DrawRect(new Rect(width / 2 - 230, 214, 460, 44), new Color(0.05f, 0.3f, 0.18f, 0.85f * alpha));
+                GUI.color = new Color(1, 1, 1, alpha);
+                GUI.Label(new Rect(width / 2 - 230, 214, 460, 44), toast, warning);
+                GUI.color = Color.white;
+            }
+            if (boat.IsEscapeHeld)
+            {
+                DrawRect(new Rect(width / 2 - 230, 286, 460, 56), new Color(0.45f, 0.1f, 0.05f, 0.85f));
+                GUI.Label(new Rect(width / 2 - 230, 286, 460, 56), $"EMERGENCY ESCAPE   {boat.EscapeHoldRemaining:0.0}s", warning);
+            }
+            float sinceRespawn = Time.time - boat.LastRespawnTime;
+            if (sinceRespawn < 0.7f)
+                DrawRect(new Rect(-10, -10, width + 20, 830), new Color(0, 0, 0, 0.85f * (1f - sinceRespawn / 0.7f)));
+            if (sinceRespawn < 2f && !boat.IsEscapeHeld)
+            {
+                float alpha = Mathf.Clamp01(2f - sinceRespawn);
+                GUI.color = new Color(1, 1, 1, alpha);
+                GUI.Label(new Rect(width / 2 - 230, 350, 460, 30), boat.LastCheckpointNumber == 0 ? "BACK TO START" : $"BACK TO CHECKPOINT {boat.LastCheckpointNumber}", warning);
+                GUI.color = Color.white;
+            }
         }
 
         private void DrawKey(Rect rect, string letter, string text, float pulse, Color accent)
@@ -184,8 +227,14 @@ namespace Noddsay.UI
             Vector3 position = boat.transform.position;
             Vector2 marker = Point(new Vector2(position.x, -position.z));
             DrawRect(new Rect(marker.x - 4, marker.y - 4, 8, 8), Color.white);
-            Vector2 finish = Point(mapPoints[mapPoints.Length - 1]);
-            DrawRect(new Rect(finish.x - 3, finish.y - 3, 6, 6), Gold);
+            var checkpoints = TropicalRiverCourse.Checkpoints;
+            for (int i = 0; i < checkpoints.Length; i++)
+            {
+                Vector3 p = TropicalRiverCourse.Center(checkpoints[i].Parameter);
+                Vector2 dot = Point(new Vector2(p.x, -p.z));
+                Color color = i <= boat.LastCheckpointIndex ? Passed : i == boat.LastCheckpointIndex + 1 ? Gold : new Color(1f, 1f, 1f, 0.8f);
+                DrawRect(new Rect(dot.x - 3, dot.y - 3, 6, 6), color);
+            }
         }
 
         private void OnDestroy()

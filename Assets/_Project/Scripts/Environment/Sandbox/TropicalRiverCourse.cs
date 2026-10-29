@@ -58,8 +58,36 @@ namespace Noddsay.EnvironmentSandbox
         public static readonly float PlungeStart = Metres(322.3f), PlungeEnd = Metres(329.1f);
         public static readonly float LipRunStart = Metres(306f), KickerStart = Metres(315.3f), KickerTop = Metres(320.8f);
         public static readonly float CaveStart = Metres(352f), CaveEnd = Metres(426.2f), ExitClimbEnd = Metres(470f);
-        /// <summary>Where a canoe that falls off the sky river or the plunge is put back: calm water before the stone gate.</summary>
+        /// <summary>Calm water before the stone gate: where an emergency escape inside the uphill rapids puts the boat.</summary>
         public static readonly float RecoveryParameter = Metres(242.5f);
+        /// <summary>
+        /// Ordered respawn checkpoints, known only by their number (index + 1; 0 means the start). A fall
+        /// or an out-of-bounds reset returns the boat to the respawn point of the last gate it earned; the
+        /// last entry is the finish line. Gates sit on calm water just before each hazard, never inside the
+        /// one-way rapids or the lip run. The server map lists the same gates in order, so a checkpoint
+        /// number maps to its checkpointId by order.
+        /// </summary>
+        public static readonly Checkpoint[] Checkpoints =
+        {
+            new Checkpoint(130f, 134f),                                                 // 1: slalom cleared, before the island loop
+            new Checkpoint(290f, 299f),                                                 // 2: top of the rapids, sky river entry
+            new Checkpoint(340f, 344f),                                                 // 3: cave pool after the plunge
+            new Checkpoint(ArcLengths[SamplesCount] - 4f, ArcLengths[SamplesCount] - 4f) // 4: finish line
+        };
+        public readonly struct Checkpoint
+        {
+            /// <summary>Travelled distance of the gate plane and of the calm-water respawn point just beyond it, in metres.</summary>
+            public readonly float Distance, RespawnDistance;
+            public Checkpoint(float distance, float respawnDistance) { Distance = distance; RespawnDistance = respawnDistance; }
+            public float Parameter => Distance / ArcLengths[SamplesCount];
+        }
+        /// <summary>Index of the last checkpoint whose gate lies at or before a travelled distance; -1 before the first.</summary>
+        public static int CheckpointIndexAt(float distance)
+        {
+            int index = -1;
+            for (int i = 0; i < Checkpoints.Length; i++) if (Checkpoints[i].Distance <= distance + 0.1f) index = i;
+            return index;
+        }
         /// <summary>Low logs across the river. Rowers must duck below <see cref="LogClearanceHeight"/>.</summary>
         public static readonly float[] LowLogParameters = { Metres(43f), Metres(80.6f), Metres(116.3f), Metres(440f) };
         /// <summary>Empty markers where jump and boost assets will be placed later.</summary>

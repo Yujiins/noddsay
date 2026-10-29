@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Noddsay.EnvironmentSandbox;
@@ -70,6 +71,7 @@ namespace Noddsay.Editor
                 case "stop-play": EditorApplication.isPlaying = false; return "stopping play mode";
                 case "refresh": AssetDatabase.Refresh(); return "refreshed";
                 case "rebuild-boat": KeyboardBoatSetup.Rebuild(); return AssetBounds(KeyboardBoatSetup.PrefabPath) + "\n" + State();
+                case "rebuild-gates": TropicalRiverSandboxBuilder.RebuildCheckpointGates(); return GateReport() + "\n" + State();
                 default:
                     if (command.StartsWith("probe ", StringComparison.Ordinal)) return Probe(command.Substring(6));
                     if (command.StartsWith("bounds ", StringComparison.Ordinal)) return AssetBounds(command.Substring(7));
@@ -193,6 +195,18 @@ namespace Noddsay.Editor
             string path = t.name;
             for (t = t.parent; t != null; t = t.parent) path = t.name + "/" + path;
             return path;
+        }
+
+        private static string GateReport()
+        {
+            var lines = new List<string>();
+            foreach (var gate in Object.FindObjectsByType<CheckpointGate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var checkpoint = gate.Checkpoint;
+                lines.Add($"checkpoint {gate.CheckpointIndex + 1} gate {checkpoint.Distance:F0} m respawn {checkpoint.RespawnDistance:F0} m at {gate.transform.GetChild(gate.transform.childCount - 1).position:F1}");
+            }
+            lines.Sort(StringComparer.Ordinal);
+            return string.Join("\n", lines);
         }
 
         private static string State()

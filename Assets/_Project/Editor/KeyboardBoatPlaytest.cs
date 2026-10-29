@@ -35,6 +35,8 @@ namespace Noddsay.Editor
         private static bool recoveryTrial, recoveryFalling, ducking;
         private static float recoveryDue, recoveryElapsed, recoveryProgress;
         private static int recoveryStrokeCount, recoveryCheckpointCount;
+        private static float escapeRoute;
+        private static readonly List<int> earnedCheckpoints = new List<int>();
 
         static KeyboardBoatPlaytest()
         {
@@ -86,6 +88,9 @@ namespace Noddsay.Editor
             keyboard.MakeCurrent();
             InputSystem.onAfterUpdate += KeepTestKeyboardCurrent;
             failures = 0; route = recoveryTrial = recoveryFalling = ducking = false; routeTrial = routeStroke = 0; RouteTimes.Clear();
+            earnedCheckpoints.Clear();
+            boat.CheckpointPassed -= RecordCheckpoint;
+            boat.CheckpointPassed += RecordCheckpoint;
             steps = new Queue<(float, Action)>();
             Add(1, () => Keys());
             Add(1, () => { start = boat.Body.position; initialYaw = boat.transform.eulerAngles.y; Check(boat.IsAfloat && Mathf.Abs(start.y - .03f) < .05f, "idle buoyancy", start.ToString()); Keys(Key.A); });
@@ -102,6 +107,20 @@ namespace Noddsay.Editor
             Add(.1f, () => { Check(LowLogObstacle.Instances.Count == TropicalRiverCourse.LowLogParameters.Length, "low logs registered", "count=" + LowLogObstacle.Instances.Count); PlaceBeforeFirstLog(); Keys(); });
             Add(2.2f, () => { Check(boat.LogHits == 1 && boat.Speed < 3f && boat.LastLogHitTime > 0, "upright canoe hits the low log and slows", "hits=" + boat.LogHits + " speed=" + boat.Speed.ToString("F2")); PlaceBeforeFirstLog(); Keys(Key.S); });
             Add(2.2f, () => { float passed = TropicalRiverCourse.Project(boat.Body.position).Distance - LowLogObstacle.Instances[0].RouteDistance; Check(boat.LogHits == 0 && boat.IsDucking && passed > 1f, "ducked canoe passes under the log", "hits=" + boat.LogHits + " ducking=" + boat.IsDucking + " passed=" + passed.ToString("F2")); Keys(); boat.Restart(); });
+            Add(.1f, () => { Check(CheckpointGate.Instances.Count == TropicalRiverCourse.Checkpoints.Length, "checkpoint gates registered", "gates=" + CheckpointGate.Instances.Count); boat.Restart(); Keys(); Pair(); });
+            for (int i = 0; i < 6; i++) Add(.25f, Pair);
+            Add(.1f, () => { escapeRoute = boat.RouteDistance; Keys(Key.E); });
+            Add(.4f, () =>
+            {
+                Keys();
+                var projection = TropicalRiverCourse.Project(boat.Body.position);
+                float expected = Mathf.Max(TropicalRiverCourse.Project(start).Distance, escapeRoute - 4f);
+                Check(boat.EmergencyEscapes == 1 && boat.IsEscapeHeld && boat.IsAfloat && boat.Speed < .3f && Mathf.Abs(projection.Distance - expected) < 2f && projection.SqrDistance < 1f,
+                    "E escape stops the boat on the centreline just behind its progress", "distance=" + projection.Distance.ToString("F1") + " expected=" + expected.ToString("F1") + " offset=" + Mathf.Sqrt(projection.SqrDistance).ToString("F2") + " speed=" + boat.Speed.ToString("F2"));
+                Check(!boat.TryStroke(KeyboardRowingBoat.OarSide.Left) && !boat.TryEscape(), "escape hold blocks strokes and a second escape");
+                Check(boat.LastCheckpointNumber == 0, "reset target before the first gate is the start", "number=" + boat.LastCheckpointNumber);
+            });
+            Add(3.2f, () => { Check(!boat.IsEscapeHeld && boat.EscapeCooldownRemaining > 0 && !boat.TryEscape(), "escape hold ends and the cooldown blocks the next escape", "cooldown=" + boat.EscapeCooldownRemaining.ToString("F1")); boat.Restart(); });
             for (int i = 0; i < 20; i++) Add(.24f, () => { Check(boat.Speed <= 7.51f, "speed cap", boat.Speed.ToString("F2")); Pair(); });
             Add(.3f, () =>
             {
@@ -131,9 +150,8 @@ namespace Noddsay.Editor
             Add(2, () => { float moved = Vector3.Dot(boat.Body.position - bankStart, bankDirection); Check(moved < 4f, "bank collider blocks hull", "moved=" + moved.ToString("F2")); float t = (TropicalRiverCourse.OpenReachStart + TropicalRiverCourse.OpenReachEnd) * .5f; boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 4) + Vector3.up; boat.Body.linearVelocity = Vector3.zero; boat.Body.angularVelocity = Vector3.zero; });
             Add(4, () =>
             {
-                var fall = UnityEngine.Object.FindAnyObjectByType<SandboxFallRespawn>();
-                Vector3 anchor = fall.RespawnPoint.position; Vector3 delta = boat.Body.position - anchor; delta.y = 0;
-                Check(delta.magnitude < 2 && boat.IsAfloat, "open-reach fall recovery", boat.Body.position.ToString());
+                Vector3 delta = boat.Body.position - start; delta.y = 0;
+                Check(delta.magnitude < 2 && boat.IsAfloat && boat.FallRecoveries > 0, "open-reach fall without an earned checkpoint returns to START", boat.Body.position.ToString());
                 boat.Restart(); boat.Body.position = start + Vector3.down * 20;
             });
             Add(1.2f, CheckFallback);
@@ -175,11 +193,10 @@ namespace Noddsay.Editor
                         if (recoveryFalling)
                         {
                             if (Time.time < recoveryDue) return;
-                            var fall = UnityEngine.Object.FindAnyObjectByType<SandboxFallRespawn>();
-                            float expected = TropicalRiverCourse.ClosestNormalizedTime(fall.RespawnPoint.position);
-                            Check(boat.IsAfloat && Mathf.Abs(boat.Progress - expected) < .025f,
-                                "earned route progress follows recovery anchor", "progress=" + boat.Progress.ToString("F3") + " anchor=" + expected.ToString("F3"));
-                            Check(boat.Progress < recoveryProgress - .03f && boat.PassedCheckpoints <= recoveryCheckpointCount,
+                            float expected = TropicalRiverCourse.ParameterAtDistance(TropicalRiverCourse.Checkpoints[1].RespawnDistance);
+                            Check(boat.IsAfloat && Mathf.Abs(boat.Progress - expected) < .025f && boat.LastCheckpointIndex == 1,
+                                "sky river fall returns to the checkpoint 2 respawn point", "progress=" + boat.Progress.ToString("F3") + " cp2=" + expected.ToString("F3") + " last=" + boat.LastCheckpointNumber);
+                            Check(boat.Progress < recoveryProgress && boat.PassedCheckpoints <= recoveryCheckpointCount,
                                 "fall rewinds ordered checkpoints without awarding a shortcut");
                             Check(boat.ElapsedSeconds > recoveryElapsed + 3 && boat.LeftStrokes + boat.RightStrokes == recoveryStrokeCount,
                                 "fall preserves elapsed time and stroke counts");
@@ -197,6 +214,11 @@ namespace Noddsay.Editor
                         if (boat.HasFinished)
                         {
                             Check(boat.PassedCheckpoints == boat.CheckpointCount && boat.Progress >= .999f, "all ordered checkpoints required at finish");
+                            int gates = TropicalRiverCourse.Checkpoints.Length;
+                            bool ordered = earnedCheckpoints.Count >= gates;
+                            for (int g = 0; ordered && g < gates; g++) ordered = earnedCheckpoints[earnedCheckpoints.Count - gates + g] == g;
+                            Check(ordered && boat.LastCheckpointIndex == gates - 1, "visible checkpoints earned in order through FINISH", "earned=" + string.Join(",", earnedCheckpoints));
+                            earnedCheckpoints.Clear();
                             Check(boat.LogHits == 0, "test steering ducks under every log", "hits=" + boat.LogHits);
                             Check(boat.FallRecoveries == 0, "plunge lands in the cave pool without a recovery", "falls=" + boat.FallRecoveries);
                             RouteTimes.Add(boat.ElapsedSeconds);
@@ -263,6 +285,7 @@ namespace Noddsay.Editor
                 "deep fall fallback", "start=" + start + " actual=" + boat.Body.position + " velocity=" + boat.Body.linearVelocity);
         }
         private static void Add(float wait, Action action) => steps.Enqueue((wait, action));
+        private static void RecordCheckpoint(int index, float elapsed) => earnedCheckpoints.Add(index);
         private static void Check(bool passed, string name, string detail = "")
         {
             if (!passed) failures++;
@@ -277,6 +300,7 @@ namespace Noddsay.Editor
         private static void Cleanup()
         {
             EditorApplication.update -= Tick;
+            if (boat != null) boat.CheckpointPassed -= RecordCheckpoint;
             InputSystem.onAfterUpdate -= KeepTestKeyboardCurrent;
             SessionState.SetBool(Flag, false);
             if (keyboard != null && keyboard.added) InputSystem.RemoveDevice(keyboard);
