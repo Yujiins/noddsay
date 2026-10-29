@@ -9,7 +9,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using UI = Noddsay.StartScreen.Editor.StartScreenUIBuilder;
+using StartUI = Noddsay.StartScreen.Editor.StartScreenUIBuilder;
 
 namespace Noddsay.Entry.Editor
 {
@@ -31,7 +31,7 @@ namespace Noddsay.Entry.Editor
                 throw new InvalidOperationException("Exit Play mode before building the entry screens.");
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != StartScreenSceneBuilder.ScenePath) throw new InvalidOperationException("Open StartScreen_River first.");
-            UI.PrepareFonts();
+            StartUI.PrepareFonts();
             StartScreenMenu menu = UnityEngine.Object.FindAnyObjectByType<StartScreenMenu>(FindObjectsInactive.Include);
             if (!menu) throw new InvalidOperationException("StartScreen UI is missing. Build the start screen first.");
 
@@ -40,7 +40,7 @@ namespace Noddsay.Entry.Editor
             Transform old = parent.Find(RootName);
             if (old) Undo.DestroyObjectImmediate(old.gameObject);
 
-            RectTransform root = UI.FullRect(RootName, parent);
+            RectTransform root = StartUI.FullRect(RootName, parent);
             Undo.RegisterCreatedObjectUndo(root.gameObject, "Build entry screens");
             var flow = root.gameObject.AddComponent<EntryFlow>();
             flow.titleMenu = menu;
@@ -49,7 +49,7 @@ namespace Noddsay.Entry.Editor
             flow.teamName = BuildTeamName(root);
             flow.splash = BuildSplash(root);
             RouteStartButton(menu, flow);
-            UI.EnsureEventSystem();
+            StartUI.EnsureEventSystem();
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -58,27 +58,27 @@ namespace Noddsay.Entry.Editor
 
         private static SplashView BuildSplash(RectTransform root)
         {
-            RectTransform splash = UI.FullRect("00 Splash", root);
-            splash.gameObject.AddComponent<Image>().color = UI.Cream;
+            RectTransform splash = StartUI.FullRect("00 Splash", root);
+            splash.gameObject.AddComponent<Image>().color = StartUI.Cream;
             var view = splash.gameObject.AddComponent<SplashView>();
             view.group = splash.gameObject.AddComponent<CanvasGroup>();
 
-            RectTransform logo = UI.Rect("Logo", splash, new Vector2(0, 130), new Vector2(840, 426));
+            RectTransform logo = StartUI.Rect("Logo", splash, new Vector2(0, 130), new Vector2(840, 426));
             Image logoImage = logo.gameObject.AddComponent<Image>();
             logoImage.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(StartScreenUIBuilder.LogoPath);
             logoImage.preserveAspect = true;
             logoImage.raycastTarget = false;
 
-            RectTransform bar = UI.Rect("Progress Bar", splash, new Vector2(0, -150), new Vector2(620, 26));
-            UI.Surface(bar, Edge, Edge, 13, false);
-            RectTransform track = Inset(UI.FullRect("Track", bar), 3);
-            UI.Surface(track, Color.white, Color.white, 10, false);
-            view.progressFill = UI.FullRect("Fill", track);
+            RectTransform bar = StartUI.Rect("Progress Bar", splash, new Vector2(0, -150), new Vector2(620, 26));
+            StartUI.Surface(bar, Edge, Edge, 13, false);
+            RectTransform track = Inset(StartUI.FullRect("Track", bar), 3);
+            StartUI.Surface(track, Color.white, Color.white, 10, false);
+            view.progressFill = StartUI.FullRect("Fill", track);
             view.progressFill.anchorMax = new Vector2(0, 1);
-            UI.Surface(view.progressFill, Teal, Teal, 10, false);
-            view.progressLabel = UI.Label("Progress Label", splash, "불러오는 중… 0%", new Vector2(0, -200), new Vector2(500, 40), 24, Muted, false);
+            StartUI.Surface(view.progressFill, Teal, Teal, 10, false);
+            view.progressLabel = StartUI.Label("Progress Label", splash, "불러오는 중… 0%", new Vector2(0, -200), new Vector2(500, 40), 24, Muted, false);
 
-            TextMeshProUGUI team = UI.Label("Team Logo", splash, "SSAFY A206", Vector2.zero, new Vector2(300, 40), 22, Muted, true);
+            TextMeshProUGUI team = StartUI.Label("Team Logo", splash, "SSAFY A206", Vector2.zero, new Vector2(300, 40), 22, Muted, true);
             team.rectTransform.anchorMin = team.rectTransform.anchorMax = new Vector2(.5f, 0);
             team.rectTransform.anchoredPosition = new Vector2(0, 56);
             return view;
@@ -88,25 +88,25 @@ namespace Noddsay.Entry.Editor
         {
             RectTransform panel = Panel("02 Login", root, new Vector2(760, 940), out RectTransform card);
             var view = panel.gameObject.AddComponent<LoginView>();
-            UI.Label("Title", card, "로그인", new Vector2(0, 400), new Vector2(600, 60), 46, UI.Navy, true);
-            UI.Label("Subtitle", card, "기록을 랭킹에 남기려면 로그인해 주세요", new Vector2(0, 345), new Vector2(640, 40), 24, Muted, false);
+            StartUI.Label("Title", card, "로그인", new Vector2(0, 400), new Vector2(600, 60), 46, StartUI.Navy, true);
+            StartUI.Label("Subtitle", card, "기록을 랭킹에 남기려면 로그인해 주세요", new Vector2(0, 345), new Vector2(640, 40), 24, Muted, false);
             view.emailInput = Field(card, "Email", "이메일", "example@email.com", new Vector2(0, 240), 600, TMP_InputField.ContentType.EmailAddress);
             view.passwordInput = Field(card, "Password", "비밀번호", "비밀번호", new Vector2(0, 110), 600, TMP_InputField.ContentType.Password);
             view.keepLoginToggle = Check("Keep Login", card, "로그인 유지", new Vector2(-190, 30), 220);
             Button find = Link("Find Account", card, "아이디·비밀번호 찾기", new Vector2(185, 30), new Vector2(250, 48));
-            Button login = UI.CreateButton("Login", card, "로그인", new Vector2(0, -60), new Vector2(600, 84), Yellow, Amber, 34);
+            Button login = StartUI.CreateButton("Login", card, "로그인", new Vector2(0, -60), new Vector2(600, 84), Yellow, Amber, 34);
 
-            UI.Label("Social Divider", card, "간편 로그인", new Vector2(0, -145), new Vector2(200, 34), 21, Muted, false);
+            StartUI.Label("Social Divider", card, "간편 로그인", new Vector2(0, -145), new Vector2(200, 34), 21, Muted, false);
             Rule(card, new Vector2(-200, -145));
             Rule(card, new Vector2(200, -145));
             string[] providers = { "구글", "카카오", "싸피" };
             for (int i = 0; i < providers.Length; i++)
             {
-                Button social = UI.CreateButton("Social " + providers[i], card, providers[i], new Vector2(-205 + 205 * i, -215),
+                Button social = StartUI.CreateButton("Social " + providers[i], card, providers[i], new Vector2(-205 + 205 * i, -215),
                     new Vector2(190, 64), Color.white, new Color(.92f, .95f, .95f), 24);
                 UnityEventTools.AddPersistentListener(social.onClick, view.SocialLogin);
             }
-            UI.Label("No Account", card, "아직 계정이 없나요?", new Vector2(-70, -300), new Vector2(300, 40), 22, Muted, false);
+            StartUI.Label("No Account", card, "아직 계정이 없나요?", new Vector2(-70, -300), new Vector2(300, 40), 22, Muted, false);
             Button signup = Link("Open Signup", card, "회원가입", new Vector2(150, -300), new Vector2(160, 48));
             view.statusText = Status(card, new Vector2(0, -375), 640);
             Button back = BackButton(panel, "‹  처음으로");
@@ -125,8 +125,8 @@ namespace Noddsay.Entry.Editor
         {
             RectTransform panel = Panel("02-1 Signup", root, new Vector2(1160, 960), out RectTransform card);
             var view = panel.gameObject.AddComponent<SignupView>();
-            UI.Label("Title", card, "회원가입", new Vector2(0, 420), new Vector2(600, 60), 46, UI.Navy, true);
-            UI.Label("Subtitle", card, "한 번 가입하면 팀 기록이 계속 쌓여요", new Vector2(0, 368), new Vector2(700, 40), 24, Muted, false);
+            StartUI.Label("Title", card, "회원가입", new Vector2(0, 420), new Vector2(600, 60), 46, StartUI.Navy, true);
+            StartUI.Label("Subtitle", card, "한 번 가입하면 팀 기록이 계속 쌓여요", new Vector2(0, 368), new Vector2(700, 40), 24, Muted, false);
 
             const float left = -275, right = 275, width = 500;
             view.emailInput = Field(card, "Email", "이메일", "example@email.com", new Vector2(left, 255), width, TMP_InputField.ContentType.EmailAddress);
@@ -139,14 +139,14 @@ namespace Noddsay.Entry.Editor
             view.confirmInput = Field(card, "Password Confirm", "비밀번호 확인", "한 번 더 입력", new Vector2(right, 100), width, TMP_InputField.ContentType.Password);
             view.confirmHint = Hint(card, "Confirm Hint", "", new Vector2(right, 45), width);
 
-            RectTransform agreements = UI.Rect("Agreements", card, new Vector2(0, -115), new Vector2(1050, 230));
-            UI.Surface(agreements, Color.white, new Color(.97f, .98f, .98f), 20, false);
+            RectTransform agreements = StartUI.Rect("Agreements", card, new Vector2(0, -115), new Vector2(1050, 230));
+            StartUI.Surface(agreements, Color.white, new Color(.97f, .98f, .98f), 20, false);
             view.termsToggle = Check("Terms", agreements, "[필수] 이용약관에 동의합니다", new Vector2(-50, 75), 900);
             view.privacyToggle = Check("Privacy", agreements, "[필수] 개인정보 수집·이용에 동의합니다", new Vector2(-50, 25), 900);
             view.ageToggle = Check("Age", agreements, "[필수] 만 14세 이상입니다", new Vector2(-50, -25), 900);
             Hint(agreements, "Camera Notice", "카메라 영상은 서버로 보내지 않아요. 기록에는 관절 좌표만 써요.", new Vector2(0, -78), 900);
 
-            Button submit = UI.CreateButton("Signup", card, "가입하기", new Vector2(0, -305), new Vector2(600, 84), Yellow, Amber, 34);
+            Button submit = StartUI.CreateButton("Signup", card, "가입하기", new Vector2(0, -305), new Vector2(600, 84), Yellow, Amber, 34);
             view.statusText = Status(card, new Vector2(0, -395), 900);
             Button back = BackButton(panel, "‹  로그인으로");
 
@@ -163,17 +163,17 @@ namespace Noddsay.Entry.Editor
         {
             RectTransform panel = Panel("03 Team Name", root, new Vector2(860, 680), out RectTransform card);
             var view = panel.gameObject.AddComponent<TeamNameView>();
-            RectTransform badge = UI.Rect("Signed In Badge", panel, Vector2.zero, new Vector2(360, 56));
+            RectTransform badge = StartUI.Rect("Signed In Badge", panel, Vector2.zero, new Vector2(360, 56));
             badge.anchorMin = badge.anchorMax = Vector2.one;
             badge.anchoredPosition = new Vector2(-210, -54);
-            UI.Surface(badge, UI.Cream, new Color(.95f, .89f, .72f), 28, true);
-            view.signedInBadge = UI.Label("Label", badge, "", Vector2.zero, new Vector2(330, 40), 22, UI.Navy, false);
+            StartUI.Surface(badge, StartUI.Cream, new Color(.95f, .89f, .72f), 28, true);
+            view.signedInBadge = StartUI.Label("Label", badge, "", Vector2.zero, new Vector2(330, 40), 22, StartUI.Navy, false);
 
-            UI.Label("Title", card, "팀 이름을 확인해 주세요", new Vector2(0, 250), new Vector2(700, 60), 44, UI.Navy, true);
+            StartUI.Label("Title", card, "팀 이름을 확인해 주세요", new Vector2(0, 250), new Vector2(700, 60), 44, StartUI.Navy, true);
             view.teamInput = Field(card, "Team Name", "팀명", "", new Vector2(0, 130), 640, TMP_InputField.ContentType.Standard);
             view.teamInput.readOnly = true;
-            UI.Label("Team Note", card, "가입할 때 정한 팀명으로 랭킹에 올라가요", new Vector2(0, 60), new Vector2(640, 36), 22, Muted, false);
-            Button next = UI.CreateButton("Next", card, "다음  ▶", new Vector2(0, -50), new Vector2(420, 92), Yellow, Amber, 36);
+            StartUI.Label("Team Note", card, "가입할 때 정한 팀명으로 랭킹에 올라가요", new Vector2(0, 60), new Vector2(640, 36), 22, Muted, false);
+            Button next = StartUI.CreateButton("Next", card, "다음  ▶", new Vector2(0, -50), new Vector2(420, 92), Yellow, Amber, 36);
             Button logout = Link("Logout", card, "다른 계정으로 로그인", new Vector2(0, -155), new Vector2(300, 48));
             view.statusText = Status(card, new Vector2(0, -235), 700);
             Button back = BackButton(panel, "‹  처음으로");
@@ -203,16 +203,16 @@ namespace Noddsay.Entry.Editor
 
         private static RectTransform Panel(string name, RectTransform root, Vector2 cardSize, out RectTransform card)
         {
-            RectTransform panel = UI.FullRect(name, root);
+            RectTransform panel = StartUI.FullRect(name, root);
             panel.gameObject.AddComponent<Image>().color = new Color(.015f, .045f, .09f, .55f);
-            card = UI.Rect("Card", panel, Vector2.zero, cardSize);
-            UI.Surface(card, UI.Cream, new Color(.94f, .89f, .76f), 34, true);
+            card = StartUI.Rect("Card", panel, Vector2.zero, cardSize);
+            StartUI.Surface(card, StartUI.Cream, new Color(.94f, .89f, .76f), 34, true);
             return panel;
         }
 
         private static Button BackButton(RectTransform panel, string text)
         {
-            Button back = UI.CreateButton("Back", panel, text, Vector2.zero, new Vector2(250, 62), UI.Cream, new Color(.95f, .89f, .72f), 24);
+            Button back = StartUI.CreateButton("Back", panel, text, Vector2.zero, new Vector2(250, 62), StartUI.Cream, new Color(.95f, .89f, .72f), 24);
             var rect = (RectTransform)back.transform;
             rect.anchorMin = rect.anchorMax = new Vector2(0, 1);
             rect.anchoredPosition = new Vector2(162, -54);
@@ -222,19 +222,19 @@ namespace Noddsay.Entry.Editor
         private static TMP_InputField Field(RectTransform card, string name, string caption, string placeholder, Vector2 pos, float width,
             TMP_InputField.ContentType type)
         {
-            TextMeshProUGUI label = UI.Label(name + " Caption", card, caption, pos + new Vector2(0, 52), new Vector2(width, 34), 22, UI.Navy, true);
+            TextMeshProUGUI label = StartUI.Label(name + " Caption", card, caption, pos + new Vector2(0, 52), new Vector2(width, 34), 22, StartUI.Navy, true);
             label.alignment = TextAlignmentOptions.MidlineLeft;
 
-            RectTransform rt = UI.Rect(name, card, pos, new Vector2(width, 68));
-            UI.Surface(rt, Edge, Edge, 16, false);
-            RectTransform face = Inset(UI.FullRect("Face", rt), 2);
-            RoundedPanel faceGraphic = UI.Surface(face, Color.white, new Color(.97f, .98f, .98f), 14, false);
-            RectTransform area = UI.FullRect("Text Area", face);
+            RectTransform rt = StartUI.Rect(name, card, pos, new Vector2(width, 68));
+            StartUI.Surface(rt, Edge, Edge, 16, false);
+            RectTransform face = Inset(StartUI.FullRect("Face", rt), 2);
+            RoundedPanel faceGraphic = StartUI.Surface(face, Color.white, new Color(.97f, .98f, .98f), 14, false);
+            RectTransform area = StartUI.FullRect("Text Area", face);
             area.offsetMin = new Vector2(20, 4);
             area.offsetMax = new Vector2(-20, -4);
             area.gameObject.AddComponent<RectMask2D>();
             TextMeshProUGUI hint = InputText("Placeholder", area, placeholder, new Color(Muted.r, Muted.g, Muted.b, .55f));
-            TextMeshProUGUI text = InputText("Text", area, "", UI.Navy);
+            TextMeshProUGUI text = InputText("Text", area, "", StartUI.Navy);
 
             var input = rt.gameObject.AddComponent<TMP_InputField>();
             input.targetGraphic = faceGraphic;
@@ -247,14 +247,14 @@ namespace Noddsay.Entry.Editor
             input.contentType = type;
             input.characterLimit = 128;
             input.customCaretColor = true;
-            input.caretColor = UI.Navy;
+            input.caretColor = StartUI.Navy;
             input.selectionColor = new Color(Teal.r, Teal.g, Teal.b, .35f);
             return input;
         }
 
         private static TextMeshProUGUI InputText(string name, RectTransform area, string text, Color color)
         {
-            TextMeshProUGUI label = UI.Label(name, area, text, Vector2.zero, Vector2.zero, 26, color, false);
+            TextMeshProUGUI label = StartUI.Label(name, area, text, Vector2.zero, Vector2.zero, 26, color, false);
             RectTransform rt = label.rectTransform;
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
@@ -267,15 +267,15 @@ namespace Noddsay.Entry.Editor
 
         private static Toggle Check(string name, Transform parent, string text, Vector2 pos, float width)
         {
-            RectTransform rt = UI.Rect(name, parent, pos, new Vector2(width, 48));
+            RectTransform rt = StartUI.Rect(name, parent, pos, new Vector2(width, 48));
             rt.gameObject.AddComponent<Image>().color = Color.clear;
-            RectTransform box = UI.Rect("Box", rt, new Vector2(19 - width / 2, 0), new Vector2(38, 38));
-            UI.Surface(box, Edge, Edge, 9, false);
-            RectTransform face = Inset(UI.FullRect("Face", box), 2);
-            RoundedPanel faceGraphic = UI.Surface(face, Color.white, Color.white, 7, false);
-            RectTransform mark = UI.Rect("Checkmark", face, Vector2.zero, new Vector2(22, 22));
-            RoundedPanel markGraphic = UI.Surface(mark, Teal, Teal, 5, false);
-            TextMeshProUGUI label = UI.Label("Label", rt, text, new Vector2(30, 0), new Vector2(width - 60, 40), 23, UI.Navy, false);
+            RectTransform box = StartUI.Rect("Box", rt, new Vector2(19 - width / 2, 0), new Vector2(38, 38));
+            StartUI.Surface(box, Edge, Edge, 9, false);
+            RectTransform face = Inset(StartUI.FullRect("Face", box), 2);
+            RoundedPanel faceGraphic = StartUI.Surface(face, Color.white, Color.white, 7, false);
+            RectTransform mark = StartUI.Rect("Checkmark", face, Vector2.zero, new Vector2(22, 22));
+            RoundedPanel markGraphic = StartUI.Surface(mark, Teal, Teal, 5, false);
+            TextMeshProUGUI label = StartUI.Label("Label", rt, text, new Vector2(30, 0), new Vector2(width - 60, 40), 23, StartUI.Navy, false);
             label.alignment = TextAlignmentOptions.MidlineLeft;
             var toggle = rt.gameObject.AddComponent<Toggle>();
             toggle.targetGraphic = faceGraphic;
@@ -286,9 +286,9 @@ namespace Noddsay.Entry.Editor
 
         private static Button Link(string name, Transform parent, string text, Vector2 pos, Vector2 size)
         {
-            RectTransform rt = UI.Rect(name, parent, pos, size);
+            RectTransform rt = StartUI.Rect(name, parent, pos, size);
             rt.gameObject.AddComponent<Image>().color = Color.clear;
-            TextMeshProUGUI label = UI.Label("Label", rt, "<u>" + text + "</u>", Vector2.zero, size, 22, UI.Navy, false);
+            TextMeshProUGUI label = StartUI.Label("Label", rt, "<u>" + text + "</u>", Vector2.zero, size, 22, StartUI.Navy, false);
             var button = rt.gameObject.AddComponent<Button>();
             button.targetGraphic = label;
             return button;
@@ -296,18 +296,18 @@ namespace Noddsay.Entry.Editor
 
         private static TextMeshProUGUI Hint(Transform parent, string name, string text, Vector2 pos, float width)
         {
-            TextMeshProUGUI hint = UI.Label(name, parent, text, pos, new Vector2(width, 30), 20, Muted, false);
+            TextMeshProUGUI hint = StartUI.Label(name, parent, text, pos, new Vector2(width, 30), 20, Muted, false);
             hint.alignment = TextAlignmentOptions.MidlineLeft;
             return hint;
         }
 
         private static TextMeshProUGUI Status(RectTransform card, Vector2 pos, float width) =>
-            UI.Label("Status", card, "", pos, new Vector2(width, 56), 22, Error, false);
+            StartUI.Label("Status", card, "", pos, new Vector2(width, 56), 22, Error, false);
 
         private static void Rule(RectTransform card, Vector2 pos)
         {
-            RectTransform rule = UI.Rect("Rule", card, pos, new Vector2(180, 2));
-            UI.Surface(rule, new Color(.75f, .72f, .62f), new Color(.75f, .72f, .62f), 1, false);
+            RectTransform rule = StartUI.Rect("Rule", card, pos, new Vector2(180, 2));
+            StartUI.Surface(rule, new Color(.75f, .72f, .62f), new Color(.75f, .72f, .62f), 1, false);
         }
 
         private static RectTransform Inset(RectTransform rt, float amount)

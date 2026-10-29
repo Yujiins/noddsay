@@ -1,12 +1,23 @@
 # 1차 MVP API 및 이벤트 계약
 
 - Story: S15P31A206-94
-- 버전: `0.3.0-draft`, 2026-10-27. **21개 API와 Unity 호출 계층 구현·로컬 검증 완료, 기능 브랜치 MR 대기. 게임 콘텐츠·팀 정책 최종 승인·운영 배포와 구분한다.**
+- 버전: `0.4.0-draft`, 2026-10-28. **기존 21개 API·Unity 호출 계층은 develop 병합 완료. Google 로그인 4개 API를 추가하며, 설정·검증 범위는 [Google 로그인 안내](../development/google-login-guide.md)를 따른다.**
 - 요구사항 기준: [다운로드형 Unity 앱 MVP 범위](../planning/mvp-scope.md)
 - HTTP 계약: [openapi.yaml](openapi.yaml), OpenAPI 3.0.3
 - 기반: `develop` `378ad8b`에서 시작한 기능 브랜치 묶음. `StrokeEvent.cs`는 1차 로컬 이벤트 계약으로 수정했다. [호출 안내](../development/unity-api-guide.md)와 [MR 인계표](../development/api-integration-handoff.md)를 따른다.
 
 ## 확정한 백엔드 구성 (2026-10-26)
+
+### Google 로그인 추가 (Story 126)
+
+| API | 인증 | 역할 |
+| --- | --- | --- |
+| `POST /auth/google/start` | 공개 | loopback 주소·S256 challenge를 받아 5분짜리 시도와 브라우저 URL 발급 |
+| `POST /auth/google/exchange` | 공개 | 일회용 시도·state·인가 코드·verifier 검증, 기존 계정 세션 또는 10분짜리 최초 가입 티켓 반환 |
+| `POST /auth/google/register` | 가입 티켓 | 최초 팀명으로 계정·팀·Google 연결 생성 및 기존 형식의 AuthSession 발급 |
+| `POST /auth/google/link` | Bearer + 기존 비밀번호 재확인 | Google 가입 티켓을 현재 이메일 계정에 명시적으로 연결 |
+
+기존 이메일 가입·로그인 계약은 유지한다. Google의 `sub`가 식별 기준이며 동일 이메일 자동 병합은 하지 않는다. 최초 가입 티켓은 게임 접근 권한이 없다. Google 설정이 비어 있으면 시작 요청만 `503 GOOGLE_NOT_CONFIGURED`로 응답하고 이메일 인증은 계속 제공한다. 요청 본문 16 KiB·IP당 분당 60회 인증 제한에 위 4개 요청도 포함된다. 필드·응답 분기·오류는 OpenAPI를 기준으로 한다.
 
 사용자 승인으로 **Java 21 + Spring Boot(Spring MVC) + PostgreSQL**, 하나의 서버 내부에서 기능별 모듈을 분리하는 구성을 채택했다. Redis 없이 인증·게임 상태·멱등 응답·로그·검증 작업·랭킹을 PostgreSQL에 보관한다.
 

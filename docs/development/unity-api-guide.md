@@ -1,5 +1,7 @@
 # Unity API 호출 계층
 
+Google 로그인과 시작 화면 계정 메뉴는 [Google 로그인 안내](google-login-guide.md)를 따른다. `GoogleLoginClient`는 기본 브라우저와 loopback 콜백을 사용하고 `AuthSessionManager`에 동일한 noddsay 세션을 저장한다. 시작 화면에서 만든 `NoddsayClientSession.Instance.Auth`를 후속 게임 씬에서도 사용한다.
+
 Story 117부터 123까지의 호출 계층이다. [기능별 Jira·브랜치](api-integration-handoff.md)를 참고한다. 화면에서 직접 HTTP 요청을 만들지 않고 `Noddsay.Networking`의 공통 클라이언트와 서비스 클래스를 사용한다. 운영 인프라·씬·카메라·물리 구현은 포함하지 않는다. 아래 운영 URL은 해당 브랜치가 배포된 뒤 사용하며 로컬 검증은 loopback API를 지정한다.
 
 ```csharp

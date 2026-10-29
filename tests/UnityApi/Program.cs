@@ -19,6 +19,7 @@ static class Program
         accessToken = "access" + suffix, refreshToken = "refresh" + suffix, accessTokenExpiresAt = "2030-01-01T00:00:00Z", refreshTokenExpiresAt = "2030-01-02T00:00:00Z" };
     static async Task Main()
     {
+        checks += await GoogleAuthChecks.Run();
         try { new ApiClient("http://remote.example/api/v1"); throw new Exception("insecure URL accepted"); } catch (ArgumentException) { checks++; }
         int refreshes = 0, arrivals = 0;
         var both = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

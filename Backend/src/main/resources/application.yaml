@@ -29,6 +29,9 @@ app:
     min-confidence: ${GAME_MIN_CONFIDENCE:0.5}
     max-strokes-per-second: ${GAME_MAX_STROKES_PER_SECOND:8}
   auth:
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
     access-ttl: ${AUTH_ACCESS_TTL:PT15M}
     refresh-ttl: ${AUTH_REFRESH_TTL:P7D}
     requests-per-minute: ${AUTH_REQUESTS_PER_MINUTE:60}

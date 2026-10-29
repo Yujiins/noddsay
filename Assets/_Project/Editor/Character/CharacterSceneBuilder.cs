@@ -10,7 +10,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using UI = Noddsay.StartScreen.Editor.StartScreenUIBuilder;
+using StartUI = Noddsay.StartScreen.Editor.StartScreenUIBuilder;
 
 namespace Noddsay.Character.Editor
 {
@@ -50,10 +50,10 @@ namespace Noddsay.Character.Editor
             foreach (GameObject root in scene.GetRootGameObjects())
                 if (root.name == RootName) UnityEngine.Object.DestroyImmediate(root);
 
-            UI.PrepareFonts();
+            StartUI.PrepareFonts();
             Sprite[] art = Characters.Select(c => ImportSprite(ArtFolder + c.file + ".png")).ToArray();
             BuildUI(art);
-            UI.EnsureEventSystem();
+            StartUI.EnsureEventSystem();
             AddToBuildSettings();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -81,21 +81,21 @@ namespace Noddsay.Character.Editor
             scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.matchWidthOrHeight = .5f;
             RectTransform canvas = (RectTransform)canvasObject.transform;
-            UI.Surface(UI.FullRect("Sky", canvas), new Color(.62f, .86f, .96f), new Color(.93f, .96f, .86f), 0, false);
-            RectTransform safe = UI.FullRect("Safe Area", canvas);
+            StartUI.Surface(StartUI.FullRect("Sky", canvas), new Color(.62f, .86f, .96f), new Color(.93f, .96f, .86f), 0, false);
+            RectTransform safe = StartUI.FullRect("Safe Area", canvas);
             safe.gameObject.AddComponent<StartScreenSafeArea>();
 
             var view = canvasObject.AddComponent<CharacterSelectView>();
             view.options = Characters.Select((c, i) => new CharacterOption { id = c.id, displayName = c.name, front = art[i], back = art[i] }).ToArray();
 
-            UI.Label("Title", safe, "캐릭터를 골라 주세요", new Vector2(0, 455), new Vector2(900, 64), 46, UI.Navy, true);
-            UI.Label("Subtitle", safe, "1P가 먼저 고르고, 2P가 이어서 골라요", new Vector2(0, 405), new Vector2(900, 40), 24, Muted, false);
-            Button back = UI.CreateButton("Back", safe, "‹  뒤로", Vector2.zero, new Vector2(220, 62), UI.Cream, new Color(.95f, .89f, .72f), 24);
+            StartUI.Label("Title", safe, "캐릭터를 골라 주세요", new Vector2(0, 455), new Vector2(900, 64), 46, StartUI.Navy, true);
+            StartUI.Label("Subtitle", safe, "1P가 먼저 고르고, 2P가 이어서 골라요", new Vector2(0, 405), new Vector2(900, 40), 24, Muted, false);
+            Button back = StartUI.CreateButton("Back", safe, "‹  뒤로", Vector2.zero, new Vector2(220, 62), StartUI.Cream, new Color(.95f, .89f, .72f), 24);
             Corner((RectTransform)back.transform, new Vector2(0, 1), new Vector2(147, -54));
-            RectTransform badge = UI.Rect("Team Badge", safe, Vector2.zero, new Vector2(320, 56));
+            RectTransform badge = StartUI.Rect("Team Badge", safe, Vector2.zero, new Vector2(320, 56));
             Corner(badge, Vector2.one, new Vector2(-190, -54));
-            UI.Surface(badge, UI.Cream, new Color(.95f, .89f, .72f), 28, true);
-            view.teamBadge = UI.Label("Label", badge, "", Vector2.zero, new Vector2(290, 40), 22, UI.Navy, false);
+            StartUI.Surface(badge, StartUI.Cream, new Color(.95f, .89f, .72f), 28, true);
+            view.teamBadge = StartUI.Label("Label", badge, "", Vector2.zero, new Vector2(290, 40), 22, StartUI.Navy, false);
 
             view.cards = new CharacterCard[Characters.Length];
             const float cardWidth = 250, gap = 22;
@@ -104,8 +104,8 @@ namespace Noddsay.Character.Editor
                 view.cards[i] = Card(safe, "Card " + Characters[i].file, new Vector2(startX + i * (cardWidth + gap), 215), art[i]);
 
             BuildBoat(safe, view);
-            view.statusText = UI.Label("Status", safe, "", new Vector2(0, -410), new Vector2(900, 40), 22, Error, false);
-            Button next = UI.CreateButton("Next", safe, "다음  ▶", new Vector2(0, -470), new Vector2(360, 84), Yellow, Amber, 34);
+            view.statusText = StartUI.Label("Status", safe, "", new Vector2(0, -410), new Vector2(900, 40), 22, Error, false);
+            Button next = StartUI.CreateButton("Next", safe, "다음  ▶", new Vector2(0, -470), new Vector2(360, 84), Yellow, Amber, 34);
 
             UnityEventTools.AddPersistentListener(next.onClick, view.Next);
             UnityEventTools.AddPersistentListener(back.onClick, view.Back);
@@ -113,20 +113,20 @@ namespace Noddsay.Character.Editor
 
         private static CharacterCard Card(RectTransform parent, string name, Vector2 pos, Sprite sprite)
         {
-            RectTransform rt = UI.Rect(name, parent, pos, new Vector2(250, 300));
+            RectTransform rt = StartUI.Rect(name, parent, pos, new Vector2(250, 300));
             var card = rt.gameObject.AddComponent<CharacterCard>();
-            card.edge = UI.Surface(rt, Muted, Muted, 22, true);
-            RectTransform face = Inset(UI.FullRect("Face", rt), 5);
-            RoundedPanel faceGraphic = UI.Surface(face, Color.white, new Color(.96f, .97f, .97f), 18, false);
-            RectTransform portrait = UI.Rect("Portrait", face, new Vector2(0, 42), new Vector2(226, 178));
+            card.edge = StartUI.Surface(rt, Muted, Muted, 22, true);
+            RectTransform face = Inset(StartUI.FullRect("Face", rt), 5);
+            RoundedPanel faceGraphic = StartUI.Surface(face, Color.white, new Color(.96f, .97f, .97f), 18, false);
+            RectTransform portrait = StartUI.Rect("Portrait", face, new Vector2(0, 42), new Vector2(226, 178));
             card.portrait = portrait.gameObject.AddComponent<Image>();
             card.portrait.sprite = sprite;
             card.portrait.preserveAspect = true;
             card.portrait.raycastTarget = false;
-            card.nameLabel = UI.Label("Name", face, "", new Vector2(0, -80), new Vector2(220, 36), 26, UI.Navy, true);
-            RectTransform chip = UI.Rect("Owner Chip", face, new Vector2(0, -118), new Vector2(84, 34));
-            card.ownerChip = UI.Surface(chip, UI.Navy, UI.Navy, 17, false);
-            card.ownerLabel = UI.Label("Owner", face, "선택 가능", new Vector2(0, -118), new Vector2(200, 32), 19, Muted, false);
+            card.nameLabel = StartUI.Label("Name", face, "", new Vector2(0, -80), new Vector2(220, 36), 26, StartUI.Navy, true);
+            RectTransform chip = StartUI.Rect("Owner Chip", face, new Vector2(0, -118), new Vector2(84, 34));
+            card.ownerChip = StartUI.Surface(chip, StartUI.Navy, StartUI.Navy, 17, false);
+            card.ownerLabel = StartUI.Label("Owner", face, "선택 가능", new Vector2(0, -118), new Vector2(200, 32), 19, Muted, false);
             card.button = rt.gameObject.AddComponent<Button>();
             card.button.targetGraphic = faceGraphic;
             ColorBlock colors = card.button.colors;
@@ -139,20 +139,20 @@ namespace Noddsay.Character.Editor
 
         private static void BuildBoat(RectTransform parent, CharacterSelectView view)
         {
-            RectTransform panel = UI.Rect("Boat Preview", parent, new Vector2(0, -195), new Vector2(1600, 380));
-            UI.Surface(panel, UI.Cream, new Color(.94f, .89f, .76f), 34, true);
-            RectTransform water = UI.Rect("Water", panel, new Vector2(0, -135), new Vector2(1600, 110));
-            UI.Surface(water, Water, new Color(.08f, .45f, .62f), 34, false);
-            TextMeshProUGUI title = UI.Label("Boat Title", panel, "우리 배", new Vector2(-600, 150), new Vector2(340, 40), 30, UI.Navy, true);
+            RectTransform panel = StartUI.Rect("Boat Preview", parent, new Vector2(0, -195), new Vector2(1600, 380));
+            StartUI.Surface(panel, StartUI.Cream, new Color(.94f, .89f, .76f), 34, true);
+            RectTransform water = StartUI.Rect("Water", panel, new Vector2(0, -135), new Vector2(1600, 110));
+            StartUI.Surface(water, Water, new Color(.08f, .45f, .62f), 34, false);
+            TextMeshProUGUI title = StartUI.Label("Boat Title", panel, "우리 배", new Vector2(-600, 150), new Vector2(340, 40), 30, StartUI.Navy, true);
             title.alignment = TextAlignmentOptions.MidlineLeft;
-            TextMeshProUGUI sub = UI.Label("Boat Subtitle", panel, "고르면 바로 자리에 타요", new Vector2(-600, 112), new Vector2(340, 32), 21, Muted, false);
+            TextMeshProUGUI sub = StartUI.Label("Boat Subtitle", panel, "고르면 바로 자리에 타요", new Vector2(-600, 112), new Vector2(340, 32), 21, Muted, false);
             sub.alignment = TextAlignmentOptions.MidlineLeft;
 
             for (int side = -1; side <= 1; side += 2)
             {
-                RectTransform oar = UI.Rect(side < 0 ? "Left Oar" : "Right Oar", panel, new Vector2(500 * side, -105), new Vector2(300, 14));
+                RectTransform oar = StartUI.Rect(side < 0 ? "Left Oar" : "Right Oar", panel, new Vector2(500 * side, -105), new Vector2(300, 14));
                 oar.localRotation = Quaternion.Euler(0, 0, 22 * side);
-                UI.Surface(oar, Wood, WoodDark, 7, false);
+                StartUI.Surface(oar, Wood, WoodDark, 7, false);
             }
 
             string[] chips = { "1P · 왼쪽 노", "2P · 오른쪽 노" };
@@ -160,34 +160,34 @@ namespace Noddsay.Character.Editor
             for (int p = 0; p < 2; p++)
             {
                 float x = p == 0 ? -180 : 180;
-                RectTransform seat = UI.Rect((p + 1) + "P Seat", panel, new Vector2(x, 20), new Vector2(240, 210));
-                UI.Surface(seat, Color.white, Color.white, 24, false);
+                RectTransform seat = StartUI.Rect((p + 1) + "P Seat", panel, new Vector2(x, 20), new Vector2(240, 210));
+                StartUI.Surface(seat, Color.white, Color.white, 24, false);
                 seat.gameObject.AddComponent<RectMask2D>();
                 // The art shows the back view on its left two thirds, so the seat frames that part.
-                RectTransform figure = UI.Rect("Figure", seat, Vector2.zero, new Vector2(300, 236));
+                RectTransform figure = StartUI.Rect("Figure", seat, Vector2.zero, new Vector2(300, 236));
                 figure.anchorMin = figure.anchorMax = figure.pivot = Vector2.zero;
                 figure.anchoredPosition = new Vector2(-6, -16);
                 view.seats[p] = figure.gameObject.AddComponent<Image>();
                 view.seats[p].raycastTarget = false;
                 seats[p] = seat;
 
-                view.seatNames[p] = UI.Label("Seat Name", panel, "?", new Vector2(x, -150), new Vector2(240, 36), 24, Color.white, true);
-                Button repick = UI.CreateButton("Repick", panel, "다시 고르기", new Vector2(x, 160), new Vector2(200, 52), Color.white,
+                view.seatNames[p] = StartUI.Label("Seat Name", panel, "?", new Vector2(x, -150), new Vector2(240, 36), 24, Color.white, true);
+                Button repick = StartUI.CreateButton("Repick", panel, "다시 고르기", new Vector2(x, 160), new Vector2(200, 52), Color.white,
                     new Color(.92f, .95f, .95f), 21);
                 view.repickButtons[p] = repick;
-                RectTransform picking = UI.Rect("Picking Badge", panel, new Vector2(x, 160), new Vector2(200, 48));
-                UI.Surface(picking, UI.Navy, UI.Navy, 24, false);
-                UI.Label("Label", picking, "지금 고르는 중", Vector2.zero, new Vector2(190, 36), 21, Color.white, false);
+                RectTransform picking = StartUI.Rect("Picking Badge", panel, new Vector2(x, 160), new Vector2(200, 48));
+                StartUI.Surface(picking, StartUI.Navy, StartUI.Navy, 24, false);
+                StartUI.Label("Label", picking, "지금 고르는 중", Vector2.zero, new Vector2(190, 36), 21, Color.white, false);
                 view.pickingBadges[p] = picking.gameObject;
             }
 
-            RectTransform hull = UI.Rect("Hull", panel, new Vector2(0, -80), new Vector2(820, 76));
-            UI.Surface(hull, Wood, WoodDark, 38, true);
+            RectTransform hull = StartUI.Rect("Hull", panel, new Vector2(0, -80), new Vector2(820, 76));
+            StartUI.Surface(hull, Wood, WoodDark, 38, true);
             for (int p = 0; p < 2; p++)
             {
-                RectTransform chip = UI.Rect((p + 1) + "P Chip", hull, new Vector2(p == 0 ? -180 : 180, 0), new Vector2(210, 44));
-                UI.Surface(chip, p == 0 ? UI.Navy : Color.white, p == 0 ? UI.Navy : Color.white, 22, false);
-                UI.Label("Label", chip, chips[p], Vector2.zero, new Vector2(200, 34), 20, p == 0 ? Color.white : UI.Navy, true);
+                RectTransform chip = StartUI.Rect((p + 1) + "P Chip", hull, new Vector2(p == 0 ? -180 : 180, 0), new Vector2(210, 44));
+                StartUI.Surface(chip, p == 0 ? StartUI.Navy : Color.white, p == 0 ? StartUI.Navy : Color.white, 22, false);
+                StartUI.Label("Label", chip, chips[p], Vector2.zero, new Vector2(200, 34), 20, p == 0 ? Color.white : StartUI.Navy, true);
             }
         }
 
