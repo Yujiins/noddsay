@@ -35,6 +35,48 @@ tags:
 - name: Results
 - name: Rankings
 paths:
+  /maps/{mapId}:
+    get:
+      operationId: getCurrentMap
+      summary: getCurrentMap
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalMap'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: mapId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
   /auth/google/start:
     post:
       x-implementation-status: implemented
@@ -523,46 +565,35 @@ paths:
           $ref: '#/components/responses/Error503'
   /maps:
     get:
-      x-implementation-status: implemented
       operationId: listMaps
-      tags:
-      - Maps
-      summary: 활성 맵 목록
-      description: 각 mapId의 현재 활성 버전. sceneKey와 mapVersion/rulesVersion 리소스 호환성을 확인한다.
+      summary: listMaps
+      security:
+      - BearerAuth: []
       responses:
         '200':
-          description: 성공.
+          description: 성공
           headers:
             X-Request-Id:
-              description: 요청 추적 ID. 실패 응답의 requestId와 일치.
               schema:
                 type: string
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MapList'
-              example:
-                maps:
-                - mapId: aegean-delivery
-                  mapVersion: 1.0.0
-                  rulesVersion: 1.0.0
-                  name: 에게해 배송
-                  sceneKey: AegeanDelivery
-                  isActive: true
-                  minClientVersion: 0.1.0
-                  checkpoints:
-                  - checkpointId: CP1
-                    order: 1
-                  - checkpointId: FINISH
-                    order: 2
-                  rules:
-                    raceTimeoutMs: 300000
-                    submissionGraceMs: 30000
-                    syncWindowMs: 250
+                $ref: '#/components/schemas/LocalMapList'
+        '400':
+          $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
         '503':
@@ -1731,6 +1762,83 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    LocalMapList:
+      type: object
+      additionalProperties: false
+      required:
+      - maps
+      properties:
+        maps:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalMap'
+    LocalMap:
+      type: object
+      additionalProperties: false
+      required:
+      - mapId
+      - mapVersion
+      - name
+      - sceneKey
+      - rulesVersion
+      - active
+      - updatedAt
+      - checkpoints
+      properties:
+        mapId:
+          type: string
+          maxLength: 64
+        mapVersion:
+          type: string
+          maxLength: 32
+        name:
+          type: string
+          maxLength: 80
+        sceneKey:
+          type: string
+          maxLength: 128
+        rulesVersion:
+          type: string
+          maxLength: 32
+        active:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        checkpoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalCheckpoint'
+    LocalCheckpoint:
+      type: object
+      additionalProperties: false
+      required:
+      - checkpointId
+      - checkpointCode
+      - sequence
+      - type
+      - nextCheckpointCodes
+      properties:
+        checkpointId:
+          type: string
+          format: uuid
+        checkpointCode:
+          type: string
+          maxLength: 64
+        sequence:
+          type: integer
+          minimum: 0
+        type:
+          type: string
+          enum:
+          - START
+          - CHECKPOINT
+          - FINISH
+          - BRANCH
+        nextCheckpointCodes:
+          type: array
+          items:
+            type: string
     GoogleStartRequest:
       type: object
       additionalProperties: false
