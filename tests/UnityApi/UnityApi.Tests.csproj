@@ -6,7 +6,6 @@
   <ItemGroup>
     <Compile Include="../../Assets/_Project/Scripts/Networking/**/*.cs" />
     <Compile Include="Program.cs" />
-    <Compile Include="LiveFlow.cs" />
     <Compile Include="GoogleAuthChecks.cs" />
     <Compile Include="Local4ApiChecks.cs" />
     <Compile Include="LiveLocal4Flow.cs" />

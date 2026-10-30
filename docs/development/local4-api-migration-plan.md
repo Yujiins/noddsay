@@ -117,3 +117,38 @@ MR: [S15P31A206-127] feat: 로컬 4인 계정 인증 구조 전환
 선행 MR 병합을 기다리는 기존 계획 대신, 후속 Feature를 최신 develop에서 생성하고 필요한 선행 Feature 커밋을 로컬에서 반영한다.
 MR은 모두 develop 대상으로 생성하며 선행 MR과 사용자 병합 순서를 명시한다. 공유 develop/master는 변경하지 않는다.
 127은 V12와 displayName 인증 계약을 구현했다. 위 착수 체크리스트는 최초 문서 작성 시점이며 검증 결과와 MR 링크는 각 Story/MR에서 추적한다.
+
+## 구현 인계 (2026-10-30)
+
+현재 기준은 [로컬 4인 API 계약](../api/local4-api-contract.md)과 [Unity 연결 안내](unity-local4-api.md)다. 기존 온라인 계약 문서에는 이전 문서 표시를 붙였다.
+
+| Story | 브랜치 접미사 (`feature/S15P31A206-` 뒤) | MR | 내용 |
+| --- | --- | --- | --- |
+| 127 | `127-be-account-auth` | !53 | displayName 계정·이관·인증 |
+| 128 | `128-be-map-catalog` | !54 | 현재 맵·체크포인트 |
+| 129 | `129-be-character-catalog` | !55 | 캐릭터·내 해금 조회 |
+| 130 | `130-be-item-motion-catalog` | !56 | 아이템·모션 규칙 |
+| 131 | `131-be-achievement-progress` | !57 | 업적 집계·해금·재시도 중복 방지 |
+| 132 | `132-fe-account-api` | !58 | 자체/Google UI·공통 세션 |
+| 133 | `133-fe-local4-api-flow` | !59 | 4슬롯·콘텐츠·요약·로컬 사진 연결 |
+| 134 | `134-be-retire-race-api` | !60 | 기존 온라인 API·워커·SDK 정리 |
+
+MR 대상은 모두 develop이며 누적 의존성이 있으므로 127→128→129→130→131→132→133→134 순서로 사용자가 병합한다. 마지막 브랜치 생성 시 최신 develop `35a886b`에서 !53 병합을 확인했으며, 에이전트는 MR 병합이나 자동 병합을 실행하지 않았다. !53 이후 !54부터 순서대로 검토하면 된다. 다른 팀원 최소 1명의 리뷰 후 merge commit을 사용한다.
+
+최종 134 상태 검증:
+
+- Java 21 / Spring Boot 4.1.2: 단위 검사 11개 통과.
+- 별도 로컬 PostgreSQL 16.15: 통합 검사 35개 통과, 추가 V11→V16 이관 검사 1개 통과. 기존 팀 계정·팀 없는 Google 계정·비밀번호 해시·Access/Refresh·Google subject·맵 버전 보존 확인.
+- OpenAPI: 활성 17개 작업, 예시 37개, 잘못된 입력 12개, 샘플 흐름과 로컬 링크 검사 통과.
+- Unity 순수 C# 검사 57개 통과. 종료 기능의 검사 11개를 제거하고 현재 계정·Google·4인 API 검사는 유지했다.
+- 실제 로컬 HTTP 가입→로그인→콘텐츠→업적→해금→로그아웃 흐름 통과.
+- 설치된 Unity 6000.6.5f1의 별도 프로젝트에서 프로젝트 C# 스크립트 컴파일 통과. 저장소 지정 6000.6.7f1의 전체 에셋/빌드 및 실제 카메라 플레이 검증을 대체하지 않는다.
+
+통합 검사는 운영 DB에서 실행하지 않는다. `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 별도 테스트 PostgreSQL로 지정하고 `mvn -Pintegration verify`를 실행한다. 이관 검사는 `local4_migration_<uuid>` 임시 DB 생성/삭제를 위해 테스트 역할의 CREATEDB 권한이 필요하다. 원래 지정 DB를 clean/drop하지 않는다. 운영 구성의 PostgreSQL 18.6에서 별도 배포 검증은 남아 있다.
+
+운영 데이터와 남은 연결:
+
+- 실제 맵 sceneKey·체크포인트, 아이템/모션 코드, 업적 조건 및 설치 파일 등록은 Story 125와 콘텐츠 담당자가 확정해야 한다. 초기 맵을 임의로 활성화하지 않았다.
+- AI/게임 담당자는 SetTrackingStatus, ItemUsed/ItemCountered, CapturePhoto, FinishAsync를 연결해야 한다. 4인 추적·게임 물리·우승팀 판정 자체는 이 API 작업에 포함되지 않는다.
+- 실제 Google Cloud 인증, 공식 Unity 버전 전체 빌드, 4명 카메라와 결과 사진 UI 실사용은 수동 검증 대상이다.
+- 사진/경기 기록 서버 저장 없음. 진행도 영수증만 중복 방지를 위해 유지하며 기존 경기 테이블은 물리 삭제하지 않는다.

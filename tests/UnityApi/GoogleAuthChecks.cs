@@ -15,7 +15,7 @@ static class GoogleAuthChecks
     private static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK)
         => new HttpResponseMessage(status) { Content = new StringContent(JsonConvert.SerializeObject(body)) };
     private static AuthSession Session() => new AuthSession { tokenType = "Bearer", accessToken = "test-access", refreshToken = "test-refresh",
-        user = new User { userId = "google-user", teamId = "team", teamName = "구글팀" } };
+        user = new User { userId = "google-user", displayName = "구글 계정" } };
     internal static async Task<int> Run()
     {
         Check(GoogleLoginClient.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "RFC7636 S256 vector");
@@ -37,7 +37,7 @@ static class GoogleAuthChecks
                     return Json(new GoogleExchangeResponse { status = "REGISTRATION_REQUIRED", registrationToken = "ticket", email = "google@example.com" });
                 case "/api/v1/auth/google/register":
                     Check((string)body["registrationToken"] == "ticket", "registration uses private one-use ticket");
-                    Check(body["displayName"] != null && body["teamName"].Type == JTokenType.Null, "Google registration sends displayName without a team");
+                    Check(body["displayName"] != null && body["teamName"] == null, "Google registration sends displayName without a team");
                     if ((string)body["displayName"] == "duplicate") return Json(new ApiError { code = "VALIDATION_FAILED" }, HttpStatusCode.Conflict);
                     return Json(Session(), HttpStatusCode.Created);
                 default: throw new Exception("Unexpected Google path");

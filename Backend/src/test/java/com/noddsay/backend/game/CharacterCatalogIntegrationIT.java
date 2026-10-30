@@ -19,11 +19,11 @@ class CharacterCatalogIntegrationIT {
         String id = "locked-"+UUID.randomUUID();
         g.db.update("INSERT INTO noddsay.characters(character_id,name,asset_key,active) VALUES (?,'해금 캐릭터',?,true)",id,id);
         g.db.update("INSERT INTO noddsay.user_characters(user_id,character_id,unlock_source) VALUES (?,?,'ADMIN')",owner,id);
-        var mine = g.node(catalog.list(new Principal(owner,null,null))).get("characters");
-        var theirs = g.node(catalog.list(new Principal(other,null,null))).get("characters");
+        var mine = g.node(catalog.list(new Principal(owner,null))).get("characters");
+        var theirs = g.node(catalog.list(new Principal(other,null))).get("characters");
         assertThat(mine.findValues("unlocked").stream().filter(v -> v.asBoolean()).count())
             .isEqualTo(theirs.findValues("unlocked").stream().filter(v -> v.asBoolean()).count()+1);
         g.db.update("UPDATE noddsay.characters SET active=false WHERE character_id=?",id);
-        assertThat(g.encode(catalog.list(new Principal(owner,null,null)))).doesNotContain(id);
+        assertThat(g.encode(catalog.list(new Principal(owner,null)))).doesNotContain(id);
     }
 }

@@ -1,4 +1,4 @@
-"""Validate the draft contract and its synthetic examples; never call an API server."""
+"""Validate the local four-player contract and its synthetic examples; never call an API server."""
 
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -74,7 +74,7 @@ def check_examples():
             for example in node["examples"].values():
                 validator(schema_path).validate(example["value"])
                 count += 1
-    for name, schema in SPEC["x-local-events"].items():
+    for name, schema in SPEC.get("x-local-events", {}).items():
         require(resolve(schema["$ref"]).get("example") is not None, f"No example: {name}")
     return count
 
@@ -98,7 +98,7 @@ def example(operation_id, status=None, name=None):
 def check_surface():
     ops = operations()
     actual = {(method.upper(), path) for path, method, _ in ops.values()}
-    markdown = (ROOT / "docs/api/mvp-api-contract.md").read_text(encoding="utf-8")
+    markdown = (ROOT / "docs/api/local4-api-contract.md").read_text(encoding="utf-8")
     documented = set(re.findall(r"`(GET|POST|PUT|DELETE|PATCH) (/[^`]+)`", markdown))
     require(actual == documented, f"HTTP table mismatch: {actual ^ documented}")
     for _, _, operation in ops.values():
@@ -107,26 +107,32 @@ def check_surface():
             require("X-Request-Id" in response.get("headers", {}), "Missing request ID")
             if code == "204":
                 require("content" not in response, "204 must not have a body")
-    for name in ("createRoom", "createRace", "startRace", "submitResult"):
-        require({"$ref": "#/components/parameters/IdempotencyKey"} in ops[name][2]["parameters"], f"Missing idempotency: {name}")
-    require({"$ref": "#/components/parameters/RaceToken"} in ops["submitResult"][2]["parameters"], "Missing submission token")
+    require(len(ops) == 17, "Expected 17 active operations")
+    require(len(ops) == sum(method in METHODS for item in SPEC["paths"].values() for method in item), "Duplicate operation IDs")
+    for path, method, operation in ops.values():
+        require(not path.startswith(("/rooms", "/races", "/leaderboards")) and "/versions/" not in path, "Retired path exposed")
+        if path.startswith(("/maps", "/characters", "/items", "/motions", "/users/me")):
+            require(operation.get("security", SPEC["security"]) == [{"BearerAuth": []}], "Missing account authorization")
+    require(ops["submitProgressEvent"][:2] == ("/users/me/progress-events/{eventId}", "put"), "Unstable replay identity")
     return len(ops)
 
 
 def check_rejected_inputs():
-    cases = []
-    stroke = deepcopy(example("putLogBatch")["events"][0])
-    cases.extend([
-        ("StrokeLogEvent", dict(stroke, playerSlot=3)),
-        ("StrokeLogEvent", dict(stroke, intensity01=1.01)),
-        ("StrokeLogEvent", dict(stroke, elapsedMs=-1)),
-        ("LogEvent", dict(stroke, type="RAW_VIDEO")),
-        ("LogBatch", dict(example("putLogBatch"), videoBase64="not-allowed")),
-        ("LogBatch", {"schemaVersion": 1, "events": []}),
-        ("SubmitResultRequest", {"durationMs": 0, "logBatchCount": 1}),
-        ("SubmitResultRequest", {"durationMs": 100, "logBatchCount": 65}),
-        ("SubmitResultRequest", {"durationMs": 100, "logBatchCount": 1, "teamId": "forged-owner"}),
-    ])
+    body = example("submitProgressEvent")
+    cases = [
+        ("ProgressEvent", dict(body, userId="forged-owner")),
+        ("ProgressEvent", dict(body, photoBase64="not-allowed")),
+        ("ProgressEvent", dict(body, completed="true")),
+        ("ProgressEvent", dict(body, itemUses=[{"itemId":"example", "count":0}])),
+        ("ProgressEvent", dict(body, itemCounters=[{"itemId":"example", "count":1001}])),
+        ("ProgressEvent", dict(body, itemUses=[{"itemId":str(i), "count":1} for i in range(101)])),
+        ("ProgressEvent", {k:v for k,v in body.items() if k != "completed"}),
+        ("RegisterRequest", {"email":"valid@example.com", "password":"Example_password_123!"}),
+        ("RegisterRequest", {"email":"valid@example.com", "password":"Example_password_123!", "displayName":"x"}),
+        ("RegisterRequest", {"email":"valid@example.com", "password":"short", "displayName":"valid"}),
+        ("GoogleRegisterRequest", {"registrationToken":"gr_"+"x"*43}),
+        ("User", dict(example("registerUser",201), teamId="forged-team")),
+    ]
     for schema, value in cases:
         try:
             validator(("components", "schemas", schema)).validate(value)
@@ -136,72 +142,34 @@ def check_rejected_inputs():
     return len(cases)
 
 
-def timestamp(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
 def check_flow():
     user = example("registerUser", 201)
-    room = example("createRoom", 201)
-    selected = example("createRace")
-    ready = example("createRace", 201)["race"]
-    running = example("startRace", 200)
-    course = example("getMapVersion", 200)
-    log = example("putLogBatch")
-    batch = example("putLogBatch", 200)
-    submission = example("submitResult")
-    receipt = example("submitResult", 202)
-    result = example("getResult", 200, "accepted")
-    leaderboard = example("getLeaderboard", 200, "ranked")
     require(user == example("login", 200)["user"], "Login account mismatch")
-    require(user["teamId"] == room["teamId"] == ready["teamId"] == result["teamId"], "Team mismatch")
-    require(room["roomId"] == ready["roomId"] == running["roomId"], "Room mismatch")
-    require(ready["raceId"] == running["raceId"] == receipt["raceId"] == result["raceId"], "Race mismatch")
-    require(receipt["resultId"] == result["resultId"], "Result mismatch")
-    for field in ("mapId", "mapVersion", "rulesVersion"):
-        require(len({item[field] for item in (selected, ready, running, course, result, leaderboard)}) == 1, f"Map snapshot mismatch: {field}")
-    require(ready["status"] == "READY" and ready["startedAt"] is None, "Invalid READY sample")
-    require(running["status"] == "RUNNING", "Invalid running sample")
-    started = timestamp(running["startedAt"])
-    deadline = timestamp(running["submissionDeadline"])
-    submitted = timestamp(receipt["submittedAt"])
-    require(started < timestamp(ready["readyExpiresAt"]), "Start after READY expiry")
-    require((deadline - started).total_seconds() * 1000 == sum(running["rules"][key] for key in ("raceTimeoutMs", "submissionGraceMs")), "Deadline mismatch")
-    require(started + timedelta(milliseconds=submission["durationMs"]) <= timestamp(batch["receivedAt"]) <= submitted < deadline, "Invalid flow times")
-    events = log["events"]
-    require([event["sequence"] for event in events] == list(range(len(events))), "Non-contiguous sequence")
-    elapsed = [event["elapsedMs"] for event in events]
-    require(elapsed == sorted(elapsed) and elapsed[-1] <= submission["durationMs"], "Invalid elapsed times")
-    checkpoints = [event["checkpointId"] for event in events if event["type"] == "CHECKPOINT"]
-    require(checkpoints == [cp["checkpointId"] for cp in course["checkpoints"]], "Sample checkpoint mismatch")
-    require(submission["logBatchCount"] == 1 and batch["batchIndex"] == 0 and batch["eventCount"] == len(events), "Sample batch mismatch")
-    strokes = [event for event in events if event["type"] == "STROKE"]
-    counts = {f"player{slot}": sum(event["playerSlot"] == slot for event in strokes) for slot in (1, 2)}
-    require(counts == result["strokeCounts"], "Stroke statistics mismatch")
-    paired = 0
-    for direction in ("FORWARD", "BACKWARD"):
-        queues = [[event for event in strokes if event["direction"] == direction and event["playerSlot"] == slot] for slot in (1, 2)]
-        while all(queues):
-            difference = queues[0][0]["elapsedMs"] - queues[1][0]["elapsedMs"]
-            if abs(difference) <= running["rules"]["syncWindowMs"]:
-                paired += 1
-                queues[0].pop(0)
-                queues[1].pop(0)
-            else:
-                queues[0 if difference < 0 else 1].pop(0)
-    require(result["syncRate"] == (2 * paired / len(strokes) if strokes else 0), "Sync statistics mismatch")
-    rank = leaderboard["entries"][0]
-    for key in ("resultId", "teamId", "durationMs", "syncRate", "submittedAt"):
-        require(rank[key] == result[key], f"Ranking mismatch: {key}")
-    require(timestamp(result["validatedAt"]) <= timestamp(leaderboard["asOf"]), "Ranking before validation")
-    start, end = map(timestamp, (leaderboard["periodStart"], leaderboard["periodEnd"]))
-    require(start <= submitted < end and end - start == timedelta(days=1), "Daily boundary mismatch")
-    require(start.astimezone(timezone(timedelta(hours=9))).hour == 0, "Not Seoul midnight")
+    require("teamId" not in user and "displayName" in user, "Legacy account response")
+    course = example("getCurrentMap",200)
+    require(course == example("listMaps",200)["maps"][0], "Map list/detail mismatch")
+    progress = example("submitProgressEvent")
+    for key in ("mapId", "mapVersion", "rulesVersion"):
+        require(progress[key] == course[key], "Progress version mismatch")
+    points = course["checkpoints"]
+    codes = {point["checkpointCode"] for point in points}
+    require([point["sequence"] for point in points] == sorted(point["sequence"] for point in points), "Checkpoint order mismatch")
+    require(all(set(point["nextCheckpointCodes"]) <= codes for point in points), "Dangling checkpoint edge")
+    motion_ids = {motion["motionId"] for motion in example("listMotions",200)["motions"]}
+    items = example("listItems",200)["items"]
+    require(all(rule["motionId"] in motion_ids for item in items for rule in item["motionRules"]), "Dangling motion rule")
+    item_ids = {item["itemId"] for item in items}
+    require(all(value["itemId"] in item_ids for value in progress["itemUses"]+progress["itemCounters"]), "Unknown progress item")
+    receipt = example("submitProgressEvent",200)
+    require(receipt["eventId"] == operations()["submitProgressEvent"][2]["parameters"][0]["example"], "Receipt identity mismatch")
+    for achievement in receipt["achievements"]:
+        require(0 <= achievement["progressValue"] <= achievement["targetValue"], "Progress outside target")
+        require(achievement["achievedAt"] is not None if achievement["progressValue"] == achievement["targetValue"] else achievement["achievedAt"] is None, "Achievement status mismatch")
 
 
 def check_links():
     count = 0
-    for relative in ("README.md", "docs/README.md", "docs/api/mvp-api-contract.md", "docs/planning/mvp-scope.md"):
+    for relative in ("README.md", "docs/README.md", "docs/api/local4-api-contract.md", "docs/planning/mvp-scope.md"):
         path = ROOT / relative
         for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
             if "://" in target or target.startswith("#"):
