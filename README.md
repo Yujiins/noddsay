@@ -4,10 +4,10 @@
 
 - 프로젝트: SSAFY `S15P31A206`
 - 전체 목표: 4인 / 2 vs 2 협동 대결
-- 1차 개발 범위: 노트북 한 대의 카메라로 두 사람을 인식하는 2인 1팀 협동 랭킹전
-- 1차 MVP 목표: 다운로드형 앱에서 회원가입·로그인 → 카메라 확인 → 방 생성 → 맵 선택·레이스 → 결과·랭킹. [최신 범위](docs/planning/mvp-scope.md)를 기준으로 한다.
+- 1차 개발 범위: 노트북 한 대와 TV, 카메라 한 대에서 4인 / 2 vs 2 로컬 플레이
+- 1차 MVP 목표: 회원가입·로그인 → 계정 홈 → 4인 캐릭터·맵 선택 → 카메라·모션 확인 → 게임 → 우승팀·사진 결과. [현재 API 계약](docs/api/local4-api-contract.md)을 기준으로 한다.
 - 플랫폼: **Windows 64비트 실행 파일(`.exe`)**. 휴대폰 연결은 후속 확장 범위다.
-- 현재 개발 단계: Windows 빌드 구성, 21개 백엔드 API와 Unity 호출 계층, 3D 강 시작 화면을 구현했다. 시작 화면에서 항해 미리보기·설정·음소거를 확인할 수 있다. [연동 브랜치 인계표](docs/development/api-integration-handoff.md)와 [API 계약](docs/api/mvp-api-contract.md)을 참고한다. 실제 카메라·물리·레이스 및 게임 UI와 API의 연결, 콘텐츠 제작은 후속 구현 대상이다.
+- 현재 개발 단계: Windows 빌드 구성, 로컬 4인용 17개 백엔드 API와 Unity 계정·콘텐츠·업적 호출 계층, 3D 강 시작 화면을 구현했다. 시작 화면에서 항해 미리보기·설정·음소거를 확인할 수 있다. [전환 계획](docs/development/local4-api-migration-plan.md)과 [API 계약](docs/api/local4-api-contract.md)을 참고한다. 실제 카메라 4인 추적·물리·게임 판정 모듈은 [Unity 브리지](docs/development/unity-local4-api.md)에 연결해야 하며 콘텐츠 등록·전체 게임 검증은 별도다.
 
 ## 빠른 시작
 
@@ -47,8 +47,8 @@ Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`
 ## 문서 찾아보기
 
 - [전체 문서 안내](docs/README.md)
-- [1차 MVP 최신 범위 — 다운로드·로그인·방·맵·랭킹](docs/planning/mvp-scope.md)
-- [API 및 로컬 이벤트 계약 v0](docs/api/mvp-api-contract.md) · [OpenAPI](docs/api/openapi.yaml)
+- [로컬 4인 API — 계정·콘텐츠·업적·해금](docs/api/local4-api-contract.md)
+- [이전 온라인 API 계약](docs/api/mvp-api-contract.md) · [OpenAPI](docs/api/openapi.yaml)
 - [게임 설계 v1 — 규칙·화면 순서·개발 범위](docs/planning/game-design-v1.md)
 - [클라이언트 구현 범위](docs/planning/client-scope.md)
 - [Unity 개발 안내 — 폴더·실행·빌드·협업](docs/development/unity-guide.md)

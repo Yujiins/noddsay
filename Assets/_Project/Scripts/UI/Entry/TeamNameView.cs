@@ -15,8 +15,8 @@ namespace Noddsay.Entry
             base.OnShow();
             var user = AppSession.Auth.CurrentUser;
             if (user == null) { Flow.Show(EntryScreen.Login); return; }
-            signedInBadge.text = $"{user.displayName ?? user.teamName} 계정으로 로그인 중";
-            teamInput.text = user.displayName ?? user.teamName;
+            signedInBadge.text = $"{user.displayName} 계정으로 로그인 중";
+            teamInput.text = user.displayName;
             teamInput.readOnly = true;
             SetLabel("Title", "함께 플레이할 준비가 됐나요?");
             SetLabel("Team Name Caption", "로그인 계정");

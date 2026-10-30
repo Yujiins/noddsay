@@ -13,7 +13,7 @@ static class LiveLocal4Flow
         var authApi=new AuthApi(api);
         string email="local4-sdk-"+Guid.NewGuid().ToString("N")+"@example.com", password="Live_local4_password_123!";
         var user=await authApi.RegisterAsync(new RegisterRequest{email=email,password=password,displayName="로컬 API 검증"});
-        if(user.displayName!="로컬 API 검증" || user.teamId!=null) throw new Exception("Unexpected local account contract");
+        if(user.displayName!="로컬 API 검증") throw new Exception("Unexpected local account contract");
         var auth=new AuthSessionManager(api);await auth.LoginAsync(new LoginRequest{email=email,password=password});
         try
         {

@@ -1,3 +1,5 @@
+> **이전 온라인 MVP 문서**: 2026-10-30 로컬 4인 전환에서 변경된 인증·방·경기·랭킹 내용은 [현재 API 계약](../api/local4-api-contract.md)이 우선한다. 이 문서는 이전 구현/이관 참조용이다.
+
 # Unity API 호출 계층
 
 Google 로그인과 시작 화면 계정 메뉴는 [Google 로그인 안내](google-login-guide.md)를 따른다. `GoogleLoginClient`는 기본 브라우저와 loopback 콜백을 사용하고 `AuthSessionManager`에 동일한 noddsay 세션을 저장한다. 시작 화면에서 만든 `NoddsayClientSession.Instance.Auth`를 후속 게임 씬에서도 사용한다.

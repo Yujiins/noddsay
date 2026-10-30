@@ -89,7 +89,6 @@ final class GoogleAuthService {
     AuthDtos.AuthSession register(GoogleDtos.RegisterRequest request) {
         String hash = tokenHash(request.registrationToken(), "gr_", "registrationToken");
         String name = AuthInput.displayName(request.displayName(), request.teamName());
-        String team = request.displayName() == null ? AuthInput.team(request.teamName()) : null;
         return transactions.execute(tx -> {
             Ticket ticket = lockTicket(hash);
             lockSubject(ticket.subject());
@@ -97,9 +96,6 @@ final class GoogleAuthService {
             UUID userId = UUID.randomUUID();
             if (!accounts.insertAccount(userId, ticket.email(), null, name, clock.instant())) {
                 throw new ApiException(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "같은 이메일의 계정이 있습니다. 이메일 로그인 후 Google 계정을 연결해주세요.");
-            }
-            if (team != null && !accounts.insertTeam(UUID.randomUUID(), userId, team, team.toLowerCase(Locale.ROOT))) {
-                throw new ApiException(409, "TEAM_NAME_ALREADY_EXISTS", "이미 사용 중인 팀명입니다.");
             }
             insertIdentity(userId, ticket.subject());
             consumeTicket(hash);

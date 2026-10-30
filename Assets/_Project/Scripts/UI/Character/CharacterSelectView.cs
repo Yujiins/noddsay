@@ -48,7 +48,7 @@ namespace Noddsay.Character
         private async void Start()
         {
             if (AppSession.Auth?.CurrentUser == null) { Back(); return; }
-            teamBadge.text = (AppSession.Auth.CurrentUser.displayName ?? AppSession.Auth.CurrentUser.teamName)+" · 내 계정";
+            teamBadge.text = (AppSession.Auth.CurrentUser.displayName)+" · 내 계정";
             statusText.text="캐릭터와 맵 정보를 불러오는 중…"; Refresh();
             try
             {

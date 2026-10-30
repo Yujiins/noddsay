@@ -48,7 +48,7 @@ class GoogleAuthIntegrationIT {
             jdbc.update("DELETE FROM noddsay.accounts WHERE email = ?", email);
         }
     }
-    @Test void firstLoginNeedsTeamThenUsesExistingSessionRefreshLogoutAndSubjectIdentity() throws Exception {
+    @Test void firstLoginNeedsDisplayNameThenUsesExistingSessionRefreshLogoutAndSubjectIdentity() throws Exception {
         String email = email(), sub = subject();
         var ticket = ticket(sub, email);
         assertThat(ticket.get("status").asText()).isEqualTo("REGISTRATION_REQUIRED");
@@ -74,7 +74,7 @@ class GoogleAuthIntegrationIT {
         var response = post("google/register", Map.of("registrationToken", pending.get("registrationToken").asText(), "displayName", "구글 플레이어"), null);
         assertThat(response.statusCode()).isEqualTo(201);
         var session = json(response);
-        assertThat(session.at("/user/teamId").isNull()).isTrue();
+        assertThat(session.get("user").has("teamId")).isFalse();
         assertThat(session.at("/user/displayName").asText()).isEqualTo("구글 플레이어");
         assertThat(getMe(session.get("accessToken").asText()).statusCode()).isEqualTo(200);
         assertThat(ticket(sub, email).get("status").asText()).isEqualTo("AUTHENTICATED");
@@ -92,17 +92,17 @@ class GoogleAuthIntegrationIT {
         assertError(post("google/link", Map.of("registrationToken", body.get("registrationToken"), "password", "wrong_password_123!"), session.get("accessToken").asText()), 403, "PASSWORD_CONFIRMATION_FAILED");
         assertThat(post("google/link", body, session.get("accessToken").asText()).statusCode()).isEqualTo(200);
         var again = ticket(sub, email);
-        assertThat(again.at("/session/user/teamName").asText()).isEqualTo(originalTeam);
+        assertThat(again.at("/session/user/displayName").asText()).isEqualTo(originalTeam);
         assertThat(again.at("/session/user/userId").asText()).isEqualTo(session.at("/user/userId").asText());
         assertThat(post("login", Map.of("email", email, "password", PASSWORD), null).statusCode()).isEqualTo(200);
     }
-    @Test void teamConflictRollsBackAndTicketCanBeCorrected() throws Exception {
+    @Test void invalidDisplayNameDoesNotConsumeRegistrationTicket() throws Exception {
         String original = email(), team = team();
         post("register", Map.of("email", original, "password", PASSWORD, "teamName", team), null);
         String email = email(); var ticket = ticket(subject(), email);
-        assertError(register(ticket, team), 409, "TEAM_NAME_ALREADY_EXISTS");
+        assertError(register(ticket, "x"), 422, "VALIDATION_FAILED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email = ?", Integer.class, email)).isZero();
-        assertThat(register(ticket, team()).statusCode()).isEqualTo(201);
+        assertThat(register(ticket, team).statusCode()).isEqualTo(201);
     }
     @Test void rejectsBadRedirectStatePkceAndReplayedOrExpiredAttempts() throws Exception {
         for (String uri : List.of("https://evil.example/callback", "http://127.0.0.1.evil.example:49152/oauth2/callback/", "http://127.0.0.1:80/oauth2/callback/"))

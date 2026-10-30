@@ -44,7 +44,7 @@ class AuthIntegrationIT {
         assertThat(registered.statusCode()).isEqualTo(201);
         var user = json(registered);
         assertThat(user.get("email").asText()).isEqualTo(email);
-        assertThat(user.get("teamName").asText()).isEqualTo(team);
+        assertThat(user.get("displayName").asText()).isEqualTo(team);
         assertThat(registered.body()).doesNotContain("password", "Token");
         String stored = jdbc.queryForObject("SELECT password_hash FROM noddsay.accounts WHERE email = ?", String.class, email);
         assertThat(stored).startsWith("{pbkdf2-sha256-600k}").isNotEqualTo(PASSWORD);
@@ -66,20 +66,19 @@ class AuthIntegrationIT {
     }
 
     @Test
-    void duplicateIdentityAndTeamRollbackTheWholeRegistration() throws Exception {
+    void emailIsUniqueButLegacyDisplayNameAliasCanBeShared() throws Exception {
         String email = email();
         String team = team();
         register(email, team, PASSWORD);
         error(post("register", Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD, "teamName", team())),
                 409, "EMAIL_ALREADY_EXISTS");
         String rejectedEmail = email();
-        error(post("register", Map.of("email", rejectedEmail, "password", PASSWORD, "teamName", team.toUpperCase(Locale.ROOT))),
-                409, "TEAM_NAME_ALREADY_EXISTS");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email = ?", Integer.class, rejectedEmail)).isZero();
+        assertThat(post("register", Map.of("email", rejectedEmail, "password", PASSWORD, "teamName", team.toUpperCase(Locale.ROOT))).statusCode()).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email = ?", Integer.class, rejectedEmail)).isEqualTo(1);
     }
 
     @Test
-    void concurrentRegistrationsEnforceUniqueEmailAndTeamInPostgres() throws Exception {
+    void concurrentRegistrationsEnforceUniqueEmailButAllowSharedNames() throws Exception {
         String email = email();
         var sameEmail = race(() -> post("register", Map.of("email", email, "password", PASSWORD, "teamName", team())),
                 () -> post("register", Map.of("email", email, "password", PASSWORD, "teamName", team())));
@@ -89,8 +88,8 @@ class AuthIntegrationIT {
         String right = email();
         var sameTeam = race(() -> post("register", Map.of("email", left, "password", PASSWORD, "teamName", sharedTeam)),
                 () -> post("register", Map.of("email", right, "password", PASSWORD, "teamName", sharedTeam.toUpperCase(Locale.ROOT))));
-        assertThat(sameTeam).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 409);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email IN (?, ?)", Integer.class, left, right)).isEqualTo(1);
+        assertThat(sameTeam).extracting(HttpResponse::statusCode).containsExactly(201, 201);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email IN (?, ?)", Integer.class, left, right)).isEqualTo(2);
     }
 
     @Test
@@ -244,7 +243,7 @@ class AuthIntegrationIT {
         assertThat(json(get("/api/v1/users/me?userId=" + rightUser.get("userId").asText(), access(leftSession))))
                 .isEqualTo(leftUser);
         assertThat(json(get("/api/v1/users/me", access(rightSession)))).isEqualTo(rightUser);
-        assertThat(json(get("/api/v1/rooms/current", access(leftSession))).get("room").isNull()).isTrue();
+        error(get("/api/v1/rooms/current", access(leftSession)), 410, "FEATURE_RETIRED");
         for (String path : new String[]{"/actuator/env", "/actuator/configprops"}) {
             error(get(path, access(leftSession)), 403, "ACCESS_DENIED");
         }
@@ -256,7 +255,7 @@ class AuthIntegrationIT {
         var registered = post("register", Map.of("email", email, "password", PASSWORD, "displayName", "  로컬 플레이어  "));
         assertThat(registered.statusCode()).isEqualTo(201);
         assertThat(json(registered).get("displayName").asText()).isEqualTo("로컬 플레이어");
-        assertThat(json(registered).get("teamId").isNull()).isTrue();
+        assertThat(json(registered).has("teamId")).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.teams WHERE user_id = ?", Integer.class,
                 UUID.fromString(json(registered).get("userId").asText()))).isZero();
         assertThat(post("register", Map.of("email", email(), "password", PASSWORD, "displayName", "로컬 플레이어")).statusCode()).isEqualTo(201);

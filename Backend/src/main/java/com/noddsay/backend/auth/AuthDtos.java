@@ -16,10 +16,10 @@ public final class AuthDtos {
     public record RefreshRequest(String refreshToken) {
         @Override public String toString() { return "RefreshRequest[redacted]"; }
     }
-    public record User(UUID userId, UUID teamId, String email, String teamName, Instant createdAt, String displayName) {}
+    public record User(UUID userId, String email, Instant createdAt, String displayName) {}
     public record AuthSession(User user, String tokenType, String accessToken, Instant accessTokenExpiresAt,
             String refreshToken, Instant refreshTokenExpiresAt) {
         @Override public String toString() { return "AuthSession[redacted]"; }
     }
-    public record Principal(UUID userId, UUID teamId, UUID sessionId) {}
+    public record Principal(UUID userId, UUID sessionId) {}
 }
