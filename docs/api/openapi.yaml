@@ -35,6 +35,89 @@ tags:
 - name: Results
 - name: Rankings
 paths:
+  /users/me/progress-events/{eventId}:
+    put:
+      operationId: submitProgressEvent
+      summary: submitProgressEvent
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressReceipt'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressEvent'
+  /users/me/achievements:
+    get:
+      operationId: getMyAchievements
+      summary: getMyAchievements
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AchievementList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /motions:
     get:
       operationId: listMotions
@@ -1867,6 +1950,130 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    ProgressReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - eventId
+      - acceptedAt
+      - achievements
+      - unlockedCharacterIds
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+        achievements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementProgress'
+        unlockedCharacterIds:
+          type: array
+          items:
+            type: string
+    ProgressEvent:
+      type: object
+      additionalProperties: false
+      required:
+      - mapId
+      - mapVersion
+      - rulesVersion
+      - completed
+      - itemUses
+      - itemCounters
+      properties:
+        mapId:
+          type: string
+          maxLength: 64
+        mapVersion:
+          type: string
+          maxLength: 32
+        rulesVersion:
+          type: string
+          maxLength: 32
+        completed:
+          type: boolean
+        itemUses:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ItemCount'
+        itemCounters:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ItemCount'
+    ItemCount:
+      type: object
+      additionalProperties: false
+      required:
+      - itemId
+      - count
+      properties:
+        itemId:
+          type: string
+          maxLength: 64
+        count:
+          type: integer
+          minimum: 1
+          maximum: 1000
+    AchievementList:
+      type: object
+      additionalProperties: false
+      required:
+      - achievements
+      properties:
+        achievements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementProgress'
+    AchievementProgress:
+      type: object
+      additionalProperties: false
+      required:
+      - achievementId
+      - name
+      - description
+      - metricCode
+      - targetValue
+      - condition
+      - progressValue
+      - achievedAt
+      - updatedAt
+      properties:
+        achievementId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        metricCode:
+          type: string
+          enum:
+          - COMPLETED_PLAY
+          - ITEM_USE
+          - ITEM_COUNTER
+        targetValue:
+          type: integer
+          format: int64
+          minimum: 1
+        condition:
+          type: object
+          additionalProperties: true
+        progressValue:
+          type: integer
+          format: int64
+          minimum: 0
+        achievedAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
     ItemList:
       type: object
       additionalProperties: false
