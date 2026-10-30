@@ -325,3 +325,14 @@ python scripts/validate-api-contract.py
 2026-10-26 검증: Python 3.14, OpenAPI validators 0.9.0에서 **21개 operation, 예시 62개, 거부해야 할 입력 9개, 예시 흐름의 ID·시각·통계, 로컬 링크 26개**를 확인했다. `git diff --check`도 통과했다. 이벤트 예시는 계약 설명용 합성 데이터이며 실제 카메라·게임 물리·서버의 검증 결과가 아니다.
 
 검토 후 URL·필드·게임 정책이 바뀌면 Markdown·OpenAPI·예시를 같은 MR에서 수정한다. Story 완료에는 담당자 검토와 MR 병합도 필요하다.
+
+
+## 로컬 4인 계정 전환 (S15P31A206-127)
+
+신규 자체 가입은 `email`, `password`, `displayName`, Google 가입은 `registrationToken`, `displayName`을 보낸다.
+표시 이름은 NFC·trim 후 2~40 Unicode code point이고 제어/format 문자는 금지하며 중복을 허용한다.
+이메일 유일성과 비밀번호·토큰 정책은 유지한다. 계정 응답에 `displayName`이 추가된다.
+이전 `teamName` 단독 가입은 임시 호환 경로로 팀을 만들지만 새 `displayName` 가입은 팀을 만들지 않는다.
+두 필드를 함께 보내면 정규화한 값이 같아야 하며 새 가입 경로로 처리한다.
+`teamId`/`teamName` 응답은 nullable·deprecated이다. 팀 없는 계정의 기존 방 생성은 409 `LEGACY_TEAM_REQUIRED`다.
+V12는 기존 팀명을 표시 이름으로 이관하고 팀 없는 기존 계정에는 `플레이어_`와 UUID 앞 8자를 사용한다.

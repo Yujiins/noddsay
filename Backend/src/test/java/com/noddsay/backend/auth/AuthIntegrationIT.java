@@ -250,6 +250,27 @@ class AuthIntegrationIT {
         }
     }
 
+    @Test
+    void localAccountUsesDisplayNameWithoutTeamAndPreservesTokenLifecycle() throws Exception {
+        String email = email();
+        var registered = post("register", Map.of("email", email, "password", PASSWORD, "displayName", "  로컬 플레이어  "));
+        assertThat(registered.statusCode()).isEqualTo(201);
+        assertThat(json(registered).get("displayName").asText()).isEqualTo("로컬 플레이어");
+        assertThat(json(registered).get("teamId").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.teams WHERE user_id = ?", Integer.class,
+                UUID.fromString(json(registered).get("userId").asText()))).isZero();
+        assertThat(post("register", Map.of("email", email(), "password", PASSWORD, "displayName", "로컬 플레이어")).statusCode()).isEqualTo(201);
+        var session = login(email);
+        assertThat(json(get("/api/v1/users/me", access(session))).get("displayName").asText()).isEqualTo("로컬 플레이어");
+        var refreshed = post("refresh", Map.of("refreshToken", refresh(session)));
+        assertThat(refreshed.statusCode()).isEqualTo(200);
+        assertThat(post("logout", Map.of("refreshToken", refresh(json(refreshed)))).statusCode()).isEqualTo(204);
+        error(get("/api/v1/users/me", access(json(refreshed))), 401, "AUTHENTICATION_REQUIRED");
+        for (String invalid : List.of("a", "a".repeat(41), "bad\nname", "bad\u200Bname"))
+            error(post("register", Map.of("email", email(), "password", PASSWORD, "displayName", invalid)), 422, "VALIDATION_FAILED");
+        error(post("register", Map.of("email", email(), "password", PASSWORD, "displayName", "새이름", "teamName", "다른이름")), 422, "VALIDATION_FAILED");
+    }
+
     private String email() {
         String value = "auth-it-" + UUID.randomUUID() + "@example.com";
         emails.add(value);

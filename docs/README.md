@@ -6,6 +6,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 
 | 분류 | 문서 | 확인할 내용 |
 | --- | --- | --- |
+| 개발 | [로컬 4인 API 전환 착수 계획](development/local4-api-migration-plan.md) | 2026-10-30 변경된 사용자 흐름, 계정 인증 전환, Jira별 브랜치·의존성·검증 범위. 구현 완료 명세와 구분 |
 | 기획 | [1차 MVP 최신 범위](planning/mvp-scope.md) | 다운로드형 앱·로그인·방·맵 선택 흐름, 기존 Web 설계와의 차이 및 담당 경계 |
 | API | [API 및 이벤트 계약 v0](api/mvp-api-contract.md) · [OpenAPI](api/openapi.yaml) | 인증·방·판·결과·랭킹 요청/응답, 로컬 모션 이벤트, 검토할 정책 |
 | 기획 | [게임 설계 v1](planning/game-design-v1.md) | 콘셉트, 공통 규칙, 노트북 1대의 2인 흐름, 후속 휴대폰·모드 범위, 미정 항목 |

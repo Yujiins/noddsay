@@ -68,6 +68,18 @@ class GoogleAuthIntegrationIT {
         assertThat(getMe(json(refreshed).get("accessToken").asText()).statusCode()).isEqualTo(401);
         assertError(register(ticket, team()), 401, "GOOGLE_FLOW_EXPIRED");
     }
+    @Test void googleLocalRegistrationDoesNotRequireATeam() throws Exception {
+        String email = email(), sub = subject();
+        var pending = ticket(sub, email);
+        var response = post("google/register", Map.of("registrationToken", pending.get("registrationToken").asText(), "displayName", "구글 플레이어"), null);
+        assertThat(response.statusCode()).isEqualTo(201);
+        var session = json(response);
+        assertThat(session.at("/user/teamId").isNull()).isTrue();
+        assertThat(session.at("/user/displayName").asText()).isEqualTo("구글 플레이어");
+        assertThat(getMe(session.get("accessToken").asText()).statusCode()).isEqualTo(200);
+        assertThat(ticket(sub, email).get("status").asText()).isEqualTo("AUTHENTICATED");
+        assertThat(post("login", Map.of("email", email, "password", PASSWORD), null).statusCode()).isEqualTo(401);
+    }
     @Test void neverAutoLinksEmailAndRequiresExistingPasswordBeforeExplicitBinding() throws Exception {
         String email = email(), sub = subject(), originalTeam = team();
         assertThat(post("register", Map.of("email", email, "password", PASSWORD, "teamName", originalTeam), null).statusCode()).isEqualTo(201);
