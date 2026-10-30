@@ -54,14 +54,14 @@ namespace Noddsay.Networking
             finally { gate.Release(); }
         }
 
-        public async Task<User> RegisterAsync(string teamName, CancellationToken ct = default)
+        public async Task<User> RegisterAsync(string displayName, CancellationToken ct = default)
         {
             await gate.WaitAsync(ct);
             try
             {
                 RequireRegistration();
                 var result = await auth.RegisterGoogleAsync(new GoogleRegisterRequest
-                    { registrationToken = registrationToken, teamName = teamName }, registrationIdentity, ct);
+                    { registrationToken = registrationToken, displayName = displayName }, registrationIdentity, ct);
                 ForgetRegistration(); return result;
             }
             catch (ApiException e) when (e.StatusCode == 409 || e.StatusCode == 422) { throw; } // Team correction or explicit linking.
