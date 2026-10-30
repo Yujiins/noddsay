@@ -34,6 +34,7 @@ namespace Noddsay.Entry
             if (Busy) return;
             SetBusy(true, "로그아웃하는 중…");
             AppSession.Google.ForgetRegistration();
+            AppSession.LocalGame.Reset(); MatchSetup.Clear();
             try { await AppSession.Auth.LogoutAsync(Token); }
             // The local session is already cleared before the server call, so a network failure still signs out here.
             catch (Exception) { }

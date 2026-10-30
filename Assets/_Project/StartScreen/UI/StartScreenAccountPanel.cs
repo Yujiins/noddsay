@@ -138,7 +138,7 @@ namespace Noddsay.StartScreen
             await session.Google.LinkAsync(password.text, ct); return "현재 계정에 Google 계정을 연결했어요. 다음부터 Google로 로그인할 수 있어요.";
         }
         private async Task<string> Logout(CancellationToken ct)
-        { session.Google.ForgetRegistration(); await session.Auth.LogoutAsync(ct); return "로그아웃했어요."; }
+        { session.Google.ForgetRegistration(); Noddsay.Core.AppSession.LocalGame.Reset(); Noddsay.Core.MatchSetup.Clear(); await session.Auth.LogoutAsync(ct); return "로그아웃했어요."; }
         private void RefreshLabel() { accountLabel.text = session && session.Auth.CurrentUser != null ? session.Auth.CurrentUser.displayName + " · 내 계정" : "로그인 / 내 계정"; }
         private static string Explain(ApiException error)
         {

@@ -5,10 +5,10 @@ namespace Noddsay.Core
     [CreateAssetMenu(fileName = "GameRules", menuName = "noddsay/Game Rules")]
     public sealed class GameRules : ScriptableObject
     {
-        [Header("MVP: two-player cooperative ranking")]
+        [Header("Local four-player game")]
         [SerializeField, Min(1)] private int playersPerTeam = 2;
-        [Tooltip("MVP uses one team; a later 2 vs 2 mode uses two teams.")]
-        [SerializeField, Min(1)] private int teamsPerRace = 1;
+        [Tooltip("Two local teams share one login account.")]
+        [SerializeField, Min(1)] private int teamsPerRace = 2;
 
         [Header("Preparation")]
         [SerializeField, Min(1)] private int calibrationStrokeCount = 3;
