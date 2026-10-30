@@ -291,7 +291,8 @@ namespace Noddsay.Editor
             existing.colors = mesh.colors;
             existing.subMeshCount = mesh.subMeshCount;
             for (int i = 0; i < mesh.subMeshCount; i++) existing.SetIndices(mesh.GetIndices(i), mesh.GetTopology(i), i, false);
-            existing.bounds = mesh.bounds;
+            // Recompute from the written vertices: copying the draft's bounds left the checkpoint bands with a zero box, so they culled.
+            existing.RecalculateBounds();
             existing.name = name;
             existing.UploadMeshData(false);
             EditorUtility.SetDirty(existing);
@@ -781,7 +782,7 @@ namespace Noddsay.Editor
         private static void BuildLowLogs(Transform parent)
         {
             float length = TropicalRiverCourse.ApproximateLength;
-            const float thickness = 1.1f;
+            const float thickness = 1.7f;
             for (int i = 0; i < TropicalRiverCourse.LowLogParameters.Length; i++)
             {
                 float t = TropicalRiverCourse.LowLogParameters[i];
@@ -796,8 +797,9 @@ namespace Noddsay.Editor
                 foreach (var collider in trunk.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                 var trigger = assembly.gameObject.AddComponent<BoxCollider>();
                 trigger.isTrigger = true;
-                trigger.center = new Vector3(0f, TropicalRiverCourse.LogClearanceHeight + 0.75f, 0f);
-                trigger.size = new Vector3(span, 1.5f, 1.8f);
+                // The trigger fills the trunk's height above the clearance, so a thicker log never opens a gap over it.
+                trigger.center = new Vector3(0f, TropicalRiverCourse.LogClearanceHeight + thickness * 0.5f, 0f);
+                trigger.size = new Vector3(span, thickness, 1.8f);
                 assembly.gameObject.AddComponent<LowLogObstacle>().Configure(t * length, TropicalRiverCourse.LogClearanceHeight);
                 // Boulders under each end so the trunk reads as wedged across the banks.
                 foreach (int side in new[] { -1, 1 })
@@ -952,24 +954,64 @@ namespace Noddsay.Editor
             }
         }
 
-        /// <summary>A rock shell over the left bend, lit by torches and glowing mushrooms.</summary>
+        /// <summary>A rock shell over the left bend, layered with low-key bioluminescent flora and butterflies.</summary>
+        [MenuItem("noddsay/Sandbox/Rebuild Cave Sanctuary Only")]
+        public static void RebuildCaveOnly()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play mode first.");
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            Transform old = Object.FindAnyObjectByType<CaveAtmosphere>()?.transform;
+            if (old == null) throw new InvalidOperationException("Cave root missing.");
+            Transform parent = old.parent;
+            Directory.CreateDirectory("Builds/CaveReview");
+            EditorSceneManager.SaveScene(scene, "Builds/CaveReview/before-sanctuary.unity", true);
+            random = new System.Random(100206); Sources.Clear(); BankColliders.Clear();
+            groundMaterial = Load<Material>(Art + "/Materials/JungleBank_Synty.mat");
+            foreach (MeshCollider bank in Object.FindObjectsByType<MeshCollider>(FindObjectsSortMode.None))
+            {
+                if (bank.name == "Left bank") BankColliders[-1] = bank;
+                if (bank.name == "Right bank") BankColliders[1] = bank;
+            }
+            Undo.DestroyObjectImmediate(old.gameObject);
+            BuildCave(parent);
+            foreach (Transform t in parent.GetComponentsInChildren<Transform>(true))
+                if (PrefabUtility.IsPartOfPrefabInstance(t)) PrefabUtility.RecordPrefabInstancePropertyModifications(t);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            foreach (string folder in new[] { Art, Settings })
+                foreach (string guid in AssetDatabase.FindAssets("", new[] { folder }))
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guid);
+                    if (!AssetDatabase.IsValidFolder(path)) AssetDatabase.SaveAssetIfDirty(AssetDatabase.LoadMainAssetAtPath(path));
+                }
+            Debug.Log("CAVE_SANCTUARY_READY");
+        }
+
         private static void BuildCave(Transform parent)
         {
-            Transform assembly = Group("Dark cave | left bend lit by torches and glowing mushrooms", parent);
+            Transform assembly = Group("Dark cave | layered bioluminescence, crystals and butterflies", parent);
             assembly.gameObject.AddComponent<CaveAtmosphere>();
             float start = TropicalRiverCourse.CaveStart, end = TropicalRiverCourse.CaveEnd;
             const int chunks = 3;
             for (int c = 0; c < chunks; c++)
             {
                 float a = Mathf.Lerp(start, end, c / (float)chunks), b = Mathf.Lerp(start, end, (c + 1) / (float)chunks);
-                MakeMesh("Cave rock shell " + (c + 1), SaveMesh(CaveShell(a, b, c == 0, c == chunks - 1), "CaveShell_" + c), new[] { groundMaterial }, assembly, true);
+                MakeMesh("Cave rock shell " + (c + 1), SaveMesh(CaveShell(a, b, c == 0, c == chunks - 1), "CaveShell_" + c), new[] { JungleCaveSanctuary.RockMaterial() }, assembly, true);
             }
-            MakeMesh("Cave hill | inside of the bend", SaveMesh(Mound(TropicalRiverCourse.CaveBendCenter, new[] { 0f, 6f, 12f, 15.5f }, new[] { 15f, 13f, 8f, 1.5f }), "Cave_Hill_Mound"),
+            // Keep the exterior hill behind the shell. Its old 15.5 m footprint buried
+            // the inner bank's planting under a 5–7 m wedge of rock.
+            MakeMesh("Cave hill | inside of the bend", SaveMesh(Mound(TropicalRiverCourse.CaveBendCenter, new[] { 0f, 4f, 7f, 10.5f }, new[] { 15f, 13f, 8f, .5f }), "Cave_Hill_Mound"),
                 new[] { groundMaterial }, assembly, true);
             Physics.SyncTransforms();
             DressCaveMouth(assembly, start, -1);
             DressCaveMouth(assembly, end, 1);
             ScatterOnDome(assembly, start, end);
+            // The package's general palette is shared with the daylight jungle; use cave-owned
+            // stone colours on the mouth framing and vines, too.
+            foreach (Transform t in assembly.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("SM_Env_Vines_", StringComparison.Ordinal))
+                    SetSharedMaterial(t.gameObject, JungleCaveSanctuary.RockMaterial());
             // Mouth and exit framing.
             foreach (int side in new[] { -1, 1 })
             {
@@ -979,53 +1021,37 @@ namespace Noddsay.Editor
             }
             float length = TropicalRiverCourse.ApproximateLength;
             float caveMetres = (end - start) * length;
-            int torches = Mathf.RoundToInt(caveMetres / 10f);
-            for (int i = 0; i <= torches; i++)
-            {
-                float t = Mathf.Lerp(start + 0.006f, end - 0.006f, i / (float)torches);
-                int side = i % 2 == 0 ? -1 : 1;
-                GameObject torch = OnBank("SM_Prop_Tiki_Torch_01", t, side, 1.3f, 3.1f, assembly);
-                torch.name = "Cave torch " + (i + 1);
-                Bounds bounds = BoundsOf(torch);
-                var fire = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Fire_01"));
-                fire.transform.SetParent(assembly, false);
-                fire.transform.position = new Vector3(bounds.center.x, bounds.max.y - 0.3f, bounds.center.z);
-                fire.transform.localScale = Vector3.one * 0.6f;
-                AddLight("Torch light " + (i + 1), fire.transform.position + Vector3.up * 0.6f, new Color(1f, 0.6f, 0.28f), 3.2f, 16f, assembly);
-                if (i % 2 == 0) OnBank("SM_Env_Rock_Cliff_0" + (1 + random.Next(3)), t + 0.004f, -side, R(0.8f, 2f), R(3.5f, 5.5f), assembly);
-            }
-            int mushrooms = Mathf.RoundToInt(caveMetres / 5f);
-            for (int i = 0; i < mushrooms; i++)
-            {
-                float t = Mathf.Lerp(start + 0.004f, end - 0.004f, (i + 0.5f) / mushrooms);
-                int side = i % 3 == 0 ? 1 : -1;
-                GameObject shroom = OnBank("SM_Gen_Env_Mushroom_0" + (1 + random.Next(3)), t, side, R(0.3f, 1.8f), R(0.8f, 1.4f), assembly);
-                shroom.name = "Glowing mushroom " + (i + 1);
-                foreach (var collider in shroom.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
-                Bounds bounds = BoundsOf(shroom);
-                AddLight("Mushroom glow " + (i + 1), new Vector3(bounds.center.x, bounds.max.y + 0.3f, bounds.center.z), new Color(0.35f, 1f, 0.78f), 1.6f, 7f, assembly);
-            }
-            int stalactites = Mathf.RoundToInt(caveMetres / 4f);
+            int stalactites = Mathf.RoundToInt(caveMetres / 2.8f);
             for (int i = 0; i < stalactites; i++)
             {
                 float t = Mathf.Lerp(start + 0.01f, end - 0.01f, (i + 0.5f) / stalactites);
-                float lateral = R(-0.6f, 0.6f) * TropicalRiverCourse.HalfWidth(t);
-                float angle = Mathf.Acos(Mathf.Clamp(lateral / (TropicalRiverCourse.HalfWidth(t) + CaveWallOffset), -1f, 1f));
-                Vector3 ceiling = CaveSurfacePoint(t, angle, false) + Vector3.up * 0.3f;
-                GameObject stalactite = PlaceHanging("SM_Gen_Env_Stalactite_0" + (1 + random.Next(4)), ceiling, R(2f, 4.5f), R(0, 360), assembly);
-                foreach (var collider in stalactite.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                float lateral = R(-0.8f, 0.8f) * TropicalRiverCourse.HalfWidth(t);
+                float angle = Mathf.Acos(lateral / (TropicalRiverCourse.HalfWidth(t) + CaveWallOffset));
+                Vector3 ceiling = CaveSurfacePoint(t, angle, false) + Vector3.up * .3f;
+                GameObject stalactite = PlaceHanging("SM_Gen_Env_Stalactite_0" + (1 + random.Next(4)), ceiling, R(1.6f, 3.6f), R(0, 360), assembly);
+                SetSharedMaterial(stalactite, JungleCaveSanctuary.RockMaterial());
+                DisableColliders(stalactite);
             }
-            for (int i = 0; i < 3; i++)
+            JungleCaveSanctuary.Build(assembly);
+        }
+
+
+        private static void SetSharedMaterial(GameObject go, Material material)
+        {
+            foreach (MeshRenderer renderer in go.GetComponentsInChildren<MeshRenderer>(true))
             {
-                float t = Mathf.Lerp(start + 0.02f, end - 0.02f, i / 2f);
-                var fireflies = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Fireflies_01"));
-                fireflies.transform.SetParent(assembly, false);
-                fireflies.transform.position = TropicalRiverCourse.Center(t) + Vector3.up * 2.5f;
+                renderer.sharedMaterials = Enumerable.Repeat(material, renderer.sharedMaterials.Length).ToArray();
+                if (PrefabUtility.IsPartOfPrefabInstance(renderer)) PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
             }
-            var beam = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_SunBeam_01"));
-            beam.transform.SetParent(assembly, false);
-            beam.transform.position = TropicalRiverCourse.Center(end + 0.004f) + Vector3.up * 7f;
-            beam.transform.localScale = Vector3.one * 1.6f;
+        }
+
+        private static void DisableColliders(GameObject go)
+        {
+            foreach (Collider collider in go.GetComponentsInChildren<Collider>(true))
+            {
+                collider.enabled = false;
+                if (PrefabUtility.IsPartOfPrefabInstance(collider)) PrefabUtility.RecordPrefabInstancePropertyModifications(collider);
+            }
         }
 
         private static Light AddLight(string name, Vector3 position, Color color, float intensity, float range, Transform parent)

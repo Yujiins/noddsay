@@ -88,8 +88,12 @@ namespace Noddsay.Gameplay
         {
             if (boat == null) return Vector3.zero;
             float since = Time.time - boat.LastSplashTime;
-            if (since < 0f || since > splashShakeSeconds) return Vector3.zero;
-            float strength = splashShakeAmplitude * (1f - since / splashShakeSeconds);
+            float strength = since < 0f || since > splashShakeSeconds ? 0f : splashShakeAmplitude * (1f - since / splashShakeSeconds);
+            // A bank bounce jolts the camera for a third of a splash.
+            float sinceBump = Time.time - boat.LastWallHitTime;
+            if (sinceBump >= 0f && sinceBump < splashShakeSeconds * 0.6f)
+                strength = Mathf.Max(strength, splashShakeAmplitude * 0.35f * (1f - sinceBump / (splashShakeSeconds * 0.6f)));
+            if (strength <= 0f) return Vector3.zero;
             return new Vector3(Mathf.PerlinNoise(Time.time * 23f, 0.3f) - 0.5f, Mathf.PerlinNoise(0.7f, Time.time * 29f) - 0.5f, 0f) * (2f * strength);
         }
 

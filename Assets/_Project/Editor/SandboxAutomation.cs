@@ -84,6 +84,8 @@ namespace Noddsay.Editor
             switch (command)
             {
                 case "state": return State();
+                case "rebuild-cave": TropicalRiverSandboxBuilder.RebuildCaveOnly(); return State();
+                case "cave-review": CaveVisualReview.Run(); return "Cave Play-mode capture started; Builds/CaveReview/report.txt";
                 case "course-report": return CourseReport();
                 case "rebuild-course": TropicalRiverSandboxBuilder.RebuildCourseKeepingPresentation(); return CourseReport() + "\n" + State();
                 case "validate": TropicalRiverSandboxBuilder.Validate(); return File.ReadAllText("Builds/Route90Preview/synty-validation.txt");

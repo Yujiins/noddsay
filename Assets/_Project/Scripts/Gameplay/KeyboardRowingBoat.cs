@@ -16,24 +16,49 @@ namespace Noddsay.Gameplay
     public sealed class KeyboardRowingBoat : MonoBehaviour
     {
         public enum OarSide { Left, Right }
+        public enum StrokeDirection { Forward, Backward }
 
-        [Header("Each key press is one stroke")]
+        [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
         [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
         [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
+        [SerializeField, Min(0f), Tooltip("Speed one backstroke adds against the heading; it also turns the boat the other way.")]
+        private float backstrokeSpeed = 0.7f;
+        [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;
         [Header("Water handling")]
         [SerializeField] private float floatingHeight = 0.03f;
         [SerializeField, Min(0f)] private float forwardDrag = 0.55f;
+        [SerializeField, Min(0f), Tooltip("Constant deceleration on top of the drag, so a coasting boat comes to a full stop instead of creeping forever.")]
+        private float restingDeceleration = 0.3f;
         [SerializeField, Min(0f)] private float sidewaysDrag = 4f;
         [SerializeField, Min(0f)] private float turnDrag = 2.5f;
         [SerializeField, Min(1f)] private float buoyancySpring = 35f;
         [SerializeField, Min(0f)] private float buoyancyDamping = 12f;
         [SerializeField, Min(0f), Tooltip("Downward speed kept when the canoe plunges into water after a fall.")]
         private float splashEntrySpeed = 6f;
+        [SerializeField, Min(0.2f), Tooltip("A boat that has come to rest out of the water (on a rock beside the plunge pool, say) returns to its checkpoint after this long.")]
+        private float strandedRecoverySeconds = 1.2f;
+        [Header("Bouncing off banks and walls")]
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the approach speed thrown back along the wall normal.")]
+        private float wallBounce = 0.55f;
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed along the wall lost in the scrape.")]
+        private float wallFriction = 0.5f;
+        [SerializeField, Min(0f), Tooltip("Slower approaches slide along the wall instead of bouncing.")]
+        private float wallBounceMinimumSpeed = 0.5f;
+        [SerializeField, Min(0f), Tooltip("A bounce pushes the boat off the wall at least this fast (never faster than it arrived), so even a slow bump is visible.")]
+        private float wallReboundMinimumSpeed = 2f;
+        [SerializeField, Min(0f), Tooltip("Sideways water drag is relaxed for this long after a bounce; otherwise a glancing rebound is damped away before it moves the hull.")]
+        private float wallReboundSeconds = 0.9f;
+        [SerializeField, Min(0f), Tooltip("Yaw kick at full speed, turning the nose away from the wall.")]
+        private float wallHitTurnDegrees = 50f;
+        [SerializeField, Min(0f), Tooltip("Strokes are ignored for this long after a bounce, so the boat is not rowed straight back in.")]
+        private float wallHitStunSeconds = 0.35f;
         [Header("Ducking under low logs (hold S)")]
-        [SerializeField, Range(0f, 1f), Tooltip("Fraction of planar speed kept after hitting a log while upright.")]
-        private float logHitSpeedFactor = 0.3f;
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed through the log thrown back upstream when the rowers hit it upright.")]
+        private float logBounce = 0.45f;
+        [SerializeField, Min(0f), Tooltip("An upright log hit pushes the boat back at least this fast (never faster than it arrived).")]
+        private float logReboundMinimumSpeed = 1.5f;
         [SerializeField, Min(0f)] private float logHitStunSeconds = 0.9f;
         [SerializeField, Tooltip("Trigger volume for the seated rowers' heads, relative to the hull.")]
         private Vector3 rowerHeadCenter = new Vector3(0f, 1.6f, -0.65f);
@@ -45,21 +70,56 @@ namespace Noddsay.Gameplay
         [SerializeField, Min(0f), Tooltip("How far behind its earned progress an escape puts the boat on the centreline.")]
         private float escapeSetback = 4f;
         [Header("Paddle visuals")]
-        [SerializeField, Min(0.01f)] private float strokeAnimationSeconds = 0.4f;
+        [SerializeField, Min(0.01f), Tooltip("One full stroke: reach to the catch, drive through the water, lift out, swing back to rest.")]
+        private float strokeAnimationSeconds = 0.7f;
+        [SerializeField, Range(0f, 80f), Tooltip("How far ahead of the rower the blade reaches at the catch, in degrees along the hull.")]
+        private float oarCatchSweep = 32f;
+        [SerializeField, Range(0f, 80f), Tooltip("How far astern the blade ends the drive.")]
+        private float oarFinishSweep = 42f;
+        [SerializeField, Range(0f, 45f), Tooltip("How far the blade is pushed down into the water through the drive.")]
+        private float oarDriveDip = 15f;
+        [SerializeField, Range(0f, 45f), Tooltip("How far the blade is lifted clear of the water on the way back.")]
+        private float oarLiftDip = 13f;
+        [SerializeField, Range(0f, 90f), Tooltip("Roll of the blade about the shaft while it swings back through the air (feathering).")]
+        private float oarFeather = 55f;
         [SerializeField] private Transform leftOar;
         [SerializeField] private Transform rightOar;
+
+        /// <summary>
+        /// Angles of one oar relative to its rest pose: sweep along the hull (+ towards the bow),
+        /// dip of the blade (+ into the water) and feather (roll about the shaft).
+        /// </summary>
+        public struct OarPose
+        {
+            public float Sweep, Dip, Feather;
+            public OarPose(float sweep, float dip, float feather) { Sweep = sweep; Dip = dip; Feather = feather; }
+            public static OarPose Lerp(OarPose a, OarPose b, float t) =>
+                new OarPose(Mathf.Lerp(a.Sweep, b.Sweep, t), Mathf.Lerp(a.Dip, b.Dip, t), Mathf.Lerp(a.Feather, b.Feather, t));
+        }
+
+        // Fractions of the stroke animation spent on each phase, in order: reach, drive, release; the rest is the recovery.
+        private const float ReachEnd = 0.15f, DriveEnd = 0.6f, ReleaseEnd = 0.72f;
 
         private Rigidbody body;
         private Vector3 startPosition;
         private Quaternion startRotation, leftRest, rightRest;
         private float leftStrokeTime = -100f, rightStrokeTime = -100f;
+        /// <summary>Where each oar was when its latest stroke began (the reach blends from there) and where it is now.</summary>
+        private OarPose leftOarFrom, rightOarFrom, leftOarPose, rightOarPose;
+        /// <summary>Strokes queued for the next physics step per oar: +1 forward, -1 backward.</summary>
         private int pendingLeft, pendingRight;
+        private StrokeDirection leftStrokeDirection, rightStrokeDirection;
+        /// <summary>Planar velocity written by the last physics step, i.e. the speed a wall is hit with.</summary>
+        private Vector3 lastPlanarVelocity;
+        private float wallHitImmunityUntil = -100f, wallReboundUntil = -100f;
         private float startedAt = -1f, finishedAt;
         private Vector3 previousPhysicsPosition;
         private float routeDistance;
         private bool leftDucking, rightDucking, keyboardDucking;
         private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
         private float escapeHoldUntil = -100f, escapeReadyAt = -100f;
+        /// <summary>How long the boat has sat still out of the water; a fall that misses the pool must not strand it.</summary>
+        private float strandedSeconds;
         private Renderer[] blinkRenderers;
         private bool[] previousRenderingOff;
         private bool blinkHidden;
@@ -70,6 +130,15 @@ namespace Noddsay.Gameplay
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
         public int LeftStrokes { get; private set; }
         public int RightStrokes { get; private set; }
+        /// <summary>Backward strokes per rower; they are included in the stroke totals above.</summary>
+        public int LeftBackstrokes { get; private set; }
+        public int RightBackstrokes { get; private set; }
+        /// <summary>Direction of the latest stroke on each side, for the oar and rower animations.</summary>
+        public StrokeDirection LeftStrokeDirection => leftStrokeDirection;
+        public StrokeDirection RightStrokeDirection => rightStrokeDirection;
+        public int WallHits { get; private set; }
+        /// <summary>When the hull last bounced off a bank or wall; the HUD flashes and the camera shakes on it.</summary>
+        public float LastWallHitTime { get; private set; } = -100f;
         public bool HasFinished { get; private set; }
         public float Progress => HasFinished ? 1f : Mathf.Clamp01(routeDistance / TropicalRiverCourse.ApproximateLength);
         public float RouteDistance => routeDistance;
@@ -103,6 +172,15 @@ namespace Noddsay.Gameplay
         public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
         public float LeftStrokePulse => StrokePulse(leftStrokeTime);
         public float RightStrokePulse => StrokePulse(rightStrokeTime);
+        /// <summary>Current oar angles relative to rest, for anything that moves with the oar.</summary>
+        public OarPose LeftOarPose => leftOarPose;
+        public OarPose RightOarPose => rightOarPose;
+        /// <summary>Rower body position that matches the oar: -1 reaching forward at the catch, +1 leaning back at the finish, 0 at rest.</summary>
+        public float LeftStrokeSwing => StrokeSwing(leftOarPose);
+        public float RightStrokeSwing => StrokeSwing(rightOarPose);
+        /// <summary>How far the blade is held up out of the water, 0 (resting or in the water) to 1 (fully lifted on the recovery).</summary>
+        public float LeftStrokeLift => StrokeLift(leftOarPose);
+        public float RightStrokeLift => StrokeLift(rightOarPose);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
         public bool IsStunned => Time.time < stunnedUntil || IsEscapeHeld;
@@ -144,6 +222,9 @@ namespace Noddsay.Gameplay
                 if (keyboard.eKey.wasPressedThisFrame) TryEscape();
                 if (keyboard.aKey.wasPressedThisFrame) TryStroke(OarSide.Left);
                 if (keyboard.dKey.wasPressedThisFrame) TryStroke(OarSide.Right);
+                // Each rower backs water with the key under their forward key: Z for the left oar, C for the right.
+                if (keyboard.zKey.wasPressedThisFrame) TryStroke(OarSide.Left, StrokeDirection.Backward);
+                if (keyboard.cKey.wasPressedThisFrame) TryStroke(OarSide.Right, StrokeDirection.Backward);
                 // Only key edges write the crouch, so motion recognition or tests can set it without the keyboard clearing it.
                 bool duck = keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed;
                 if (duck != keyboardDucking)
@@ -153,8 +234,10 @@ namespace Noddsay.Gameplay
                     SetDucking(OarSide.Right, duck);
                 }
             }
-            AnimateOar(leftOar, leftRest, leftStrokeTime, -1f);
-            AnimateOar(rightOar, rightRest, rightStrokeTime, 1f);
+            leftOarPose = EvaluateStroke(leftStrokeTime, leftStrokeDirection, leftOarFrom);
+            rightOarPose = EvaluateStroke(rightStrokeTime, rightStrokeDirection, rightOarFrom);
+            AnimateOar(leftOar, leftRest, leftOarPose, -1f);
+            AnimateOar(rightOar, rightRest, rightOarPose, 1f);
             Blink();
         }
 
@@ -220,16 +303,80 @@ namespace Noddsay.Gameplay
             return true;
         }
 
-        /// <summary>Shared entry point for keyboard input and future motion recognition. Left paddles turn right.</summary>
-        public bool TryStroke(OarSide side)
+        /// <summary>
+        /// Shared entry point for keyboard input and future motion recognition, one call per rower and
+        /// stroke. A forward left stroke turns the boat right; a backward left stroke slows it and
+        /// turns it left. Both directions share the oar's cooldown.
+        /// </summary>
+        public bool TryStroke(OarSide side, StrokeDirection direction = StrokeDirection.Forward)
         {
             if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsStunned || !IsAfloat) return false;
             float last = side == OarSide.Left ? leftStrokeTime : rightStrokeTime;
             if (Time.time - last < strokeCooldown) return false;
             if (startedAt < 0) startedAt = Time.time;
-            if (side == OarSide.Left) { leftStrokeTime = Time.time; pendingLeft++; LeftStrokes++; }
-            else { rightStrokeTime = Time.time; pendingRight++; RightStrokes++; }
+            int sign = direction == StrokeDirection.Backward ? -1 : 1;
+            if (side == OarSide.Left)
+            {
+                leftStrokeTime = Time.time; leftStrokeDirection = direction; leftOarFrom = leftOarPose; pendingLeft += sign; LeftStrokes++;
+                if (sign < 0) LeftBackstrokes++;
+            }
+            else
+            {
+                rightStrokeTime = Time.time; rightStrokeDirection = direction; rightOarFrom = rightOarPose; pendingRight += sign; RightStrokes++;
+                if (sign < 0) RightBackstrokes++;
+            }
             return true;
+        }
+
+        /// <summary>Speed change one physics step of queued strokes adds along the heading; backstrokes are weaker.</summary>
+        private float StrokeImpulse(int strokes) => strokes > 0 ? strokes * strokeSpeed : strokes * backstrokeSpeed;
+
+        private void OnCollisionEnter(Collision collision) => Bounce(collision);
+        /// <summary>A curved bank keeps touching a sliding hull; once it moves into the wall again it bounces again.</summary>
+        private void OnCollisionStay(Collision collision) => Bounce(collision);
+
+        /// <summary>
+        /// The hull hit a bank, a wall or a rock. The physics solver already stopped the boat at the
+        /// surface; this throws part of the approach speed back along the wall normal, scrubs some of
+        /// the speed along the wall, kicks the nose away from the contact and blocks strokes briefly,
+        /// so the boat visibly bounces off and slows instead of sticking to the wall.
+        /// </summary>
+        private void Bounce(Collision collision)
+        {
+            if (!Application.isPlaying || HasFinished || IsEscapeHeld || Time.time < wallHitImmunityUntil) return;
+            body = Body;
+            Vector3 normal = Vector3.zero, contact = Vector3.zero;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                ContactPoint point = collision.GetContact(i);
+                normal += point.normal;
+                contact += point.point;
+            }
+            normal = Vector3.ProjectOnPlane(normal, Vector3.up);
+            // Landing on the river bed or the plunge pool floor is not a wall.
+            if (normal.sqrMagnitude < 0.01f) return;
+            normal.Normalize();
+            contact /= Mathf.Max(1, collision.contactCount);
+            float approach = -Vector3.Dot(lastPlanarVelocity, normal);
+            if (approach < wallBounceMinimumSpeed) return;
+            Vector3 along = lastPlanarVelocity + normal * approach;
+            float rebound = Mathf.Max(approach * wallBounce, Mathf.Min(wallReboundMinimumSpeed, approach));
+            Vector3 planar = normal * rebound + along * (1f - wallFriction);
+            Vector3 velocity = body.linearVelocity;
+            body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
+            lastPlanarVelocity = planar;
+            // A contact ahead of the centre on the wall side pushes the nose away from the wall.
+            Vector3 offset = Vector3.ProjectOnPlane(contact - body.worldCenterOfMass, Vector3.up);
+            float lever = Mathf.Clamp(Vector3.Cross(offset, normal).y, -1f, 1f);
+            Vector3 spin = body.angularVelocity;
+            spin.y = lever * wallHitTurnDegrees * Mathf.Deg2Rad * Mathf.Clamp01(approach / maximumSpeed);
+            body.angularVelocity = spin;
+            stunnedUntil = Mathf.Max(stunnedUntil, Time.time + wallHitStunSeconds);
+            wallHitImmunityUntil = Time.time + 0.25f;
+            wallReboundUntil = Time.time + wallReboundSeconds;
+            pendingLeft = pendingRight = 0;
+            LastWallHitTime = Time.time;
+            WallHits++;
         }
 
         /// <summary>Crouch state per rower. Motion recognition reports each rower; the keyboard prototype sets both from S.</summary>
@@ -239,7 +386,11 @@ namespace Noddsay.Gameplay
         }
         public bool IsRowerDucking(OarSide side) => side == OarSide.Left ? leftDucking : rightDucking;
 
-        /// <summary>Called by a log trigger touching the rowers' heads. Ducked rowers pass; upright ones lose most of their speed.</summary>
+        /// <summary>
+        /// Called by a log trigger touching the rowers' heads. Ducked rowers pass underneath; upright
+        /// ones are knocked back the way they came, like hitting a wall, so the boat cannot get past
+        /// a log without ducking. The log lies across the river, so its forward axis is the course.
+        /// </summary>
         public bool StrikeLowObstacle(LowLogObstacle log)
         {
             if (!Application.isPlaying || HasFinished || IsDucking || Time.time < obstacleImmunityUntil) return false;
@@ -249,7 +400,15 @@ namespace Noddsay.Gameplay
             LastLogHitTime = Time.time;
             LogHits++;
             Vector3 velocity = body.linearVelocity;
-            body.linearVelocity = new Vector3(velocity.x * logHitSpeedFactor, velocity.y, velocity.z * logHitSpeedFactor);
+            Vector3 axis = Vector3.ProjectOnPlane(log.transform.forward, Vector3.up).normalized;
+            Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
+            float through = Vector3.Dot(planar, axis);
+            Vector3 across = planar - axis * through;
+            float rebound = Mathf.Max(Mathf.Abs(through) * logBounce, Mathf.Min(logReboundMinimumSpeed, Mathf.Abs(through)));
+            planar = axis * (-Mathf.Sign(through) * rebound) + across * (1f - wallFriction);
+            body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
+            lastPlanarVelocity = planar;
+            wallReboundUntil = Time.time + wallReboundSeconds;
             body.angularVelocity = Vector3.zero;
             pendingLeft = pendingRight = 0;
             return true;
@@ -279,8 +438,12 @@ namespace Noddsay.Gameplay
                 Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
                 Vector3 right = Vector3.Cross(Vector3.up, forward);
                 velocity = body.linearVelocity;
-                float sideways = Vector3.Dot(velocity, right) * Mathf.Exp(-sidewaysDrag * Time.fixedDeltaTime);
+                // Right after a bounce the hull slides off the wall sideways; the usual sideways drag would stop that within a few frames.
+                float lateralDrag = Time.time < wallReboundUntil ? forwardDrag : sidewaysDrag;
+                float sideways = Vector3.Dot(velocity, right) * Mathf.Exp(-lateralDrag * Time.fixedDeltaTime);
                 float ahead = Vector3.Dot(velocity, forward) * Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
+                // Exponential drag alone never reaches zero; a small constant deceleration lets the boat come to rest.
+                ahead = Mathf.MoveTowards(ahead, 0f, restingDeceleration * Time.fixedDeltaTime);
                 Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, maximumSpeed);
                 body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
@@ -291,24 +454,39 @@ namespace Noddsay.Gameplay
 
                 if (!HasFinished && !IsStunned)
                 {
-                    int strokes = pendingLeft + pendingRight;
+                    float impulse = StrokeImpulse(pendingLeft) + StrokeImpulse(pendingRight);
                     // Applying both sides in one physics step cancels the yaw exactly.
-                    Vector3 propelled = Vector3.ClampMagnitude(planar + forward * (strokeSpeed * strokes), maximumSpeed);
+                    Vector3 propelled = Vector3.ClampMagnitude(planar + forward * impulse, maximumSpeed);
+                    // Backing water is slower than rowing ahead.
+                    float astern = Vector3.Dot(propelled, forward);
+                    if (astern < -maximumReverseSpeed) propelled += forward * (-maximumReverseSpeed - astern);
                     body.AddForce(propelled - planar, ForceMode.VelocityChange);
                     body.AddTorque(Vector3.up * ((pendingLeft - pendingRight) * strokeTurnDegrees * Mathf.Deg2Rad),
                         ForceMode.VelocityChange);
+                    planar = propelled;
                 }
+                lastPlanarVelocity = planar;
                 ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
                     * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg);
             }
             else
             {
                 Vector3 velocity = body.linearVelocity;
+                lastPlanarVelocity = new Vector3(velocity.x, 0f, velocity.z);
                 IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
                 float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
                 // Nose down while falling over the plunge.
                 ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch);
+                // Landed on rock or bank instead of water: nothing can move it again, so send it back to its checkpoint.
+                strandedSeconds = velocity.sqrMagnitude < 0.09f ? strandedSeconds + Time.fixedDeltaTime : 0f;
+                if (strandedSeconds >= strandedRecoverySeconds && !HasFinished)
+                {
+                    strandedSeconds = 0f;
+                    RecoverToCourse();
+                    return;
+                }
             }
+            strandedSeconds = afloat ? 0f : strandedSeconds;
             pendingLeft = pendingRight = 0;
             UpdateRouteProgress(afloat);
             // A fallback outside the sky river recovery volume, relative to the local water level.
@@ -332,8 +510,12 @@ namespace Noddsay.Gameplay
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
             body.WakeUp();
-            pendingLeft = pendingRight = LeftStrokes = RightStrokes = LogHits = 0;
+            pendingLeft = pendingRight = LeftStrokes = RightStrokes = LeftBackstrokes = RightBackstrokes = LogHits = WallHits = 0;
             leftStrokeTime = rightStrokeTime = stunnedUntil = obstacleImmunityUntil = LastLogHitTime = LastSplashTime = -100f;
+            LastWallHitTime = wallHitImmunityUntil = wallReboundUntil = -100f;
+            leftStrokeDirection = rightStrokeDirection = StrokeDirection.Forward;
+            leftOarFrom = rightOarFrom = leftOarPose = rightOarPose = default;
+            lastPlanarVelocity = Vector3.zero;
             pitch = 0f;
             IsAirborne = false;
             startedAt = -1f;
@@ -470,6 +652,8 @@ namespace Noddsay.Gameplay
             body.linearVelocity = body.angularVelocity = Vector3.zero;
             body.WakeUp();
             pendingLeft = pendingRight = 0;
+            lastPlanarVelocity = Vector3.zero;
+            strandedSeconds = 0f;
             pitch = 0f;
             IsAirborne = false;
             RewindProgress(distance);
@@ -479,12 +663,51 @@ namespace Noddsay.Gameplay
 
         private float StrokePulse(float strokeTime) => Mathf.Clamp01(1f - (Time.time - strokeTime) / Mathf.Max(0.01f, strokeAnimationSeconds));
 
-        private void AnimateOar(Transform oar, Quaternion rest, float strokeTime, float side)
+        private float StrokeSwing(OarPose pose) => Mathf.Clamp(-pose.Sweep / Mathf.Max(1f, Mathf.Max(oarCatchSweep, oarFinishSweep)), -1f, 1f);
+        private float StrokeLift(OarPose pose) => Mathf.Clamp01(-pose.Dip / Mathf.Max(1f, oarLiftDip));
+
+        /// <summary>
+        /// One stroke as a rower makes it, in four phases: the blade lifts and reaches ahead to the
+        /// catch, drops in and drives back through the water, lifts out at the finish, then swings
+        /// back flat through the air to rest. The reach starts from wherever the oar is, so a stroke
+        /// begun mid-animation flows on instead of snapping. A backstroke runs the same path mirrored.
+        /// </summary>
+        private OarPose EvaluateStroke(float strokeTime, StrokeDirection direction, OarPose from)
+        {
+            float t = (Time.time - strokeTime) / Mathf.Max(0.01f, strokeAnimationSeconds);
+            if (t < 0f || t >= 1f) return default;
+            float mirror = direction == StrokeDirection.Backward ? -1f : 1f;
+            var catchPose = new OarPose(mirror * oarCatchSweep, -oarLiftDip * 0.35f, 0f);
+            float finishSweep = -mirror * oarFinishSweep;
+            if (t < ReachEnd)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, t / ReachEnd);
+                OarPose pose = OarPose.Lerp(from, catchPose, u);
+                // Clear the water on the way forward.
+                pose.Dip -= oarLiftDip * 0.6f * Mathf.Sin(u * Mathf.PI);
+                return pose;
+            }
+            if (t < DriveEnd)
+            {
+                float u = (t - ReachEnd) / (DriveEnd - ReachEnd);
+                // The blade drops in over the first third of the drive and the pull builds up through it.
+                float entry = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u * 3f));
+                return new OarPose(Mathf.Lerp(catchPose.Sweep, finishSweep, Mathf.SmoothStep(0f, 1f, u)), Mathf.Lerp(catchPose.Dip, oarDriveDip, entry), 0f);
+            }
+            if (t < ReleaseEnd)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, (t - DriveEnd) / (ReleaseEnd - DriveEnd));
+                return new OarPose(finishSweep, Mathf.Lerp(oarDriveDip, -oarLiftDip, u), oarFeather * u);
+            }
+            float back = Mathf.SmoothStep(0f, 1f, (t - ReleaseEnd) / (1f - ReleaseEnd));
+            return new OarPose(Mathf.Lerp(finishSweep, 0f, back), Mathf.Lerp(-oarLiftDip, 0f, back), oarFeather * (1f - back));
+        }
+
+        /// <summary>Applies the pose in the oar pivot's own axes: the blade lies along local -Z, so X dips it and Y sweeps it along the hull.</summary>
+        private static void AnimateOar(Transform oar, Quaternion rest, OarPose pose, float side)
         {
             if (oar == null) return;
-            float phase = 1f - StrokePulse(strokeTime);
-            float sweep = Mathf.Sin(phase * Mathf.PI);
-            oar.localRotation = rest * Quaternion.Euler(sweep * 28f, side * sweep * 38f, 0f);
+            oar.localRotation = rest * Quaternion.Euler(-pose.Dip, -side * pose.Sweep, side * pose.Feather);
         }
 
         private void OnDisable()
