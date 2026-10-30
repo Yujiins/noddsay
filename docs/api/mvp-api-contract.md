@@ -336,3 +336,13 @@ python scripts/validate-api-contract.py
 두 필드를 함께 보내면 정규화한 값이 같아야 하며 새 가입 경로로 처리한다.
 `teamId`/`teamName` 응답은 nullable·deprecated이다. 팀 없는 계정의 기존 방 생성은 409 `LEGACY_TEAM_REQUIRED`다.
 V12는 기존 팀명을 표시 이름으로 이관하고 팀 없는 기존 계정에는 `플레이어_`와 UUID 앞 8자를 사용한다.
+
+
+## 현재 맵 카탈로그 (S15P31A206-128)
+
+- `GET /maps`: 활성 현재 맵 목록. 각 항목은 mapId/mapVersion/name/sceneKey/rulesVersion/active/updatedAt/checkpoints.
+- `GET /maps/{mapId}`: 활성 현재 맵 상세. 없거나 비활성이면 404.
+- 체크포인트는 checkpointId(UUID), checkpointCode, sequence, type, nextCheckpointCodes. sequence/code 순서로 정렬한다.
+- 기존 버전 API는 전환 기간에만 legacy_maps에서 읽는다. 현재 maps는 map_id당 한 행이다.
+- V13은 이전 버전 전체를 legacy_maps에 보존하고 활성 우선·가장 높은 숫자 버전을 현재 맵으로 이관한다. 알 수 없는 버전 형식은 임의 선택하지 않고 마이그레이션을 중단한다.
+- 새 맵과 체크포인트는 한 트랜잭션으로 등록하고 Unity sceneKey·모든 다음 코드·규칙 버전을 확인한 뒤 active=true로 바꾼다. 실제 자료 등록은 Story125와 연계한다.
