@@ -46,6 +46,7 @@ Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`
 
 ## 문서 찾아보기
 
+- [로컬 4인 전환 작업 총정리 — 구현·DB·MR·검증·남은 작업](docs/development/local4-work-summary.md)
 - [전체 문서 안내](docs/README.md)
 - [로컬 4인 API — 계정·콘텐츠·업적·해금](docs/api/local4-api-contract.md)
 - [이전 온라인 API 계약](docs/api/mvp-api-contract.md) · [OpenAPI](docs/api/openapi.yaml)

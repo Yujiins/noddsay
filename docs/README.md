@@ -6,6 +6,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 
 | 분류 | 문서 | 확인할 내용 |
 | --- | --- | --- |
+| 인계 | [로컬 4인 전환 작업 총정리](development/local4-work-summary.md) | 구현 8개 Story·병합 이력·API·DB·Unity·검증·남은 담당 작업 |
 | API | [현재 로컬 4인 API 계약](api/local4-api-contract.md) · [OpenAPI](api/openapi.yaml) | 활성 17개 API, 업적·해금·종료 API·데이터 보존 |
 | 개발 | [Unity 로컬 4인 API 연결](development/unity-local4-api.md) | 공통 계정 세션·Google 연결·로컬 콘텐츠 연동 |
 | 개발 | [로컬 4인 API 전환 착수 계획](development/local4-api-migration-plan.md) | 2026-10-30 변경된 사용자 흐름, 계정 인증 전환, Jira별 브랜치·의존성·검증 범위. 구현 완료 명세와 구분 |
@@ -24,7 +25,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 | 협업 | [Git 협업 컨벤션](convention/git-convention.md) | 브랜치·커밋·MR·출시 절차, 부록의 브랜치 이름 전환 안내 |
 | 협업 | [Jira 협업 컨벤션](convention/jira-convention.md) | Epic·Story, 담당자·SP, 검토와 완료 조건 |
 
-새 팀원은 최신 MVP 범위와 게임 설계를 읽은 뒤 Unity 개발 안내로 현재 실행 환경을 준비하고, API 계약과 담당 Jira Story를 확인한다. 이전 Web·비로그인 문서는 새 MVP 범위에서 변경한 부분을 구분하여 읽는다.
+새 팀원은 로컬 4인 전환 작업 총정리와 현재 API 계약을 먼저 읽고 Unity 개발 안내로 실행 환경을 준비한다. 이전 온라인 MVP·Web·비로그인 문서는 현재 기획과 달라진 부분을 구분하여 읽는다.
 
 ## 문서 관리 원칙
 
