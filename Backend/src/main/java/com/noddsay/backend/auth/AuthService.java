@@ -5,10 +5,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,10 +22,9 @@ public class AuthService {
     private final Duration accessTtl;
     private final Duration refreshTtl;
     private final String dummyHash;
-    private final ApplicationEventPublisher events;
 
     public AuthService(AuthRepository repository, AuthInput input, PasswordEncoder passwords,
-            PlatformTransactionManager transactionManager, Clock clock, ApplicationEventPublisher events,
+            PlatformTransactionManager transactionManager, Clock clock,
             @Value("${app.auth.access-ttl:PT15M}") Duration accessTtl,
             @Value("${app.auth.refresh-ttl:P7D}") Duration refreshTtl) {
         if (accessTtl.isNegative() || accessTtl.isZero() || refreshTtl.compareTo(accessTtl) < 0) {
@@ -38,7 +35,6 @@ public class AuthService {
         this.passwords = passwords;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
-        this.events = events;
         this.accessTtl = accessTtl;
         this.refreshTtl = refreshTtl;
         this.dummyHash = passwords.encode(AuthTokens.generate("dummy_"));
@@ -46,19 +42,15 @@ public class AuthService {
 
     public AuthDtos.User register(AuthDtos.RegisterRequest request) {
         String email = input.email(request.email());
-        String team = AuthInput.team(request.teamName());
+        String name = AuthInput.displayName(request.displayName(), request.teamName());
         String hash = passwords.encode(AuthInput.password(request.password()));
         return transactions.execute(status -> {
             UUID userId = UUID.randomUUID();
-            UUID teamId = UUID.randomUUID();
             Instant now = now();
-            if (!repository.insertAccount(userId, email, hash, now)) {
+            if (!repository.insertAccount(userId, email, hash, name, now)) {
                 throw new ApiException(409, "EMAIL_ALREADY_EXISTS", "이미 사용 중인 이메일입니다.");
             }
-            if (!repository.insertTeam(teamId, userId, team, team.toLowerCase(Locale.ROOT))) {
-                throw new ApiException(409, "TEAM_NAME_ALREADY_EXISTS", "이미 사용 중인 팀명입니다.");
-            }
-            return new AuthDtos.User(userId, teamId, email, team, now);
+            return repository.accountById(userId).user();
         });
     }
 
@@ -162,8 +154,6 @@ public class AuthService {
 
     private void revoke(UUID sessionId, Instant now) {
         repository.revoke(sessionId, now);
-        // Story 96 can handle this synchronously in the same transaction to close only this session's rooms.
-        events.publishEvent(new AuthSessionRevoked(sessionId, now));
     }
 
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }

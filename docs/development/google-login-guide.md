@@ -1,3 +1,5 @@
+> 로컬 4인 전환 이후 최초 가입은 `displayName`을 전송하고 팀을 만들지 않는다. [현재 계약](../api/local4-api-contract.md)이 이전 팀명 설명보다 우선한다. Google Cloud 설정·PKCE·연결 정책은 유지한다.
+
 # Google 로그인 · Windows Unity
 
 - Story: S15P31A206-126

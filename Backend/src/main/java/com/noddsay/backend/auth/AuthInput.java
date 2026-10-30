@@ -33,6 +33,19 @@ final class AuthInput {
         return value;
     }
 
+    static String displayName(String displayName, String legacyTeam) {
+        if (displayName == null) return team(legacyTeam);
+        String value = Normalizer.normalize(displayName, Normalizer.Form.NFC).strip();
+        if (!validUnicode(value) || length(value) < 2 || length(value) > 40
+                || value.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) {
+            throw invalid("displayName", "표시 이름은 제어 문자 없는 2~40자여야 합니다.");
+        }
+        if (legacyTeam != null && !value.equals(team(legacyTeam))) {
+            throw invalid("displayName", "표시 이름과 이전 팀명 필드를 함께 보내면 동일해야 합니다.");
+        }
+        return value;
+    }
+
     static String password(String value) {
         if (value == null || length(value) < 12 || length(value) > 128 || !validUnicode(value)) {
             throw invalid("password", "비밀번호는 12~128 Unicode code point여야 합니다.");

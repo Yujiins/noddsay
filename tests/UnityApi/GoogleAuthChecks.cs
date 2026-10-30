@@ -15,7 +15,7 @@ static class GoogleAuthChecks
     private static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK)
         => new HttpResponseMessage(status) { Content = new StringContent(JsonConvert.SerializeObject(body)) };
     private static AuthSession Session() => new AuthSession { tokenType = "Bearer", accessToken = "test-access", refreshToken = "test-refresh",
-        user = new User { userId = "google-user", teamId = "team", teamName = "구글팀" } };
+        user = new User { userId = "google-user", displayName = "구글 계정" } };
     internal static async Task<int> Run()
     {
         Check(GoogleLoginClient.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "RFC7636 S256 vector");
@@ -37,7 +37,8 @@ static class GoogleAuthChecks
                     return Json(new GoogleExchangeResponse { status = "REGISTRATION_REQUIRED", registrationToken = "ticket", email = "google@example.com" });
                 case "/api/v1/auth/google/register":
                     Check((string)body["registrationToken"] == "ticket", "registration uses private one-use ticket");
-                    if ((string)body["teamName"] == "duplicate") return Json(new ApiError { code = "TEAM_NAME_ALREADY_EXISTS" }, HttpStatusCode.Conflict);
+                    Check(body["displayName"] != null && body["teamName"] == null, "Google registration sends displayName without a team");
+                    if ((string)body["displayName"] == "duplicate") return Json(new ApiError { code = "VALIDATION_FAILED" }, HttpStatusCode.Conflict);
                     return Json(Session(), HttpStatusCode.Created);
                 default: throw new Exception("Unexpected Google path");
             }
@@ -55,8 +56,8 @@ static class GoogleAuthChecks
         }));
         await browser;
         Check(google.RegistrationRequired && manager.CurrentUser == null && store.Load() == null, "pending registration has no game session");
-        try { await google.RegisterAsync("duplicate"); throw new Exception("expected team conflict"); } catch (ApiException e) when (e.StatusCode == 409) { }
-        Check(google.RegistrationRequired, "team conflict retains registration for correction");
+        try { await google.RegisterAsync("duplicate"); throw new Exception("expected registration conflict"); } catch (ApiException e) when (e.StatusCode == 409) { }
+        Check(google.RegistrationRequired, "registration conflict retains registration for correction");
         await google.RegisterAsync("구글팀");
         Check(manager.CurrentUser.userId == "google-user" && store.Load() == "test-refresh" && !google.RegistrationRequired, "Google session uses existing secure persistence");
 

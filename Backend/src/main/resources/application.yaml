@@ -24,10 +24,6 @@ spring:
       allow-coercion-of-scalars: false
 
 app:
-  game:
-    response-key: ${GAME_RESPONSE_KEY:}
-    min-confidence: ${GAME_MIN_CONFIDENCE:0.5}
-    max-strokes-per-second: ${GAME_MAX_STROKES_PER_SECOND:8}
   auth:
     google:
       client-id: ${GOOGLE_CLIENT_ID:}

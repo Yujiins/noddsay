@@ -45,7 +45,7 @@ class BackendIntegrationIT {
 
     @Test
     void unimplementedApisAndOperationalDetailsStayClosed() throws Exception {
-        for (String path : new String[]{"/api/v1/users/me", "/api/v1/rooms/current", "/actuator/env", "/actuator/configprops"}) {
+        for (String path : new String[]{"/api/v1/users/me", "/api/v1/maps", "/actuator/env", "/actuator/configprops"}) {
             var response = get(path);
             var body = mapper.readTree(response.body());
             assertThat(response.statusCode()).isEqualTo(401);

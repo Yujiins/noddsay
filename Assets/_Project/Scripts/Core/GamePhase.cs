@@ -1,11 +1,11 @@
 namespace Noddsay.Core
 {
-    // PC screen flow. Each phase's completion conditions are implemented later.
+    // Local screen phases. Numeric values are preserved for serialized assets.
     public enum GamePhase
     {
         Title,
-        CreateRoom,
-        Lobby,
+        AccountHome,
+        CharacterSelection,
         TrackingCheck,
         Calibration,
         Tutorial,
@@ -13,6 +13,6 @@ namespace Noddsay.Core
         Countdown,
         Race,
         Results,
-        Rankings
+        MapSelection
     }
 }
