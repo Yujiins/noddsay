@@ -28,6 +28,9 @@ namespace Noddsay.Editor
         private static float lastTime;
         private static int failures;
         private static Vector3 start, bankStart, bankDirection;
+        private static int glancingHits;
+        private static float glancingNearest;
+        private static string glancingTrace = "";
         private static bool route;
         private static readonly float[] ReferenceCadences = { .28f, .32f };
         private static readonly List<float> RouteTimes = new List<float>();
@@ -38,6 +41,7 @@ namespace Noddsay.Editor
         private static float escapeRoute, maxSubmersion, maxSubmersionProgress;
         private static Vector3 escapePosition;
         private static Renderer disabledRenderer, hiddenRenderer;
+        private static KeyboardRowingBoat.OarPose oarBefore;
         private static RigidbodyConstraints originalBoatConstraints;
         private static readonly List<int> earnedCheckpoints = new List<int>();
 
@@ -107,10 +111,34 @@ namespace Noddsay.Editor
             Add(.15f, () => Keys(Key.A, Key.D));
             Add(.3f, () => { Check(boat.LeftStrokes == 1 && boat.RightStrokes == 1 && boat.Speed > 1, "paired keyboard input propels"); Check(Mathf.Abs(Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y)) < .5f, "paired strokes cancel yaw"); coastingSpeed = boat.Speed; Keys(); });
             Add(.7f, () => { Check(boat.Speed > .1f && boat.Speed < coastingSpeed, "inertia and water drag"); Keys(Key.R); });
+            Add(.2f, () => { boat.Restart(); Keys(); boat.Body.linearVelocity = boat.transform.forward * 2.5f; coastingSpeed = boat.Speed; });
+            Add(1.5f, () => Check(boat.Speed > .2f && boat.Speed < coastingSpeed * .6f, "coasting slows gradually", "speed=" + boat.Speed.ToString("F2")));
+            Add(3f, () => { Check(boat.Speed < .01f && Vector3.Distance(start, boat.Body.position) > 1f, "coasting comes to a full stop", "speed=" + boat.Speed.ToString("F3") + " drift=" + Vector3.Distance(start, boat.Body.position).ToString("F2")); boat.Restart(); Keys(Key.Z); });
+            Add(.4f, () => { float astern = Vector3.Dot(boat.Body.linearVelocity, boat.transform.forward); Check(boat.LeftBackstrokes == 1 && boat.LeftStrokes == 1 && astern < -.2f, "Z backstroke on the left oar backs the boat up", "astern=" + astern.ToString("F2") + " back=" + boat.LeftBackstrokes); Check(Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y) < -1, "left backstroke turns left"); Check(boat.LeftStrokeDirection == KeyboardRowingBoat.StrokeDirection.Backward && boat.RightStrokeDirection == KeyboardRowingBoat.StrokeDirection.Forward, "stroke direction reported per rower"); Keys(); boat.Restart(); });
+            Add(.15f, () => Keys(Key.C));
+            Add(.4f, () => { Check(boat.RightBackstrokes == 1 && Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y) > 1, "C backstroke on the right oar turns right"); Keys(); boat.Restart(); });
+            Add(.15f, () => Keys(Key.Z, Key.C));
+            Add(.3f, () => { float astern = Vector3.Dot(boat.Body.linearVelocity, boat.transform.forward); Check(boat.LeftBackstrokes == 1 && boat.RightBackstrokes == 1 && astern < -.5f && Mathf.Abs(Mathf.DeltaAngle(initialYaw, boat.transform.eulerAngles.y)) < .5f, "paired backstrokes reverse straight", "astern=" + astern.ToString("F2")); Keys(); });
+            for (int i = 0; i < 12; i++) Add(.25f, () => { boat.TryStroke(KeyboardRowingBoat.OarSide.Left, KeyboardRowingBoat.StrokeDirection.Backward); boat.TryStroke(KeyboardRowingBoat.OarSide.Right, KeyboardRowingBoat.StrokeDirection.Backward); });
+            Add(.3f, () => { float astern = -Vector3.Dot(boat.Body.linearVelocity, boat.transform.forward); Check(astern > 1f && astern <= 3.01f, "reverse speed cap", "astern=" + astern.ToString("F2")); Keys(Key.R); });
             Add(.2f, () => { Check(boat.LeftStrokes == 0 && boat.RightStrokes == 0 && Vector3.Distance(start, boat.Body.position) < .1f && boat.Speed < .05f, "R resets pose and counters"); Keys(); Check(boat.TryStroke(KeyboardRowingBoat.OarSide.Left) && !boat.TryStroke(KeyboardRowingBoat.OarSide.Left), "per-oar cooldown"); boat.Restart(); });
+            // The oar runs a rower's four-phase stroke; sample it through one A press and photograph each phase from the chase camera.
+            Add(.3f, () => { boat.Restart(); Keys(Key.A); });
+            Add(.06f, () => { var p = boat.LeftOarPose; Check(p.Sweep > 8f && p.Dip < -2f && boat.LeftStrokeSwing < -.2f, "reach: blade lifts and swings ahead of the rower", Pose(p)); ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/stroke-1-reach.png"); });
+            Add(.22f, () => { var p = boat.LeftOarPose; Check(p.Dip > 8f && p.Sweep < 25f && p.Sweep > -40f && p.Feather == 0f, "drive: blade in the water sweeping astern", Pose(p)); ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/stroke-2-drive.png"); });
+            Add(.23f, () => { var p = boat.LeftOarPose; Check(p.Sweep < -30f && p.Dip < 0f && boat.LeftStrokeSwing > .5f, "release: blade lifts out astern", Pose(p)); ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/stroke-3-release.png"); });
+            Add(.1f, () => { var p = boat.LeftOarPose; Check(p.Sweep < -5f && p.Sweep > -41f && p.Dip < -1f && p.Feather > 5f && boat.LeftStrokeLift > .1f, "recovery: feathered blade swings back through the air", Pose(p)); ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/stroke-4-recovery.png"); });
+            Add(.25f, () => { var p = boat.LeftOarPose; Check(p.Sweep == 0f && p.Dip == 0f && p.Feather == 0f && boat.LeftStrokeSwing == 0f, "oar back at rest after the stroke", Pose(p)); Keys(); boat.Restart(); });
+            // A backstroke runs the same path mirrored: the blade reaches astern first.
+            Add(.15f, () => boat.TryStroke(KeyboardRowingBoat.OarSide.Left, KeyboardRowingBoat.StrokeDirection.Backward));
+            Add(.06f, () => { var p = boat.LeftOarPose; Check(p.Sweep < -8f && boat.LeftStrokeSwing > .2f, "backstroke reaches astern first", Pose(p)); });
+            // A stroke begun during another's drive blends from where the oar is instead of snapping to the catch.
+            Add(.19f, () => { oarBefore = boat.LeftOarPose; boat.TryStroke(KeyboardRowingBoat.OarSide.Left); });
+            Add(.04f, () => { var p = boat.LeftOarPose; Check(boat.LeftStrokes == 2 && Mathf.Abs(p.Sweep - oarBefore.Sweep) < 30f && p.Dip < oarBefore.Dip, "a stroke started mid-drive flows on instead of snapping", Pose(oarBefore) + " -> " + Pose(p)); boat.Restart(); });
             Add(.1f, () => { Check(LowLogObstacle.Instances.Count == TropicalRiverCourse.LowLogParameters.Length, "low logs registered", "count=" + LowLogObstacle.Instances.Count); PlaceBeforeFirstLog(); Keys(); });
-            Add(2.2f, () => { Check(boat.LogHits == 1 && boat.Speed < 3f && boat.LastLogHitTime > 0, "upright canoe hits the low log and slows", "hits=" + boat.LogHits + " speed=" + boat.Speed.ToString("F2")); PlaceBeforeFirstLog(); Keys(Key.S); });
-            Add(2.2f, () => { float passed = TropicalRiverCourse.Project(boat.Body.position).Distance - LowLogObstacle.Instances[0].RouteDistance; Check(boat.LogHits == 0 && boat.IsDucking && passed > 1f, "ducked canoe passes under the log", "hits=" + boat.LogHits + " ducking=" + boat.IsDucking + " passed=" + passed.ToString("F2")); Keys(); boat.Restart(); });
+            Add(2.2f, () => { float passed = TropicalRiverCourse.Project(boat.Body.position).Distance - LowLogObstacle.Instances[0].RouteDistance; Check(boat.LogHits == 1 && boat.Speed < 3f && boat.LastLogHitTime > 0 && passed < -0.5f, "upright canoe is knocked back by the low log", "hits=" + boat.LogHits + " speed=" + boat.Speed.ToString("F2") + " passed=" + passed.ToString("F2")); PlaceBeforeFirstLog(); Keys(Key.S); });
+            Add(1f, () => ScreenCapture.CaptureScreenshot("Builds/BoatPrototype/duck.png"));
+            Add(1.2f, () => { float passed = TropicalRiverCourse.Project(boat.Body.position).Distance - LowLogObstacle.Instances[0].RouteDistance; Check(boat.LogHits == 0 && boat.IsDucking && passed > 1f, "ducked canoe passes under the log", "hits=" + boat.LogHits + " ducking=" + boat.IsDucking + " passed=" + passed.ToString("F2")); Keys(); boat.Restart(); });
             Add(.1f, () => { Check(CheckpointGate.Instances.Count == TropicalRiverCourse.Checkpoints.Length, "checkpoint gates registered", "gates=" + CheckpointGate.Instances.Count); boat.Restart(); Keys(); Pair(); });
             for (int i = 0; i < 6; i++) Add(.25f, Pair);
             Add(.1f, () =>
@@ -190,7 +218,20 @@ namespace Noddsay.Editor
                 bankStart = TropicalRiverCourse.Center(t) + bankDirection * (TropicalRiverCourse.HalfWidth(t) - 4.5f) + Vector3.up * .03f;
                 boat.Body.position = bankStart; boat.Body.rotation = Quaternion.LookRotation(bankDirection); boat.Body.linearVelocity = bankDirection * 7f;
             });
-            Add(2, () => { float moved = Vector3.Dot(boat.Body.position - bankStart, bankDirection); Check(moved < 4f, "bank collider blocks hull", "moved=" + moved.ToString("F2")); float t = (TropicalRiverCourse.OpenReachStart + TropicalRiverCourse.OpenReachEnd) * .5f; boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 4) + Vector3.up; boat.Body.linearVelocity = Vector3.zero; boat.Body.angularVelocity = Vector3.zero; });
+            Add(1.2f, () => { float moved = Vector3.Dot(boat.Body.position - bankStart, bankDirection); float away = -Vector3.Dot(boat.Body.linearVelocity, bankDirection); Check(moved < 4f, "bank collider blocks hull", "moved=" + moved.ToString("F2")); Check(boat.WallHits >= 1 && away > .5f && boat.Speed < 7f && boat.LastWallHitTime > 0, "hull bounces back off the bank and slows", "hits=" + boat.WallHits + " away=" + away.ToString("F2") + " speed=" + boat.Speed.ToString("F2")); });
+            Add(.3f, () =>
+            {
+                // Glancing hit at 30 degrees: the rebound is mostly sideways to the hull and must still carry it off the bank.
+                boat.Restart(); float t = .18f; bankDirection = TropicalRiverCourse.Right(t);
+                Vector3 heading = (TropicalRiverCourse.Tangent(t) * Mathf.Cos(30f * Mathf.Deg2Rad) + bankDirection * Mathf.Sin(30f * Mathf.Deg2Rad)).normalized;
+                bankStart = TropicalRiverCourse.Center(t) + bankDirection * (TropicalRiverCourse.HalfWidth(t) - 4f) + Vector3.up * .03f;
+                boat.Body.position = bankStart; boat.Body.rotation = Quaternion.LookRotation(heading); boat.Body.linearVelocity = heading * 6f;
+                glancingHits = boat.WallHits; glancingNearest = float.MinValue; glancingTrace = "";
+            });
+            // Lateral offset from the centreline is robust to the bend in the bank; the hull must end up clearly further from the bank than where it struck.
+            for (int i = 0; i < 12; i++) Add(.15f, () => { float lateral = Mathf.Sqrt(TropicalRiverCourse.Project(boat.Body.position).SqrDistance); glancingTrace += lateral.ToString("F2") + (boat.WallHits > glancingHits ? "* " : " "); if (boat.WallHits > glancingHits && glancingNearest == float.MinValue) glancingNearest = lateral; });
+            Add(.3f, () => { float lateral = Mathf.Sqrt(TropicalRiverCourse.Project(boat.Body.position).SqrDistance); Check(boat.WallHits > glancingHits && glancingNearest != float.MinValue && lateral < glancingNearest - .5f, "glancing bank hit rebounds the hull away from the bank", "hitAt=" + glancingNearest.ToString("F2") + " now=" + lateral.ToString("F2") + " hits=" + (boat.WallHits - glancingHits) + " trace=" + glancingTrace); });
+            Add(.3f, () => { float t = (TropicalRiverCourse.OpenReachStart + TropicalRiverCourse.OpenReachEnd) * .5f; boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 4) + Vector3.up; boat.Body.linearVelocity = Vector3.zero; boat.Body.angularVelocity = Vector3.zero; });
             Add(4, () =>
             {
                 Vector3 delta = boat.Body.position - start; delta.y = 0;
@@ -198,6 +239,20 @@ namespace Noddsay.Editor
                 boat.Restart(); boat.Body.position = start + Vector3.down * 20;
             });
             Add(1.2f, CheckFallback);
+            Add(.1f, () =>
+            {
+                // Dropped onto the bank beside the river, as after a plunge that misses the pool: it must not sit there forever.
+                boat.Restart(); float t = .18f;
+                boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 3f) + Vector3.up * 3f;
+                boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+            });
+            Add(3.5f, () =>
+            {
+                Vector3 delta = boat.Body.position - start; delta.y = 0;
+                Check(boat.FallRecoveries == 1 && boat.IsAfloat && delta.magnitude < 2f && Time.time - boat.LastRespawnTime < 3.5f,
+                    "boat stranded on the bank returns to its checkpoint", "recoveries=" + boat.FallRecoveries + " afloat=" + boat.IsAfloat + " pos=" + boat.Body.position);
+                boat.Restart();
+            });
             for (int i = 0; i < 5; i++)
             {
                 Add(.15f, () => { boat.Body.position = start + Vector3.down * 20; boat.Body.linearVelocity = Vector3.down * 12; });
@@ -336,6 +391,8 @@ namespace Noddsay.Editor
         }
         private static void Add(float wait, Action action) => steps.Enqueue((wait, action));
         private static void RecordCheckpoint(int index, float elapsed) => earnedCheckpoints.Add(index);
+        private static string Pose(KeyboardRowingBoat.OarPose p) => $"sweep={p.Sweep:F1} dip={p.Dip:F1} feather={p.Feather:F1}";
+
         private static void Check(bool passed, string name, string detail = "")
         {
             if (!passed) failures++;

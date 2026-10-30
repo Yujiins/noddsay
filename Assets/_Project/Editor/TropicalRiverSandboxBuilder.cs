@@ -291,7 +291,8 @@ namespace Noddsay.Editor
             existing.colors = mesh.colors;
             existing.subMeshCount = mesh.subMeshCount;
             for (int i = 0; i < mesh.subMeshCount; i++) existing.SetIndices(mesh.GetIndices(i), mesh.GetTopology(i), i, false);
-            existing.bounds = mesh.bounds;
+            // Recompute from the written vertices: copying the draft's bounds left the checkpoint bands with a zero box, so they culled.
+            existing.RecalculateBounds();
             existing.name = name;
             existing.UploadMeshData(false);
             EditorUtility.SetDirty(existing);
@@ -781,7 +782,7 @@ namespace Noddsay.Editor
         private static void BuildLowLogs(Transform parent)
         {
             float length = TropicalRiverCourse.ApproximateLength;
-            const float thickness = 1.1f;
+            const float thickness = 1.7f;
             for (int i = 0; i < TropicalRiverCourse.LowLogParameters.Length; i++)
             {
                 float t = TropicalRiverCourse.LowLogParameters[i];
@@ -796,8 +797,9 @@ namespace Noddsay.Editor
                 foreach (var collider in trunk.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                 var trigger = assembly.gameObject.AddComponent<BoxCollider>();
                 trigger.isTrigger = true;
-                trigger.center = new Vector3(0f, TropicalRiverCourse.LogClearanceHeight + 0.75f, 0f);
-                trigger.size = new Vector3(span, 1.5f, 1.8f);
+                // The trigger fills the trunk's height above the clearance, so a thicker log never opens a gap over it.
+                trigger.center = new Vector3(0f, TropicalRiverCourse.LogClearanceHeight + thickness * 0.5f, 0f);
+                trigger.size = new Vector3(span, thickness, 1.8f);
                 assembly.gameObject.AddComponent<LowLogObstacle>().Configure(t * length, TropicalRiverCourse.LogClearanceHeight);
                 // Boulders under each end so the trunk reads as wedged across the banks.
                 foreach (int side in new[] { -1, 1 })

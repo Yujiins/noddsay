@@ -8,7 +8,7 @@ namespace Noddsay.UI
     public sealed class RowingPrototypeHud : MonoBehaviour
     {
         [SerializeField] private KeyboardRowingBoat boat;
-        private GUIStyle title, label, key, small, warning;
+        private GUIStyle title, label, key, small, warning, smallKey;
         private Vector2[] mapPoints;
         private Vector2 mapMin, mapSize;
         private Texture2D mapTexture;
@@ -57,13 +57,19 @@ namespace Noddsay.UI
             DrawCheckpointFeedback(width);
 
             float x = (width - 640) * 0.5f;
-            DrawRect(new Rect(x, 684, 640, 102), Panel);
-            DrawKey(new Rect(x + 18, 698, 52, 52), "A", "LEFT OAR", boat.LeftStrokePulse, Teal);
-            DrawKey(new Rect(x + 232, 698, 52, 52), "S", boat.IsDucking ? "DUCKING" : "HOLD: DUCK", boat.IsDucking ? 1f : 0f, Ember);
-            DrawKey(new Rect(x + 428, 698, 52, 52), "D", "RIGHT OAR", boat.RightStrokePulse, Gold);
+            DrawRect(new Rect(x, 664, 640, 128), Panel);
+            bool leftBack = boat.LeftStrokeDirection == KeyboardRowingBoat.StrokeDirection.Backward;
+            bool rightBack = boat.RightStrokeDirection == KeyboardRowingBoat.StrokeDirection.Backward;
+            DrawKey(new Rect(x + 18, 676, 52, 52), "A", "LEFT OAR", leftBack ? 0f : boat.LeftStrokePulse, Teal);
+            DrawKey(new Rect(x + 232, 676, 52, 52), "S", boat.IsDucking ? "DUCKING" : "HOLD: DUCK", boat.IsDucking ? 1f : 0f, Ember);
+            DrawKey(new Rect(x + 428, 676, 52, 52), "D", "RIGHT OAR", rightBack ? 0f : boat.RightStrokePulse, Gold);
+            // Each rower backs water with the key under their oar key.
+            DrawSmallKey(new Rect(x + 18, 736, 36, 30), "Z", "LEFT BACK", leftBack ? boat.LeftStrokePulse : 0f, Teal);
+            DrawSmallKey(new Rect(x + 428, 736, 36, 30), "C", "RIGHT BACK", rightBack ? boat.RightStrokePulse : 0f, Gold);
             string escape = boat.IsEscapeHeld ? $"E  Escape ({boat.EscapeHoldRemaining:0.0}s)"
                 : boat.EscapeCooldownRemaining > 0 ? $"E  Escape ready in {boat.EscapeCooldownRemaining:0}s" : "E  Emergency escape";
-            GUI.Label(new Rect(x + 18, 759, 600, 22), $"Tap once per stroke. Pair A + D to go straight. Hold S under logs.    {escape}    R  Restart", small);
+            GUI.Label(new Rect(x + 176, 740, 246, 22), $"{escape}    R  Restart", small);
+            GUI.Label(new Rect(x + 18, 768, 610, 22), "Tap once per stroke. Pair A + D to go straight, Z + C to back up. Stop rowing to drift to a halt. Hold S under logs.", small);
 
             if (boat.HasFinished)
             {
@@ -83,6 +89,16 @@ namespace Noddsay.UI
 
         private void DrawHazardPrompts(float width)
         {
+            float sinceBump = Time.time - boat.LastWallHitTime;
+            if (sinceBump < 1.2f && Time.time - boat.LastLogHitTime > 1.6f)
+            {
+                float alpha = Mathf.Clamp01((1.2f - sinceBump) / 0.6f);
+                DrawRect(new Rect(width / 2 - 230, 150, 460, 56), new Color(0.45f, 0.25f, 0.05f, 0.85f * alpha));
+                GUI.color = new Color(1, 1, 1, alpha);
+                GUI.Label(new Rect(width / 2 - 230, 150, 460, 56), "BOUNCED OFF THE BANK!", warning);
+                GUI.color = Color.white;
+                return;
+            }
             float sinceHit = Time.time - boat.LastLogHitTime;
             if (sinceHit < 1.6f)
             {
@@ -158,6 +174,14 @@ namespace Noddsay.UI
             DrawRect(rect, Color.Lerp(new Color(0.12f, 0.25f, 0.29f), accent, pulse));
             GUI.Label(rect, letter, key);
             GUI.Label(new Rect(rect.xMax + 14, rect.y + 15, 150, 24), text, label);
+        }
+
+        private void DrawSmallKey(Rect rect, string letter, string text, float pulse, Color accent)
+        {
+            DrawRect(rect, Color.Lerp(new Color(0.12f, 0.25f, 0.29f), accent, pulse));
+            if (smallKey == null) { smallKey = MakeStyle(17, FontStyle.Bold); smallKey.alignment = TextAnchor.MiddleCenter; }
+            GUI.Label(rect, letter, smallKey);
+            GUI.Label(new Rect(rect.xMax + 10, rect.y + 5, 150, 22), text, small);
         }
 
         private void DrawCourseMap(Rect rect)

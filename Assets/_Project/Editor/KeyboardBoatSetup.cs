@@ -21,7 +21,6 @@ namespace Noddsay.Editor
         /// scale, water line, seats, oars and the hull are measured from the model's log slab.
         /// </summary>
         public const string RaftSourcePrefab = "Assets/Low Poly Boats & Raft/Low Poly Raft/Low Poly Prefab/Low Poly Raft.prefab";
-        private const string OarSourcePrefab = "Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle/Prefabs/Props/SM_Prop_Raft_Oar_01.prefab";
         /// <summary>URP copies of the pack's Built-in Standard materials are written here.</summary>
         private const string MaterialFolder = "Assets/_Project/Art/Materials/Boats";
         /// <summary>Length of the log deck along the raft's forward axis; width follows the same planar scale.</summary>
@@ -45,8 +44,8 @@ namespace Noddsay.Editor
         public const string RiderPoseClip = "Assets/PolyOne/Free Stickman/Animation/Sitting.anim";
         /// <summary>Normalized time of the sampled pose (1 = the clip's last frame).</summary>
         private const float RiderPoseTime = 1f;
-        /// <summary>Standing height of a figure (larger than life so it reads at the chase-camera distance); seated, its head ends inside the 1.55-2.35 m head trigger with the deck 0.45 m up.</summary>
-        private const float RiderHeight = 2.2f;
+        /// <summary>Standing height of a figure (larger than life so it reads at the chase-camera distance); sat straight on the 0.45 m deck, its head still reaches the 1.55-2.35 m head trigger.</summary>
+        private const float RiderHeight = 2.85f;
         /// <summary>Yaw applied to the figure so it faces the bow (+Z); change if the pack's model faces another way.</summary>
         private const float RiderYaw = 0f;
 
@@ -174,15 +173,15 @@ namespace Noddsay.Editor
             return paths.Count > 0 ? paths[0] : null;
         }
 
-        /// <summary>Seat surface sits this far under the hip joint of the seated figure.</summary>
+        /// <summary>The deck sits this far under the hip joint of the seated figure.</summary>
         private const float HipAboveSeat = 0.08f;
         private const float SeatZ = -0.65f;
 
         /// <summary>
         /// Seats a figure: scaled so it would stand <see cref="RiderHeight"/> tall, posed with the sitting clip,
-        /// feet on the deck and centred on the seat, facing the bow. The pose sits at chair height, so one of
-        /// the raft's own barrels is copied under the hips as a seat. The pivot carrying <see cref="RaftRider"/>
-        /// is at the hips, so ducking bows the figure forward.
+        /// centred on the seat and facing the bow, with its hips straight on the deck (no seat: the lower legs
+        /// disappear into the log slab). The pivot carrying <see cref="RaftRider"/> is at the hips, so ducking
+        /// bows the figure forward.
         /// </summary>
         private static void AddRider(Transform parent, GameObject raft, KeyboardRowingBoat boat, KeyboardRowingBoat.OarSide side, string prefab, float x, float deckTop)
         {
@@ -211,12 +210,14 @@ namespace Noddsay.Editor
             float seatTop = deckTop;
             if (hips != null)
             {
+                // Drop the whole figure until its hips rest on the deck, then pivot it there.
                 Vector3 hipPosition = hips.position;
+                figure.transform.position += Vector3.down * (hipPosition.y - HipAboveSeat - deckTop);
+                hipPosition = hips.position;
                 Vector3 figurePosition = figure.transform.position;
                 pivot.position = new Vector3(pivot.position.x, hipPosition.y, hipPosition.z);
                 figure.transform.position = figurePosition;
                 seatTop = hipPosition.y - HipAboveSeat;
-                if (seatTop > deckTop + 0.1f) AddSeatBarrel(parent, raft, label, new Vector3(x, seatTop, hipPosition.z));
             }
             var rider = pivot.gameObject.AddComponent<RaftRider>();
             var serialized = new SerializedObject(rider);
@@ -251,21 +252,6 @@ namespace Noddsay.Editor
         }
 
         /// <summary>Copies one of the raft's barrels under a rower so the chair-height sitting pose has something to sit on.</summary>
-        private static void AddSeatBarrel(Transform parent, GameObject raft, string label, Vector3 seatTopCentre)
-        {
-            Renderer barrel = null;
-            foreach (var renderer in raft.GetComponentsInChildren<Renderer>(false))
-                if (renderer.name.StartsWith("Barrel", StringComparison.OrdinalIgnoreCase)) { barrel = renderer; break; }
-            if (barrel == null) { Debug.LogWarning("KEYBOARD_RAFT_RIDER: no barrel in the raft model to seat the rower on."); return; }
-            GameObject seat = Object.Instantiate(barrel.gameObject, parent);
-            seat.name = label + " seat barrel";
-            seat.transform.rotation = barrel.transform.rotation;
-            seat.transform.localScale = barrel.transform.lossyScale;
-            foreach (var collider in seat.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
-            Bounds bounds = seat.GetComponent<Renderer>().bounds;
-            seat.transform.position += seatTopCentre - new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
-        }
-
         /// <summary>The pack's own paddles lie on the deck; the game animates its own pair of oars.</summary>
         private static void HidePackPaddles(GameObject raft)
         {
@@ -417,9 +403,11 @@ namespace Noddsay.Editor
             pivot.localPosition = new Vector3(side * x, y, -0.9f);
             // Blade tilted down enough to reach the water from the raised deck.
             pivot.localRotation = Quaternion.Euler(-22f, -side * 90f, 0f);
-            var visual = AddVisual(OarSourcePrefab, pivot).transform;
+            var visual = new GameObject("Noddsay teardrop paddle").transform;
+            visual.SetParent(pivot, false);
             visual.localScale = Vector3.one * 0.65f;
             visual.localPosition = new Vector3(0f, 0f, -1.05f);
+            CarvedPaddleAsset.Configure(visual, side);
             return pivot;
         }
 
