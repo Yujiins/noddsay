@@ -346,3 +346,12 @@ V12는 기존 팀명을 표시 이름으로 이관하고 팀 없는 기존 계�
 - 기존 버전 API는 전환 기간에만 legacy_maps에서 읽는다. 현재 maps는 map_id당 한 행이다.
 - V13은 이전 버전 전체를 legacy_maps에 보존하고 활성 우선·가장 높은 숫자 버전을 현재 맵으로 이관한다. 알 수 없는 버전 형식은 임의 선택하지 않고 마이그레이션을 중단한다.
 - 새 맵과 체크포인트는 한 트랜잭션으로 등록하고 Unity sceneKey·모든 다음 코드·규칙 버전을 확인한 뒤 active=true로 바꾼다. 실제 자료 등록은 Story125와 연계한다.
+
+
+## 캐릭터 카탈로그 (S15P31A206-129)
+
+- `GET /characters`: 인증 계정의 활성 캐릭터와 unlocked/unlockedAt/unlockCondition을 반환한다.
+- 모든 로컬 슬롯은 로그인 계정의 해금 상태를 공유하며 userId 입력으로 다른 계정의 해금을 조회하지 않는다.
+- 기본 캐릭터는 isDefault=true로 허용하며 user_characters 행을 별도로 생성하지 않는다. 추가 지급은 (user_id,character_id) PK로 중복을 막는다.
+- 기존 Unity 선택창의 6개 ID를 그대로 기본 캐릭터로 등록했다. assetKey는 CharacterOption.id와 매칭한다.
+- 새 업적·해금 캐릭터의 조건은 콘텐츠 담당자가 확정해서 등록한다. 아직 정의되지 않은 목표값을 운영에 활성화하지 않는다.

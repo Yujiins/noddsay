@@ -35,6 +35,41 @@ tags:
 - name: Results
 - name: Rankings
 paths:
+  /characters:
+    get:
+      operationId: listCharacters
+      summary: listCharacters
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /maps/{mapId}:
     get:
       operationId: getCurrentMap
@@ -1762,6 +1797,78 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    CharacterList:
+      type: object
+      additionalProperties: false
+      required:
+      - characters
+      properties:
+        characters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Character'
+    Character:
+      type: object
+      additionalProperties: false
+      required:
+      - characterId
+      - name
+      - assetKey
+      - isDefault
+      - active
+      - unlocked
+      - unlockedAt
+      - unlockAchievementId
+      - unlockCondition
+      properties:
+        characterId:
+          type: string
+        name:
+          type: string
+        assetKey:
+          type: string
+        isDefault:
+          type: boolean
+        active:
+          type: boolean
+        unlocked:
+          type: boolean
+        unlockedAt:
+          type: string
+          format: date-time
+          nullable: true
+        unlockAchievementId:
+          type: string
+          nullable: true
+        unlockCondition:
+          $ref: '#/components/schemas/UnlockCondition'
+    UnlockCondition:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - description
+      - metricCode
+      - targetValue
+      - condition
+      - active
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        metricCode:
+          type: string
+        targetValue:
+          type: integer
+          format: int64
+          minimum: 1
+        condition:
+          type: object
+          additionalProperties: true
+        active:
+          type: boolean
+      nullable: true
     LocalMapList:
       type: object
       additionalProperties: false
