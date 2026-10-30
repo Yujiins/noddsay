@@ -363,3 +363,17 @@ V12는 기존 팀명을 표시 이름으로 이관하고 팀 없는 기존 계�
 - `GET /motions`: motionId/motionCode/name/description 정의. 영상·관절 좌표·프레임 이력은 전송하지 않는다.
 - durationMs=null은 시간제 효과가 아닌 경우다. 실제 지속 시간·효과·motionCode는 Unity/AI 담당자가 합의한 값을 DB에 등록한다.
 - 미확정 아이템·동작은 자동 시드하지 않는다. 빈 목록도 정상 응답이다. 실시간 효과 적용과 동작 판정은 로컬 담당이다.
+
+
+## 업적 집계와 해금 (S15P31A206-131)
+
+- `GET /users/me/achievements`: 활성 업적 정의·진행도·최초 달성 시각. 미집계 진행도는 0이다.
+- `PUT /users/me/progress-events/{eventId}`: 로컬 한 판의 요약을 한 번 제출한다. eventId는 플레이 시작 시 생성하는 UUID다.
+- 본문: mapId, mapVersion, rulesVersion, completed, itemUses[{itemId,count}], itemCounters[{itemId,count}]. 다른 계정 ID, 점수, 영상·사진, 위치·모션 프레임은 받지 않는다.
+- COMPLETED_PLAY는 completed=true마다 1, ITEM_USE/ITEM_COUNTER는 각각의 합계를 집계한다. condition은 mapId/itemId만 허용하며 COMPLETED_PLAY에 itemId를 사용할 수 없다.
+- 계정 행을 잠가 여러 세션의 동시 요청을 직렬화한다. 업적 진행도·해금·처리 영수증은 하나의 트랜잭션으로 저장한다. 진행도는 목표값에서 멈추고 최초 달성·해금 시각은 유지한다.
+- 같은 계정/eventId/본문은 처음 응답을 그대로 반환한다. 다른 본문이면 409 IDEMPOTENCY_CONFLICT. 응답 유실 재시도는 카탈로그가 바뀌어도 처리된다. 다른 신규 eventId는 새 플레이로 취급하므로 클라이언트가 재시도 때 ID를 바꾸면 안 된다.
+- progress_receipts는 계정/eventId/본문 해시/최초 응답/처리 시각만 저장한다. 경기 기록 조회 API가 없으며 원본 플레이 요약도 저장하지 않는다. 계정 삭제 외 자동 만료는 없다.
+- 제한: 본문 16KiB, 배열별 100개·중복 itemId 금지·항목당 1~1000·배열별 합계 10000, 계정별 신규 제출 분당 60개. 두 아이템 배열은 빈 배열 허용.
+- 신규 요청은 활성 맵·아이템과 현재 맵/규칙 버전을 검증한다. 구버전은 409 CONTENT_VERSION_MISMATCH, 비활성/없는 콘텐츠는 422다.
+- 이 로컬 게임의 요약은 클라이언트가 보고한 값이다. 서버가 실제 카메라 플레이를 증명하거나 부정행위를 판별하는 기능은 아니다. 재화·경쟁 랭킹 보상으로 확대하면 별도 검증 설계가 필요하다.
