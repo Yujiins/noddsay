@@ -18,6 +18,7 @@ public class RoomService {
     private final GameSupport g; private final Idempotency idem; private final ApplicationEventPublisher events;
     public RoomService(GameSupport g,Idempotency idem,ApplicationEventPublisher events) { this.g=g; this.idem=idem; this.events=events; }
     public JsonNode create(Principal p,String key) {
+        if (p.teamId() == null) throw error(409,"LEGACY_TEAM_REQUIRED");
         return idem.guarded(p,"POST /rooms",key,()->idem.run(p.userId(),"POST /rooms",key,null,false,()->{
             expire(p.userId());
             var open=g.db.queryForList("select room_id from noddsay.rooms where user_id=? and status='OPEN'",p.userId());

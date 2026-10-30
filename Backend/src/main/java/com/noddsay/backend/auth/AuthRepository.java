@@ -12,8 +12,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 class AuthRepository {
     private static final String ACCOUNT_SELECT = """
-            SELECT a.user_id, a.email, a.password_hash, a.enabled, a.created_at, t.team_id, t.name
-            FROM noddsay.accounts a JOIN noddsay.teams t USING (user_id)
+            SELECT a.user_id, a.email, a.password_hash, a.enabled, a.created_at, a.display_name, t.team_id, t.name
+            FROM noddsay.accounts a LEFT JOIN noddsay.teams t USING (user_id)
             """;
     private final JdbcTemplate jdbc;
 
@@ -26,11 +26,11 @@ class AuthRepository {
     record Access(AuthDtos.Principal principal, Instant expiresAt, Instant sessionExpiresAt,
                   Instant revokedAt, boolean enabled) {}
 
-    boolean insertAccount(UUID id, String email, String passwordHash, Instant now) {
+    boolean insertAccount(UUID id, String email, String passwordHash, String displayName, Instant now) {
         return jdbc.update("""
-                INSERT INTO noddsay.accounts (user_id, email, password_hash, created_at) VALUES (?, ?, ?, ?)
+                INSERT INTO noddsay.accounts (user_id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (email) DO NOTHING
-                """, id, email, passwordHash, Timestamp.from(now)) == 1;
+                """, id, email, passwordHash, displayName, Timestamp.from(now)) == 1;
     }
 
     boolean insertTeam(UUID id, UUID userId, String name, String key) {
@@ -90,7 +90,7 @@ class AuthRepository {
                 SELECT a.user_id, a.enabled, t.team_id, s.session_id, s.revoked_at,
                        s.expires_at AS session_expires_at, k.expires_at
                 FROM noddsay.access_tokens k JOIN noddsay.auth_sessions s USING (session_id)
-                JOIN noddsay.accounts a USING (user_id) JOIN noddsay.teams t USING (user_id)
+                JOIN noddsay.accounts a USING (user_id) LEFT JOIN noddsay.teams t USING (user_id)
                 WHERE k.token_hash = ?
                 """, (row, index) -> new Access(new AuthDtos.Principal(row.getObject("user_id", UUID.class),
                         row.getObject("team_id", UUID.class), row.getObject("session_id", UUID.class)),
@@ -100,7 +100,7 @@ class AuthRepository {
 
     private static Account account(ResultSet row, int index) throws SQLException {
         return new Account(new AuthDtos.User(row.getObject("user_id", UUID.class), row.getObject("team_id", UUID.class),
-                row.getString("email"), row.getString("name"), instant(row, "created_at")),
+                row.getString("email"), row.getString("name"), instant(row, "created_at"), row.getString("display_name")),
                 row.getString("password_hash"), row.getBoolean("enabled"));
     }
 
