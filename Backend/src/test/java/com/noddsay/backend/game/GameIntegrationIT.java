@@ -20,7 +20,7 @@ class GameIntegrationIT {
     final HttpClient http=HttpClient.newHttpClient();
     final List<UUID> users=new ArrayList<>();
     boolean originalMapActive;
-    @BeforeEach void rememberCatalogState() { originalMapActive=Boolean.TRUE.equals(g.db.queryForObject("select active from noddsay.maps where map_id='aegean-delivery' and map_version='1.0.0'",Boolean.class)); }
+    @BeforeEach void rememberCatalogState() { originalMapActive=Boolean.TRUE.equals(g.db.queryForObject("select active from noddsay.legacy_maps where map_id='aegean-delivery' and map_version='1.0.0'",Boolean.class)); }
     AuthDtos.AuthSession account() {
         String suffix=UUID.randomUUID().toString().replace("-","");
         var user=auth.register(new AuthDtos.RegisterRequest("game-"+suffix+"@example.com","Test_password_123!",suffix.substring(0,10)));
@@ -39,7 +39,7 @@ class GameIntegrationIT {
     }
     JsonNode json(HttpResponse<String> r,int status) { assertThat(r.statusCode()).as(r.body()).isEqualTo(status); return r.body().isEmpty()?null:g.parse(r.body()); }
     @AfterEach void cleanup() {
-        g.db.update("update noddsay.maps set active=? where map_id='aegean-delivery' and map_version='1.0.0'",originalMapActive);
+        g.db.update("update noddsay.legacy_maps set active=? where map_id='aegean-delivery' and map_version='1.0.0'",originalMapActive);
         for(UUID user:users) {
             g.db.update("delete from noddsay.idempotency where user_id=?",user);
             g.db.update("delete from noddsay.races where user_id=?",user);
@@ -82,7 +82,7 @@ class GameIntegrationIT {
         assertThat(MapService.compareVersions("1.10.0","1.2.99")).isPositive();
     }
     JsonNode createRace(AuthDtos.AuthSession a) throws Exception {
-        g.db.update("update noddsay.maps set active=true where map_id='aegean-delivery'");
+        g.db.update("update noddsay.legacy_maps set active=true where map_id='aegean-delivery'");
         var room=json(call("POST","/rooms",null,a,UUID.randomUUID().toString()),201);
         return json(call("POST","/rooms/"+room.get("roomId").asText()+"/races",Map.of("mapId","aegean-delivery","mapVersion","1.0.0","rulesVersion","1.0.0","clientVersion","0.1.0","platform","WINDOWS"),a,UUID.randomUUID().toString()),201);
     }

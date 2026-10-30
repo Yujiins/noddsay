@@ -12,12 +12,12 @@ public class MapService {
     private final GameSupport g;
     public MapService(GameSupport g) { this.g=g; }
     public Map<String,Object> list() {
-        return object("maps",g.db.query("select definition,active from noddsay.maps where active order by map_id,map_version",(rs,i)->definition(rs.getString(1),rs.getBoolean(2))));
+        return object("maps",g.db.query("select definition,active from noddsay.legacy_maps where active order by map_id,map_version",(rs,i)->definition(rs.getString(1),rs.getBoolean(2))));
     }
     public JsonNode get(String id,String version) {
         if(id==null || !id.matches("[a-z0-9][a-z0-9-]{0,63}")) throw error(422,"VALIDATION_FAILED");
         version(version);
-        var rows=g.db.query("select definition,active from noddsay.maps where map_id=? and map_version=?",(rs,i)->definition(rs.getString(1),rs.getBoolean(2)),id,version);
+        var rows=g.db.query("select definition,active from noddsay.legacy_maps where map_id=? and map_version=?",(rs,i)->definition(rs.getString(1),rs.getBoolean(2)),id,version);
         if(rows.isEmpty()) throw error(404,"RESOURCE_NOT_FOUND"); return rows.getFirst();
     }
     private JsonNode definition(String json,boolean active) { var n=(ObjectNode)g.parse(json); n.put("isActive",active); return n; }

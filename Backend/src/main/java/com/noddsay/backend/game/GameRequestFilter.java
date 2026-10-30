@@ -7,7 +7,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class GameRequestFilter extends OncePerRequestFilter {
     private final ApiErrorWriter errors;
     public GameRequestFilter(ApiErrorWriter errors) { this.errors=errors; }
-    @Override protected boolean shouldNotFilter(HttpServletRequest r) { return !(r.getServletPath().startsWith("/api/v1/rooms") || r.getServletPath().startsWith("/api/v1/races")) || !("POST".equals(r.getMethod()) || "PUT".equals(r.getMethod())); }
+    @Override protected boolean shouldNotFilter(HttpServletRequest r) { return !(r.getServletPath().startsWith("/api/v1/rooms") || r.getServletPath().startsWith("/api/v1/races") || r.getServletPath().startsWith("/api/v1/users/me/progress-events/")) || !("POST".equals(r.getMethod()) || "PUT".equals(r.getMethod())); }
     @Override protected void doFilterInternal(HttpServletRequest r,HttpServletResponse response,FilterChain chain) throws IOException,ServletException {
         int limit=r.getServletPath().contains("/log-batches/")?262144:16384;
         if(r.getContentLengthLong()>limit) { errors.write(r,response,413,"PAYLOAD_TOO_LARGE","요청 크기를 줄여주세요.");return; }

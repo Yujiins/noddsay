@@ -4,7 +4,7 @@ using TMPro;
 
 namespace Noddsay.Entry
 {
-    // 03 Team name: one account is one team on the backend, so the name is shown read-only for now.
+    // Serialized scene/class names remain compatible; this panel is the account home.
     public sealed class TeamNameView : EntryView
     {
         public TextMeshProUGUI signedInBadge;
@@ -15,9 +15,12 @@ namespace Noddsay.Entry
             base.OnShow();
             var user = AppSession.Auth.CurrentUser;
             if (user == null) { Flow.Show(EntryScreen.Login); return; }
-            signedInBadge.text = $"{user.teamName} 팀으로 로그인 중";
-            teamInput.text = user.teamName;
+            signedInBadge.text = $"{user.displayName ?? user.teamName} 계정으로 로그인 중";
+            teamInput.text = user.displayName ?? user.teamName;
             teamInput.readOnly = true;
+            SetLabel("Title", "함께 플레이할 준비가 됐나요?");
+            SetLabel("Team Name Caption", "로그인 계정");
+            SetLabel("Team Note", "이 계정의 해금 캐릭터를 1P~4P가 함께 사용해요");
         }
 
         public void Next()
@@ -30,6 +33,8 @@ namespace Noddsay.Entry
         {
             if (Busy) return;
             SetBusy(true, "로그아웃하는 중…");
+            AppSession.Google.ForgetRegistration();
+            AppSession.LocalGame.Reset(); MatchSetup.Clear();
             try { await AppSession.Auth.LogoutAsync(Token); }
             // The local session is already cleared before the server call, so a network failure still signs out here.
             catch (Exception) { }

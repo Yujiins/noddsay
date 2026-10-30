@@ -1,12 +1,13 @@
 using System;
 using Noddsay.Core;
+using UnityEngine;
 using Noddsay.Networking.Dtos;
 using TMPro;
 using UnityEngine.UI;
 
 namespace Noddsay.Entry
 {
-    // 02 Login: email + password (the backend signs in by email), keep-login toggle, social login placeholders.
+    // Email and Google login share the same account session.
     public sealed class LoginView : EntryView
     {
         public TMP_InputField emailInput;
@@ -18,6 +19,18 @@ namespace Noddsay.Entry
             base.OnShow();
             passwordInput.text = "";
             keepLoginToggle.SetIsOnWithoutNotify(AppSession.KeepLogin);
+            SetLabel("Subtitle", "캐릭터 해금과 업적을 저장하려면 로그인해 주세요");
+            foreach (var button in GetComponentsInChildren<Button>(true))
+            {
+                if (button.name == "Social 카카오" || button.name == "Social 싸피") button.gameObject.SetActive(false);
+                if (button.name == "Find Account")
+                    button.GetComponentInChildren<TextMeshProUGUI>().text = AppSession.Google.RegistrationRequired ? "Google 계정 연결" : "아이디·비밀번호 찾기";
+            }
+            if (AppSession.Google.RegistrationRequired)
+            {
+                emailInput.text = AppSession.Google.RegistrationEmail;
+                SetStatus("기존 계정으로 로그인한 뒤 비밀번호를 다시 입력하고 ‘Google 계정 연결’을 눌러 주세요.");
+            }
         }
 
         public void SubmitFromField(string _) => Submit();
@@ -34,9 +47,11 @@ namespace Noddsay.Entry
             try
             {
                 await AppSession.Auth.LoginAsync(new LoginRequest { email = email, password = passwordInput.text }, Token);
+                if (!this || !isActiveAndEnabled) return;
                 passwordInput.text = "";
                 SetBusy(false, "");
-                Flow.Show(EntryScreen.TeamName);
+                if (AppSession.Google.RegistrationRequired) SetStatus("로그인했어요. 비밀번호를 다시 입력하고 ‘Google 계정 연결’을 눌러 연결을 확정해 주세요.");
+                else Flow.Show(EntryScreen.TeamName);
             }
             catch (Exception e)
             {
@@ -45,9 +60,34 @@ namespace Noddsay.Entry
             }
         }
 
-        public void FindAccount() => SetStatus("아이디·비밀번호 찾기는 서버 기능이 준비되면 열려요.");
-        public void SocialLogin() => SetStatus("간편 로그인(구글·카카오·싸피)은 서버 연동 후 열려요.");
-        public void OpenSignup() => Flow.Show(EntryScreen.Signup);
-        public void Back() => Flow.Show(EntryScreen.Title);
+        public async void FindAccount()
+        {
+            if (Busy) return;
+            if (!AppSession.Google.RegistrationRequired) { SetStatus("아이디·비밀번호 찾기는 서버 기능이 준비되면 열려요."); return; }
+            if (!AppSession.IsSignedIn) { SetStatus("먼저 연결할 이메일 계정으로 로그인해 주세요."); return; }
+            SetBusy(true, "Google 계정을 연결하는 중…");
+            try
+            {
+                await AppSession.Google.LinkAsync(passwordInput.text, Token);
+                if (!this || !isActiveAndEnabled) return;
+                passwordInput.text = ""; SetBusy(false); Flow.Show(EntryScreen.TeamName);
+            }
+            catch (Exception e) { if (this && isActiveAndEnabled) SetBusy(false, Describe(e)); }
+        }
+        public async void SocialLogin()
+        {
+            if (Busy) return;
+            AppSession.KeepLogin = keepLoginToggle.isOn;
+            SetBusy(true, "브라우저에서 Google 인증 후 돌아와 주세요.");
+            try
+            {
+                await AppSession.Google.LoginAsync(Application.OpenURL, Token);
+                if (!this || !isActiveAndEnabled) return;
+                SetBusy(false); Flow.Show(AppSession.Google.RegistrationRequired ? EntryScreen.Signup : EntryScreen.TeamName);
+            }
+            catch (Exception e) { if (this && isActiveAndEnabled) SetBusy(false, Describe(e)); }
+        }
+        public void OpenSignup() { AppSession.Google.ForgetRegistration(); Flow.Show(EntryScreen.Signup); }
+        public void Back() { AppSession.Google.ForgetRegistration(); Flow.Show(EntryScreen.Title); }
     }
 }

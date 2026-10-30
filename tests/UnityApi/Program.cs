@@ -20,6 +20,17 @@ static class Program
     static async Task Main()
     {
         checks += await GoogleAuthChecks.Run();
+        checks += await Local4ApiChecks.Run();
+        var optionalDisk = new MemoryRefreshTokenStore();
+        var optionalStore = new OptionalRefreshTokenStore(optionalDisk, false);
+        await Task.Run(() => optionalStore.Save("memory-only"));
+        Check(optionalDisk.Load() == null && optionalStore.Load() == "memory-only", "keep-login off stores refresh only in memory");
+        optionalStore.SetPersistence(true);
+        Check(optionalDisk.Load() == "memory-only", "keep-login on persists current refresh");
+        optionalStore.SetPersistence(false);
+        Check(optionalDisk.Load() == null, "disabling keep-login deletes persisted refresh");
+        optionalStore.Clear();
+        Check(optionalStore.Load() == null, "logout clears optional store");
         try { new ApiClient("http://remote.example/api/v1"); throw new Exception("insecure URL accepted"); } catch (ArgumentException) { checks++; }
         int refreshes = 0, arrivals = 0;
         var both = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -145,6 +156,8 @@ static class Program
         Console.WriteLine("PASS: Unity API checks=" + checks);
         string liveUrl = Environment.GetEnvironmentVariable("NODDSAY_TEST_API_URL");
         if (!string.IsNullOrEmpty(liveUrl)) await LiveFlow.Run(liveUrl);
+        string localUrl=Environment.GetEnvironmentVariable("NODDSAY_LOCAL4_TEST_API_URL");
+        if (!string.IsNullOrEmpty(localUrl)) await LiveLocal4Flow.Run(localUrl);
     }
     sealed class Fake : HttpMessageHandler
     {

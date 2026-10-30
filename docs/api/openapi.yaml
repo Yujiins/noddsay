@@ -35,6 +35,236 @@ tags:
 - name: Results
 - name: Rankings
 paths:
+  /users/me/progress-events/{eventId}:
+    put:
+      operationId: submitProgressEvent
+      summary: submitProgressEvent
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressReceipt'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressEvent'
+  /users/me/achievements:
+    get:
+      operationId: getMyAchievements
+      summary: getMyAchievements
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AchievementList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /motions:
+    get:
+      operationId: listMotions
+      summary: listMotions
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /items:
+    get:
+      operationId: listItems
+      summary: listItems
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /characters:
+    get:
+      operationId: listCharacters
+      summary: listCharacters
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /maps/{mapId}:
+    get:
+      operationId: getCurrentMap
+      summary: getCurrentMap
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalMap'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: mapId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
   /auth/google/start:
     post:
       x-implementation-status: implemented
@@ -523,46 +753,35 @@ paths:
           $ref: '#/components/responses/Error503'
   /maps:
     get:
-      x-implementation-status: implemented
       operationId: listMaps
-      tags:
-      - Maps
-      summary: 활성 맵 목록
-      description: 각 mapId의 현재 활성 버전. sceneKey와 mapVersion/rulesVersion 리소스 호환성을 확인한다.
+      summary: listMaps
+      security:
+      - BearerAuth: []
       responses:
         '200':
-          description: 성공.
+          description: 성공
           headers:
             X-Request-Id:
-              description: 요청 추적 ID. 실패 응답의 requestId와 일치.
               schema:
                 type: string
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MapList'
-              example:
-                maps:
-                - mapId: aegean-delivery
-                  mapVersion: 1.0.0
-                  rulesVersion: 1.0.0
-                  name: 에게해 배송
-                  sceneKey: AegeanDelivery
-                  isActive: true
-                  minClientVersion: 0.1.0
-                  checkpoints:
-                  - checkpointId: CP1
-                    order: 1
-                  - checkpointId: FINISH
-                    order: 2
-                  rules:
-                    raceTimeoutMs: 300000
-                    submissionGraceMs: 30000
-                    syncWindowMs: 250
+                $ref: '#/components/schemas/LocalMapList'
+        '400':
+          $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
         '503':
@@ -1731,6 +1950,366 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    ProgressReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - eventId
+      - acceptedAt
+      - achievements
+      - unlockedCharacterIds
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+        achievements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementProgress'
+        unlockedCharacterIds:
+          type: array
+          items:
+            type: string
+    ProgressEvent:
+      type: object
+      additionalProperties: false
+      required:
+      - mapId
+      - mapVersion
+      - rulesVersion
+      - completed
+      - itemUses
+      - itemCounters
+      properties:
+        mapId:
+          type: string
+          maxLength: 64
+        mapVersion:
+          type: string
+          maxLength: 32
+        rulesVersion:
+          type: string
+          maxLength: 32
+        completed:
+          type: boolean
+        itemUses:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ItemCount'
+        itemCounters:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ItemCount'
+    ItemCount:
+      type: object
+      additionalProperties: false
+      required:
+      - itemId
+      - count
+      properties:
+        itemId:
+          type: string
+          maxLength: 64
+        count:
+          type: integer
+          minimum: 1
+          maximum: 1000
+    AchievementList:
+      type: object
+      additionalProperties: false
+      required:
+      - achievements
+      properties:
+        achievements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementProgress'
+    AchievementProgress:
+      type: object
+      additionalProperties: false
+      required:
+      - achievementId
+      - name
+      - description
+      - metricCode
+      - targetValue
+      - condition
+      - progressValue
+      - achievedAt
+      - updatedAt
+      properties:
+        achievementId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        metricCode:
+          type: string
+          enum:
+          - COMPLETED_PLAY
+          - ITEM_USE
+          - ITEM_COUNTER
+        targetValue:
+          type: integer
+          format: int64
+          minimum: 1
+        condition:
+          type: object
+          additionalProperties: true
+        progressValue:
+          type: integer
+          format: int64
+          minimum: 0
+        achievedAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ItemList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+    Item:
+      type: object
+      additionalProperties: false
+      required:
+      - itemId
+      - name
+      - effectType
+      - targetType
+      - durationMs
+      - active
+      - motionRules
+      properties:
+        itemId:
+          type: string
+        name:
+          type: string
+        effectType:
+          type: string
+        targetType:
+          type: string
+          enum:
+          - SELF_TEAM
+          - OPPONENT_TEAM
+        durationMs:
+          type: integer
+          minimum: 0
+          nullable: true
+        active:
+          type: boolean
+        motionRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemMotionRule'
+    ItemMotionRule:
+      type: object
+      additionalProperties: false
+      required:
+      - motionId
+      - motionCode
+      - purpose
+      properties:
+        motionId:
+          type: string
+        motionCode:
+          type: string
+        purpose:
+          type: string
+          enum:
+          - USE
+          - COUNTER
+    MotionList:
+      type: object
+      additionalProperties: false
+      required:
+      - motions
+      properties:
+        motions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Motion'
+    Motion:
+      type: object
+      additionalProperties: false
+      required:
+      - motionId
+      - motionCode
+      - name
+      - description
+      properties:
+        motionId:
+          type: string
+        motionCode:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+    CharacterList:
+      type: object
+      additionalProperties: false
+      required:
+      - characters
+      properties:
+        characters:
+          type: array
+          items:
+            $ref: '#/components/schemas/Character'
+    Character:
+      type: object
+      additionalProperties: false
+      required:
+      - characterId
+      - name
+      - assetKey
+      - isDefault
+      - active
+      - unlocked
+      - unlockedAt
+      - unlockAchievementId
+      - unlockCondition
+      properties:
+        characterId:
+          type: string
+        name:
+          type: string
+        assetKey:
+          type: string
+        isDefault:
+          type: boolean
+        active:
+          type: boolean
+        unlocked:
+          type: boolean
+        unlockedAt:
+          type: string
+          format: date-time
+          nullable: true
+        unlockAchievementId:
+          type: string
+          nullable: true
+        unlockCondition:
+          $ref: '#/components/schemas/UnlockCondition'
+    UnlockCondition:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - description
+      - metricCode
+      - targetValue
+      - condition
+      - active
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        metricCode:
+          type: string
+        targetValue:
+          type: integer
+          format: int64
+          minimum: 1
+        condition:
+          type: object
+          additionalProperties: true
+        active:
+          type: boolean
+      nullable: true
+    LocalMapList:
+      type: object
+      additionalProperties: false
+      required:
+      - maps
+      properties:
+        maps:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalMap'
+    LocalMap:
+      type: object
+      additionalProperties: false
+      required:
+      - mapId
+      - mapVersion
+      - name
+      - sceneKey
+      - rulesVersion
+      - active
+      - updatedAt
+      - checkpoints
+      properties:
+        mapId:
+          type: string
+          maxLength: 64
+        mapVersion:
+          type: string
+          maxLength: 32
+        name:
+          type: string
+          maxLength: 80
+        sceneKey:
+          type: string
+          maxLength: 128
+        rulesVersion:
+          type: string
+          maxLength: 32
+        active:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        checkpoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalCheckpoint'
+    LocalCheckpoint:
+      type: object
+      additionalProperties: false
+      required:
+      - checkpointId
+      - checkpointCode
+      - sequence
+      - type
+      - nextCheckpointCodes
+      properties:
+        checkpointId:
+          type: string
+          format: uuid
+        checkpointCode:
+          type: string
+          maxLength: 64
+        sequence:
+          type: integer
+          minimum: 0
+        type:
+          type: string
+          enum:
+          - START
+          - CHECKPOINT
+          - FINISH
+          - BRANCH
+        nextCheckpointCodes:
+          type: array
+          items:
+            type: string
     GoogleStartRequest:
       type: object
       additionalProperties: false
