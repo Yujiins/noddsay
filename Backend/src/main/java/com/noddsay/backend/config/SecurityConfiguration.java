@@ -29,6 +29,7 @@ public class SecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new BearerAuthenticationFilter(auth, errors), AnonymousAuthenticationFilter.class)
+                .addFilterBefore(new com.noddsay.backend.game.RetiredGameApiFilter(errors), BearerAuthenticationFilter.class)
                 .addFilterBefore(new AuthRequestFilter(limiter, errors), BearerAuthenticationFilter.class)
                 .addFilterAfter(new com.noddsay.backend.game.GameRequestFilter(errors), BearerAuthenticationFilter.class)
                 .authorizeHttpRequests(access -> access
@@ -36,11 +37,12 @@ public class SecurityConfiguration {
                                 "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/characters").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/motions").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users/me/achievements").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/progress-events/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/google/link").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/leaderboards").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()
-                        .requestMatchers("/api/v1/rooms", "/api/v1/rooms/**").authenticated()
-                        .requestMatchers("/api/v1/races/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/maps", "/api/v1/maps/**").authenticated()
                         // Enable other APIs only when their authorization is implemented.
                         .anyRequest().denyAll())

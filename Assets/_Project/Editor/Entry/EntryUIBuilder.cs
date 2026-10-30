@@ -89,7 +89,7 @@ namespace Noddsay.Entry.Editor
             RectTransform panel = Panel("02 Login", root, new Vector2(760, 940), out RectTransform card);
             var view = panel.gameObject.AddComponent<LoginView>();
             StartUI.Label("Title", card, "로그인", new Vector2(0, 400), new Vector2(600, 60), 46, StartUI.Navy, true);
-            StartUI.Label("Subtitle", card, "기록을 랭킹에 남기려면 로그인해 주세요", new Vector2(0, 345), new Vector2(640, 40), 24, Muted, false);
+            StartUI.Label("Subtitle", card, "캐릭터 해금과 업적을 저장하려면 로그인해 주세요", new Vector2(0, 345), new Vector2(640, 40), 24, Muted, false);
             view.emailInput = Field(card, "Email", "이메일", "example@email.com", new Vector2(0, 240), 600, TMP_InputField.ContentType.EmailAddress);
             view.passwordInput = Field(card, "Password", "비밀번호", "비밀번호", new Vector2(0, 110), 600, TMP_InputField.ContentType.Password);
             view.keepLoginToggle = Check("Keep Login", card, "로그인 유지", new Vector2(-190, 30), 220);
@@ -99,10 +99,10 @@ namespace Noddsay.Entry.Editor
             StartUI.Label("Social Divider", card, "간편 로그인", new Vector2(0, -145), new Vector2(200, 34), 21, Muted, false);
             Rule(card, new Vector2(-200, -145));
             Rule(card, new Vector2(200, -145));
-            string[] providers = { "구글", "카카오", "싸피" };
+            string[] providers = { "구글" };
             for (int i = 0; i < providers.Length; i++)
             {
-                Button social = StartUI.CreateButton("Social " + providers[i], card, providers[i], new Vector2(-205 + 205 * i, -215),
+                Button social = StartUI.CreateButton("Social " + providers[i], card, providers[i], new Vector2(0, -215),
                     new Vector2(190, 64), Color.white, new Color(.92f, .95f, .95f), 24);
                 UnityEventTools.AddPersistentListener(social.onClick, view.SocialLogin);
             }
@@ -126,13 +126,13 @@ namespace Noddsay.Entry.Editor
             RectTransform panel = Panel("02-1 Signup", root, new Vector2(1160, 960), out RectTransform card);
             var view = panel.gameObject.AddComponent<SignupView>();
             StartUI.Label("Title", card, "회원가입", new Vector2(0, 420), new Vector2(600, 60), 46, StartUI.Navy, true);
-            StartUI.Label("Subtitle", card, "한 번 가입하면 팀 기록이 계속 쌓여요", new Vector2(0, 368), new Vector2(700, 40), 24, Muted, false);
+            StartUI.Label("Subtitle", card, "한 계정으로 로컬 4명이 해금 캐릭터를 공유해요", new Vector2(0, 368), new Vector2(700, 40), 24, Muted, false);
 
             const float left = -275, right = 275, width = 500;
             view.emailInput = Field(card, "Email", "이메일", "example@email.com", new Vector2(left, 255), width, TMP_InputField.ContentType.EmailAddress);
             Hint(card, "Email Hint", "로그인할 때 이 이메일을 써요", new Vector2(left, 200), width);
-            view.teamInput = Field(card, "Team Name", "팀명", "예: 노젓는싸피생", new Vector2(right, 255), width, TMP_InputField.ContentType.Standard);
-            view.teamInput.characterLimit = 10;
+            view.teamInput = Field(card, "Team Name", "표시 이름", "예: 노디플레이어", new Vector2(right, 255), width, TMP_InputField.ContentType.Standard);
+            view.teamInput.characterLimit = 80;
             view.teamHint = Hint(card, "Team Hint", "", new Vector2(right, 200), width);
             view.passwordInput = Field(card, "Password", "비밀번호", "비밀번호", new Vector2(left, 100), width, TMP_InputField.ContentType.Password);
             view.passwordHint = Hint(card, "Password Hint", "", new Vector2(left, 45), width);
@@ -144,7 +144,7 @@ namespace Noddsay.Entry.Editor
             view.termsToggle = Check("Terms", agreements, "[필수] 이용약관에 동의합니다", new Vector2(-50, 75), 900);
             view.privacyToggle = Check("Privacy", agreements, "[필수] 개인정보 수집·이용에 동의합니다", new Vector2(-50, 25), 900);
             view.ageToggle = Check("Age", agreements, "[필수] 만 14세 이상입니다", new Vector2(-50, -25), 900);
-            Hint(agreements, "Camera Notice", "카메라 영상은 서버로 보내지 않아요. 기록에는 관절 좌표만 써요.", new Vector2(0, -78), 900);
+            Hint(agreements, "Camera Notice", "카메라·모션은 노트북에서 처리하고 사진은 결과 화면에서만 저장해요.", new Vector2(0, -78), 900);
 
             Button submit = StartUI.CreateButton("Signup", card, "가입하기", new Vector2(0, -305), new Vector2(600, 84), Yellow, Amber, 34);
             view.statusText = Status(card, new Vector2(0, -395), 900);
@@ -169,10 +169,10 @@ namespace Noddsay.Entry.Editor
             StartUI.Surface(badge, StartUI.Cream, new Color(.95f, .89f, .72f), 28, true);
             view.signedInBadge = StartUI.Label("Label", badge, "", Vector2.zero, new Vector2(330, 40), 22, StartUI.Navy, false);
 
-            StartUI.Label("Title", card, "팀 이름을 확인해 주세요", new Vector2(0, 250), new Vector2(700, 60), 44, StartUI.Navy, true);
-            view.teamInput = Field(card, "Team Name", "팀명", "", new Vector2(0, 130), 640, TMP_InputField.ContentType.Standard);
+            StartUI.Label("Title", card, "함께 플레이할 준비가 됐나요?", new Vector2(0, 250), new Vector2(700, 60), 44, StartUI.Navy, true);
+            view.teamInput = Field(card, "Team Name", "로그인 계정", "", new Vector2(0, 130), 640, TMP_InputField.ContentType.Standard);
             view.teamInput.readOnly = true;
-            StartUI.Label("Team Note", card, "가입할 때 정한 팀명으로 랭킹에 올라가요", new Vector2(0, 60), new Vector2(640, 36), 22, Muted, false);
+            StartUI.Label("Team Note", card, "이 계정의 해금 캐릭터를 1P~4P가 함께 사용해요", new Vector2(0, 60), new Vector2(640, 36), 22, Muted, false);
             Button next = StartUI.CreateButton("Next", card, "다음  ▶", new Vector2(0, -50), new Vector2(420, 92), Yellow, Amber, 36);
             Button logout = Link("Logout", card, "다른 계정으로 로그인", new Vector2(0, -155), new Vector2(300, 48));
             view.statusText = Status(card, new Vector2(0, -235), 700);

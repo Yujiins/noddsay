@@ -9,6 +9,6 @@ namespace Noddsay.Networking.Dtos
         public AuthSession session;
         [Newtonsoft.Json.JsonIgnore] internal long localIdentityVersion;
     }
-    public sealed class GoogleRegisterRequest { public string registrationToken, teamName; }
+    public sealed class GoogleRegisterRequest { public string registrationToken, displayName; }
     public sealed class GoogleLinkRequest { public string registrationToken, password; }
 }

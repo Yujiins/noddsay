@@ -26,7 +26,7 @@ public class GameSupport {
     public Instant now() { return clock.instant(); }
     public <T> T write(Principal p, Supplier<T> action) {
         return tx.execute(status -> {
-            // Match AuthService's session-first lock order so logout cannot race a new room/race.
+            // Match AuthService's session-first lock order so logout cannot race an achievement update.
             var sessions=db.queryForList("select revoked_at,expires_at from noddsay.auth_sessions where session_id=? and user_id=? for update",p.sessionId(),p.userId());
             if(sessions.isEmpty() || sessions.getFirst().get("revoked_at")!=null || !((java.sql.Timestamp)sessions.getFirst().get("expires_at")).toInstant().isAfter(now()))
                 throw error(401,"AUTHENTICATION_REQUIRED");

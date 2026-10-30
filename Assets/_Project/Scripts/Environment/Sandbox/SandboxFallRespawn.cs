@@ -52,9 +52,18 @@ namespace Noddsay.EnvironmentSandbox
         /// </summary>
         public bool TryRespawn(Rigidbody body)
         {
-            if (body == null || body.isKinematic || respawnPoint == null) return false;
+            if (body == null || body.isKinematic) return false;
             float now = Time.unscaledTime;
             if (body == lastRespawnedBody && now < nextAllowedRespawnTime) return false;
+            // The rowing boat knows its last checkpoint; the anchor only serves other bodies.
+            if (body.TryGetComponent(out Noddsay.Gameplay.KeyboardRowingBoat boat))
+            {
+                boat.RecoverToCourse();
+                lastRespawnedBody = body;
+                nextAllowedRespawnTime = now + retriggerCooldownSeconds;
+                return true;
+            }
+            if (respawnPoint == null) return false;
 
             body.position = respawnPoint.position;
             body.rotation = respawnPoint.rotation;

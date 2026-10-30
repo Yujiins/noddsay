@@ -3,8 +3,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/maps")
 public class MapController {
-    private final MapService maps;
-    public MapController(MapService maps) { this.maps=maps; }
-    @GetMapping Object list() { return maps.list(); }
-    @GetMapping("/{id}/versions/{version}") Object get(@PathVariable String id,@PathVariable String version) { return maps.get(id,version); }
+    private final LocalMapCatalog catalog;
+    public MapController(LocalMapCatalog catalog) { this.catalog=catalog; }
+    @GetMapping Object list() { return catalog.list(); }
+    @GetMapping("/{id}") Object current(@PathVariable String id) { return catalog.get(id); }
 }

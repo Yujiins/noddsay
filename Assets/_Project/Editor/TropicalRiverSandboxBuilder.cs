@@ -14,16 +14,20 @@ using Object = UnityEngine.Object;
 
 namespace Noddsay.Editor
 {
-    /// <summary>Builds the rowing sandbox from the purchased Synty package. Vendor assets remain intact.</summary>
+    /// <summary>Builds the rowing sandbox from the purchased Synty packages. Vendor assets remain intact.</summary>
     public static class TropicalRiverSandboxBuilder
     {
         public const string ScenePath = "Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity";
         private const string Vendor = "Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle";
+        private const string Generic = "Assets/Synty/PolygonGeneric";
+        private const string Core = "Assets/Synty/PNB_Core";
         private const string Art = "Assets/_Project/Art/Maps/JungleRiver";
         private const string Prefabs = "Assets/_Project/Prefabs/Environment/JungleRiver";
         private const string Settings = "Assets/_Project/Settings/JungleRiver";
+        private const float SideCascadeLeft = 0.2f, SideCascadeRight = 0.962f;
+        private static readonly string[] SearchFolders = { Vendor, Generic, Core };
         private static System.Random random;
-        private static Material riverMaterial, sandMaterial, groundMaterial, waterfallMaterial;
+        private static Material riverMaterial, caveRiverMaterial, sandMaterial, groundMaterial, waterfallMaterial;
         private static readonly Dictionary<string, GameObject> Sources = new Dictionary<string, GameObject>();
         private static readonly Dictionary<int, MeshCollider> BankColliders = new Dictionary<int, MeshCollider>();
 
@@ -93,6 +97,7 @@ namespace Noddsay.Editor
             sandMaterial = Load<Material>(Art + "/Materials/SandBank_Synty.mat");
             groundMaterial = Load<Material>(Art + "/Materials/JungleBank_Synty.mat");
             waterfallMaterial = Load<Material>(Art + "/Materials/Waterfall_Synty.mat");
+            caveRiverMaterial = EnsureCaveRiverMaterial();
             foreach (GameObject oldRoot in scene.GetRootGameObjects())
                 if (oldRoot.name.StartsWith("JUNGLE RIVER", StringComparison.Ordinal))
                     Undo.DestroyObjectImmediate(oldRoot);
@@ -130,17 +135,24 @@ namespace Noddsay.Editor
                 if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
             }
             Transform root = Group("JUNGLE RIVER | Synty environment sandbox");
-            Transform course = Group("01 River course and exposed crossing", root);
+            Transform course = Group("01 River course with height profile", root);
             Transform rocks = Group("02 Synty shoreline and cliffs", root);
             Transform jungle = Group("03 Synty jungle canopy and understory", root);
             Transform landmarks = Group("04 Waterfalls and route landmarks", root);
             Transform distant = Group("05 Distant jungle", root);
             Transform route = Group("06 Course reference and fall recovery", root);
+            Transform hazards = Group("07 Low logs and uphill rapids", root);
+            Transform cave = Group("08 Plunge waterfall and dark cave", root);
+            Transform markers = Group("09 Signs and future gameplay markers", root);
 
-            Mesh waterMesh = SaveMesh(Ribbon(0.03f, 0.18f), "RiverSurface_90s");
-            Mesh bedMesh = SaveMesh(Ribbon(-3.5f, -0.18f), "Riverbed_UnrailedCrossing");
-            MakeMesh("Flowing river | Synty Water River", waterMesh, new[] { riverMaterial }, course);
-            MakeMesh("Riverbed | open crossing has no side barrier", bedMesh, new[] { sandMaterial }, course, true);
+            Mesh waterMesh = SaveMesh(Ribbon(0.03f, 0.18f, -0.07f, TropicalRiverCourse.CaveStart), "RiverSurface_90s");
+            Mesh caveWaterMesh = SaveMesh(Ribbon(0.03f, 0.18f, TropicalRiverCourse.CaveStart, TropicalRiverCourse.CaveEnd), "RiverSurface_Cave");
+            Mesh finishWaterMesh = SaveMesh(Ribbon(0.03f, 0.18f, TropicalRiverCourse.CaveEnd, 1.08f), "RiverSurface_Finish");
+            Mesh bedMesh = SaveMesh(Ribbon(-3.5f, -0.18f, -0.07f, 1.08f), "Riverbed_UnrailedCrossing");
+            MakeMesh("Flowing river | launch to cave mouth", waterMesh, new[] { riverMaterial }, course);
+            MakeMesh("Cave river | darker water", caveWaterMesh, new[] { caveRiverMaterial }, course);
+            MakeMesh("Finish cove river", finishWaterMesh, new[] { riverMaterial }, course);
+            MakeMesh("Riverbed | sky river has no side barrier", bedMesh, new[] { sandMaterial }, course, true);
             for (int side = -1; side <= 1; side += 2)
             {
                 Mesh bank = SaveMesh(BankMesh(side), side < 0 ? "Bank_Left" : "Bank_Right");
@@ -150,10 +162,16 @@ namespace Noddsay.Editor
                 PopulateShore(side, rocks, jungle, distant);
             }
             Mesh skirt = SaveMesh(CrossingSkirt(), "Crossing_StoneUnderside");
-            MakeMesh("Stone underneath the exposed waterway", skirt, new[] { groundMaterial }, course);
-            BuildWaterfall(0.18f, -1, 12, landmarks);
-            BuildWaterfall(0.9f, 1, 10, landmarks);
+            MakeMesh("Stone underneath the sky river", skirt, new[] { groundMaterial }, course);
+            BuildWaterfall(SideCascadeLeft, -1, 12, landmarks);
+            BuildWaterfall(SideCascadeRight, 1, 10, landmarks);
             BuildLandmarks(landmarks);
+            BuildLowLogs(hazards);
+            BuildRapids(hazards);
+            BuildPlunge(cave);
+            BuildCave(cave);
+            BuildSignsAndMarkers(markers);
+            BuildCheckpointGates(markers);
             ConfigureRecovery(route);
             JungleRiverFoliageMaterials.Apply(root, false);
             JungleRiverVegetationPolish.Polish(root, false);
@@ -196,6 +214,7 @@ namespace Noddsay.Editor
             river.SetFloat("_OceanWaveFrequency", 10);
             river.SetFloat("_Ocean_Wave_Speed", 1.1f);
             riverMaterial = Save(river, Art + "/Materials/River_Synty.mat");
+            caveRiverMaterial = Save(CaveRiverVariant(riverMaterial), Art + "/Materials/River_Cave_Synty.mat");
             var waterfall = new Material(Load<Material>(Vendor + "/Materials/Water_Waterfall.mat")) { name = "Waterfall_Synty" };
             waterfall.SetFloat("_Normal_Tiling", 2);
             waterfall.SetFloat("_Normal_Intensity", 0.25f);
@@ -223,6 +242,29 @@ namespace Noddsay.Editor
                 sand.SetTexture("_Triplanar_Normal_Texture_" + axis, normal);
             }
             sandMaterial = Save(sand, Art + "/Materials/SandBank_Synty.mat");
+        }
+
+        private static Material CaveRiverVariant(Material source)
+        {
+            var cave = new Material(source) { name = "River_Cave_Synty" };
+            cave.SetColor("_Shallow_Color", new Color(0.05f, 0.14f, 0.16f, 1));
+            cave.SetColor("_Deep_Color", new Color(0.02f, 0.07f, 0.1f, 1));
+            cave.SetColor("_Very_Deep_Color", new Color(0.01f, 0.04f, 0.06f, 1));
+            cave.SetFloat("_Enable_Ocean_Wave", 0);
+            cave.SetFloat("_Smoothness", 0.85f);
+            cave.SetFloat("_Normal_Intensity", 0.25f);
+            return cave;
+        }
+
+        /// <summary>The course-only rebuild never regenerates vendor-derived materials, so create the cave water once.</summary>
+        private static Material EnsureCaveRiverMaterial()
+        {
+            string path = Art + "/Materials/River_Cave_Synty.mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+            Material cave = CaveRiverVariant(riverMaterial);
+            AssetDatabase.CreateAsset(cave, path);
+            return cave;
         }
 
         private static Texture2D FindTexture(string name)
@@ -282,7 +324,9 @@ namespace Noddsay.Editor
             if (t > 1) return TropicalRiverCourse.Center(1) + TropicalRiverCourse.Tangent(1) * ((t - 1) * TropicalRiverCourse.ApproximateLength);
             return TropicalRiverCourse.Center(t);
         }
+        private static Vector3 Flat(Vector3 p) => new Vector3(p.x, 0f, p.z);
 
+        /// <summary>Bank height above the local water level: rising shore, rolling noise, 30 m drop beside the sky river.</summary>
         private static float Height(float t, float offset, int side)
         {
             float rolling = Mathf.PerlinNoise(t * 14 + 4, offset * 0.1f + side * 2) * Mathf.Min(offset * 0.20f, 3.5f);
@@ -298,24 +342,30 @@ namespace Noddsay.Editor
 
         private static float BankExtent(float t, int side)
         {
+            // The rapids leg and the finish leg run 48 m apart at different water levels; narrower
+            // banks keep their ribbons from stacking into a terrace with trees hanging in the air.
+            float limit = 28;
+            if (side > 0 && t > 0.50f && t < 0.70f) limit = 14;
+            if (side < 0 && t > 0.86f) limit = 16;
             Vector3 before = TropicalRiverCourse.Tangent(t - 0.002f), after = TropicalRiverCourse.Tangent(t + 0.002f);
             float angle = Mathf.Atan2(Vector3.Cross(before, after).y, Vector3.Dot(before, after));
-            if (angle * side <= 0.001f) return 28;
-            float distance = Vector3.Distance(Center(t - 0.002f), Center(t + 0.002f));
+            if (angle * side <= 0.001f) return limit;
+            float distance = Vector3.Distance(Flat(Center(t - 0.002f)), Flat(Center(t + 0.002f)));
             // A wide ribbon on the inside of a hairpin folds over the river.
-            return Mathf.Clamp(distance / Mathf.Abs(angle) - TropicalRiverCourse.HalfWidth(t) - 3, 12, 28);
+            return Mathf.Clamp(distance / Mathf.Abs(angle) - TropicalRiverCourse.HalfWidth(t) - 3, 12, limit);
         }
 
-        private static Mesh Ribbon(float height, float widthOffset)
+        private static Mesh Ribbon(float height, float widthOffset, float tStart, float tEnd)
         {
-            const int rows = 420, columns = 24;
+            int rows = Mathf.Max(8, Mathf.CeilToInt((tEnd - tStart) * 365f));
+            const int columns = 24;
             var vertices = new List<Vector3>();
             var uv = new List<Vector2>();
             var indices = new List<int>();
             var colors = new List<Color>();
             for (int z = 0; z <= rows; z++)
             {
-                float t = Mathf.Lerp(-0.07f, 1.08f, z / (float)rows);
+                float t = Mathf.Lerp(tStart, tEnd, z / (float)rows);
                 for (int x = 0; x <= columns; x++)
                 {
                     float u = x / (float)columns;
@@ -330,7 +380,7 @@ namespace Noddsay.Editor
                     }
                 }
             }
-            var result = new Mesh();
+            var result = new Mesh { indexFormat = vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
             result.SetVertices(vertices); result.SetUVs(0, uv); result.SetColors(colors); result.SetTriangles(indices, 0);
             result.RecalculateNormals(); result.RecalculateTangents(); result.RecalculateBounds();
             Bounds bounds = result.bounds; bounds.Expand(new Vector3(0, 1, 0)); result.bounds = bounds;
@@ -348,7 +398,7 @@ namespace Noddsay.Editor
                 float offset = offsets[column] <= 4 ? offsets[column]
                     : Mathf.Lerp(4, BankExtent(t, side), (offsets[column] - 4) / 24);
                 Vector3 p = BankPoint(t, side, offset);
-                if (column == 0) p.y = -0.45f - TropicalRiverCourse.OpenReachWeight(t) * 30;
+                if (column == 0) p.y = TropicalRiverCourse.SurfaceHeight(t) - 0.45f - TropicalRiverCourse.OpenReachWeight(t) * 30;
                 return p;
             }
             for (int row = 0; row < rows; row++)
@@ -367,7 +417,7 @@ namespace Noddsay.Editor
             const int rows = 60;
             Vector3 Point(int row, int side, float y)
             {
-                float t = Mathf.Lerp(TropicalRiverCourse.OpenReachStart - 0.025f, TropicalRiverCourse.OpenReachEnd + 0.025f, row / (float)rows);
+                float t = Mathf.Lerp(TropicalRiverCourse.OpenReachStart - 0.025f, TropicalRiverCourse.OpenReachEnd + 0.015f, row / (float)rows);
                 return Center(t) + TropicalRiverCourse.Right(t) * side * (TropicalRiverCourse.HalfWidth(t) - 0.18f) + Vector3.up * y;
             }
             for (int i = 0; i < rows; i++)
@@ -379,10 +429,101 @@ namespace Noddsay.Editor
             return mesh.Build();
         }
 
+        private const float CaveArchHeight = 11f, CaveWallOffset = 3.5f, CaveShellThickness = 3.5f;
+
+        /// <summary>A point on the cave's inner roof (angle 0 = right bank edge, π = left) or on the thicker, lumpier outer hill surface.</summary>
+        private static Vector3 CaveSurfacePoint(float t, float angle, bool outer)
+        {
+            float lateral = TropicalRiverCourse.HalfWidth(t) + CaveWallOffset;
+            float arch = CaveArchHeight;
+            float bump = 1f + 0.24f * (Mathf.PerlinNoise(t * 60f, angle * 1.7f) - 0.5f);
+            if (outer)
+            {
+                lateral += CaveShellThickness;
+                arch += CaveShellThickness;
+                // Always outside the inner roof even where the inner bump peaks and the outer dips.
+                bump = 1.11f + 0.38f * (Mathf.PerlinNoise(t * 25f + 7f, angle * 1.1f + 3f) - 0.5f);
+            }
+            return Center(t) + TropicalRiverCourse.Right(t) * (Mathf.Cos(angle) * lateral * bump)
+                + Vector3.up * (Mathf.Sin(angle) * arch * bump - 0.8f);
+        }
+
+        /// <summary>
+        /// Arched rock shell over a cave stretch: inner roof, a 3.5 m thicker outer hill and, at the
+        /// mouth and exit, a rim joining the two so the opening shows solid rock instead of a paper edge.
+        /// Both windings are emitted so the shell is visible from inside and outside.
+        /// </summary>
+        private static Mesh CaveShell(float tStart, float tEnd, bool capStart, bool capEnd)
+        {
+            var mesh = new MeshDraft(1);
+            int rows = Mathf.Max(4, Mathf.CeilToInt((tEnd - tStart) * TropicalRiverCourse.ApproximateLength / 1.6f));
+            const int segments = 14;
+            Vector3 Point(int row, int segment, bool outer) =>
+                CaveSurfacePoint(Mathf.Lerp(tStart, tEnd, row / (float)rows), segment / (float)segments * Mathf.PI, outer);
+            void DoubleQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { mesh.Quad(a, b, c, d, 0); mesh.Quad(d, c, b, a, 0); }
+            for (int row = 0; row < rows; row++)
+                for (int segment = 0; segment < segments; segment++)
+                {
+                    DoubleQuad(Point(row, segment, false), Point(row + 1, segment, false), Point(row + 1, segment + 1, false), Point(row, segment + 1, false));
+                    DoubleQuad(Point(row, segment, true), Point(row + 1, segment, true), Point(row + 1, segment + 1, true), Point(row, segment + 1, true));
+                }
+            foreach (int row in new[] { capStart ? 0 : -1, capEnd ? rows : -1 })
+            {
+                if (row < 0) continue;
+                for (int segment = 0; segment < segments; segment++)
+                    DoubleQuad(Point(row, segment, false), Point(row, segment + 1, false), Point(row, segment + 1, true), Point(row, segment, true));
+            }
+            return mesh.Build();
+        }
+
+        /// <summary>Stone brow, rim boulders and hanging vines so each opening reads as a heavy rock mouth.</summary>
+        private static void DressCaveMouth(Transform parent, float t, int direction)
+        {
+            Vector3 right = TropicalRiverCourse.Right(t);
+            Vector3 outward = TropicalRiverCourse.Tangent(t) * direction;
+            float half = TropicalRiverCourse.HalfWidth(t);
+            // A slim stone beam across the top of the opening: wide, but shallow enough never to reach the landing water.
+            Vector3 brow = CaveSurfacePoint(t, Mathf.PI * 0.5f, false) + outward * 0.5f + Vector3.up * 1.4f;
+            GameObject lintel = PlaceAcross("SM_Env_Rock_Cliff_02", brow, right, (half + CaveWallOffset + 2f) * 2f, 5f, parent);
+            lintel.name = "Cave brow";
+            foreach (int side in new[] { -1, 1 })
+                for (int i = 0; i < 3; i++)
+                {
+                    float a = Mathf.Lerp(0.14f, 0.42f, i / 2f) * Mathf.PI;
+                    float angle = side > 0 ? a : Mathf.PI - a;
+                    Vector3 point = CaveSurfacePoint(t, angle, true) + outward * R(0f, 2.5f);
+                    Place("SM_Env_Rock_0" + (1 + random.Next(6)), point - Vector3.up * 0.8f, R(2.5f, 4.2f), R(0, 360), parent, 1.2f);
+                }
+            for (int i = 0; i < 5; i++)
+            {
+                float lateral = Mathf.Lerp(-0.85f, 0.85f, i / 4f) * half;
+                float angle = Mathf.Acos(Mathf.Clamp(lateral / (half + CaveWallOffset), -1f, 1f));
+                Vector3 rim = CaveSurfacePoint(t, angle, false) + outward * 0.4f + Vector3.up * 0.4f;
+                // Short over the channel so ducking rowers never brush them; longer towards the walls.
+                GameObject vine = PlaceHanging("SM_Env_Vines_0" + (1 + random.Next(5)), rim, Mathf.Abs(lateral) < 3.5f ? R(3f, 4.5f) : R(4.5f, 7f),
+                    Quaternion.LookRotation(outward).eulerAngles.y, parent);
+                foreach (var collider in vine.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            }
+        }
+
+        /// <summary>Boulders, bushes and ferns over the outer hill so it looks overgrown rather than smooth.</summary>
+        private static void ScatterOnDome(Transform parent, float start, float end)
+        {
+            int count = Mathf.RoundToInt((end - start) * TropicalRiverCourse.ApproximateLength / 3.5f);
+            for (int i = 0; i < count; i++)
+            {
+                float t = Mathf.Lerp(start + 0.004f, end - 0.004f, (i + 0.5f) / count);
+                Vector3 point = CaveSurfacePoint(t, R(0.18f, 0.82f) * Mathf.PI, true);
+                if (i % 3 == 0) Place("SM_Env_Rock_0" + (1 + random.Next(6)), point - Vector3.up * 0.9f, R(2.4f, 4.5f), R(0, 360), parent, 1.2f);
+                else if (i % 3 == 1) Place("SM_Env_Bush_Tropical_0" + (1 + random.Next(4)), point - Vector3.up * 0.35f, R(1.4f, 2.4f), R(0, 360), parent);
+                else Place("SM_Env_Fern_0" + (1 + random.Next(4)), point - Vector3.up * 0.25f, R(1f, 1.8f), R(0, 360), parent);
+            }
+        }
+
         private static GameObject Source(string name)
         {
             if (Sources.TryGetValue(name, out GameObject result)) return result;
-            string path = AssetDatabase.FindAssets(name + " t:Prefab", new[] { Vendor })
+            string path = AssetDatabase.FindAssets(name + " t:Prefab", SearchFolders)
                 .Select(AssetDatabase.GUIDToAssetPath).FirstOrDefault(p => Path.GetFileNameWithoutExtension(p) == name);
             if (path == null) throw new InvalidOperationException("Missing Synty prefab: " + name);
             return Sources[name] = Load<GameObject>(path);
@@ -397,7 +538,7 @@ namespace Noddsay.Editor
             return bounds;
         }
 
-        private static GameObject Place(string name, Vector3 position, float height, float yaw, Transform parent, float width = 1)
+        private static GameObject Place(string name, Vector3 position, float height, float yaw, Transform parent, float width = 1, float maxFootprint = 0)
         {
             var go = (GameObject)PrefabUtility.InstantiatePrefab(Source(name));
             go.transform.SetParent(parent, false);
@@ -407,7 +548,8 @@ namespace Noddsay.Editor
             // tens of metres. Bound the footprint as well as the vertical size.
             // Palm 02 is a naturally leaning tree; scaling its short height to a
             // tall palm's height otherwise produces a 30 m horizontal trunk.
-            float footprintLimit = name == "SM_Env_Tree_Palm_02" ? 12f
+            float footprintLimit = maxFootprint > 0 ? maxFootprint
+                : name == "SM_Env_Tree_Palm_02" ? 12f
                 : name.Contains("Creeper") || name.Contains("Ground_Cover") ? 4f
                 : name.StartsWith("SM_Env_Rock_0", StringComparison.Ordinal) ? 9f : 0;
             if (footprintLimit > 0)
@@ -431,14 +573,47 @@ namespace Noddsay.Editor
             return go;
         }
 
+        /// <summary>Places a prop with the top of its bounds at the ceiling point, for stalactites.</summary>
+        private static GameObject PlaceHanging(string name, Vector3 ceiling, float height, float yaw, Transform parent)
+        {
+            GameObject go = Place(name, ceiling, height, yaw, parent);
+            Bounds bounds = BoundsOf(go);
+            go.transform.position += Vector3.up * (ceiling.y - bounds.max.y);
+            return go;
+        }
+
+        /// <summary>Lays a trunk across a direction: its longest horizontal axis follows the direction and is stretched to the span.</summary>
+        private static GameObject PlaceAcross(string name, Vector3 center, Vector3 direction, float span, float thickness, Transform parent)
+        {
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(Source(name));
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            go.transform.localScale = Vector3.one;
+            Bounds raw = BoundsOf(go);
+            bool alongX = raw.size.x >= raw.size.z;
+            float axisLength = Mathf.Max(0.05f, alongX ? raw.size.x : raw.size.z);
+            float girth = Mathf.Max(0.05f, raw.size.y);
+            float lengthScale = span / axisLength, girthScale = thickness / girth;
+            go.transform.localScale = alongX ? new Vector3(lengthScale, girthScale, girthScale) : new Vector3(girthScale, girthScale, lengthScale);
+            go.transform.rotation = alongX
+                ? Quaternion.LookRotation(Quaternion.AngleAxis(-90f, Vector3.up) * direction)
+                : Quaternion.LookRotation(direction);
+            Bounds bounds = BoundsOf(go);
+            go.transform.position += center - bounds.center;
+            return go;
+        }
+
         private static GameObject OnBank(string name, float t, int side, float offset, float height, Transform parent, float width = 1)
         {
             GameObject go = Place(name, BankPoint(t, side, offset), height, R(0, 360), parent, width);
+            bool tree = name.StartsWith("SM_Env_Tree_", StringComparison.Ordinal);
+            // Rock, cliff and dock variants differ in footprint: keep every solid prop out of the
+            // water corridor so a random pick can never park the canoe on top of it.
+            if (!tree && !name.StartsWith("SM_Env_Creeper", StringComparison.Ordinal)) KeepOutOfChannel(go, side);
             // The rendered bank interpolates a coarse grid, so its height differs
             // from the analytic noise function between samples. Ground props on
             // the actual mesh instead of leaving roots above the valley rim.
             Bounds bounds = BoundsOf(go);
-            bool tree = name.StartsWith("SM_Env_Tree_", StringComparison.Ordinal);
             if (tree)
             {
                 // A bent palm's canopy centre is not its planting point.
@@ -455,8 +630,30 @@ namespace Noddsay.Editor
             return go;
         }
 
-        private static bool CascadeGap(float t, int side) => side < 0 ? Mathf.Abs(t - 0.18f) < 0.022f : Mathf.Abs(t - 0.9f) < 0.022f;
+        /// <summary>Slides a prop outward until its footprint leaves the water, allowing a small shoreline overlap.</summary>
+        private static void KeepOutOfChannel(GameObject go, int side, float allowedIntrusion = 0.8f)
+        {
+            Bounds bounds = BoundsOf(go);
+            float worst = 0f;
+            foreach (Vector3 corner in new[]
+                     {
+                         new Vector3(bounds.min.x, 0, bounds.min.z), new Vector3(bounds.max.x, 0, bounds.min.z),
+                         new Vector3(bounds.min.x, 0, bounds.max.z), new Vector3(bounds.max.x, 0, bounds.max.z),
+                         new Vector3(bounds.center.x, 0, bounds.center.z)
+                     })
+            {
+                TropicalRiverCourse.RouteProjection p = TropicalRiverCourse.Project(corner);
+                worst = Mathf.Max(worst, TropicalRiverCourse.HalfWidth(p.Parameter) - allowedIntrusion - Mathf.Sqrt(p.SqrDistance));
+            }
+            if (worst <= 0f) return;
+            TropicalRiverCourse.RouteProjection center = TropicalRiverCourse.Project(bounds.center);
+            go.transform.position += TropicalRiverCourse.Right(center.Parameter) * side * worst;
+        }
+
+        private static bool CascadeGap(float t, int side) => side < 0 ? Mathf.Abs(t - SideCascadeLeft) < 0.022f : Mathf.Abs(t - SideCascadeRight) < 0.022f;
         private static bool OpenBank(float t) => TropicalRiverCourse.OpenReachWeight(t) > 0.02f;
+        private static bool CaveBank(float t) => TropicalRiverCourse.CaveWeight(t) > 0.02f;
+        private static bool PlungeBank(float t) => t > TropicalRiverCourse.OpenReachEnd - 0.01f && t < TropicalRiverCourse.CaveStart;
 
         private static void PopulateShore(int side, Transform rocks, Transform jungle, Transform distant)
         {
@@ -464,9 +661,12 @@ namespace Noddsay.Editor
             {
                 float t = -0.035f + i / 108f + R(-0.003f, 0.003f);
                 if (OpenBank(t) || CascadeGap(t, side)) continue;
+                bool cave = CaveBank(t), plunge = PlungeBank(t);
                 OnBank("SM_Env_Rock_0" + (1 + random.Next(6)), t, side, R(0.6f, 2.2f), R(1.0f, 3.4f), rocks, R(1.05f, 1.75f));
-                if (i % 5 == 0)
+                if (i % 5 == 0 && !cave)
                     OnBank("SM_Env_Rock_Cliff_0" + (1 + random.Next(3)), t, side, R(5.8f, 8.5f), R(4.8f, 8.5f), rocks, 1.2f);
+                // The cave floor keeps its boulders; ferns and flowers would look wrong in the dark.
+                if (cave || plunge) continue;
                 OnBank(i % 2 == 0 ? "SM_Env_Fern_02" : "SM_Env_Bush_Tropical_01", t, side, R(2.5f, 4.8f), R(1.0f, 2.2f), jungle);
                 if (i % 3 == 1) OnBank("SM_Env_Flowers_02", t, side, R(3.2f, 5.5f), R(0.6f, 1.2f), jungle);
                 if (i % 2 == 1) OnBank("SM_Env_Ground_Cover_01", t, side, R(1.0f, 2.4f), R(0.35f, 0.65f), jungle, 1.5f);
@@ -474,19 +674,21 @@ namespace Noddsay.Editor
             for (int i = 0; i < 42; i++)
             {
                 float t = -0.02f + i / 40f + R(-0.008f, 0.008f);
-                if (OpenBank(t) || CascadeGap(t, side)) continue;
-                OnBank("SM_Env_Tree_Palm_0" + (1 + random.Next(4)), t, side, R(5, 11), R(11.5f, 18), jungle);
-                OnBank("SM_Env_Tree_Banana_0" + (1 + random.Next(3)), t + 0.014f, side, R(5, 9), R(4.0f, 7.0f), jungle);
+                if (OpenBank(t) || CascadeGap(t, side) || PlungeBank(t)) continue;
+                // Trees stay clear of the cave shell footprint.
+                float nearest = CaveBank(t) ? 9f : 5f;
+                OnBank("SM_Env_Tree_Palm_0" + (1 + random.Next(4)), t, side, R(nearest, 11), R(11.5f, 18), jungle);
+                OnBank("SM_Env_Tree_Banana_0" + (1 + random.Next(3)), t + 0.014f, side, R(nearest, 9.5f), R(4.0f, 7.0f), jungle);
                 if (i % 2 == 0)
-                    OnBank("SM_Env_Tree_Forest_02", t - 0.008f, side, R(5.5f, 8.0f), R(8.5f, 11), jungle);
+                    OnBank("SM_Env_Tree_Forest_02", t - 0.008f, side, R(Mathf.Max(5.5f, nearest), 10f), R(8.5f, 11), jungle);
             }
-            foreach (float baseT in new[] { 0.015f, 0.15f, 0.245f, 0.32f, 0.43f, 0.55f, 0.65f, 0.86f, 0.94f, 0.98f })
+            foreach (float baseT in new[] { 0.015f, 0.15f, 0.245f, 0.33f, 0.44f, 0.555f, 0.9f, 0.96f, 0.99f })
             {
                 float t = baseT + side * 0.009f;
-                if (CascadeGap(t, side) || OpenBank(t)) continue;
+                if (CascadeGap(t, side) || OpenBank(t) || CaveBank(t) || PlungeBank(t)) continue;
                 OnBank("SM_Env_Tree_Forest_01", t, side, R(7.5f, 11.5f), R(13, 19), jungle);
                 OnBank("SM_Env_Bush_Palm_01", t - 0.009f, side, R(3.5f, 6), R(2, 3.2f), jungle);
-                if (!OpenBank(t)) OnBank("SM_Env_Creeper_Vine_01", t + 0.009f, side, R(5.0f, 7.5f), R(3.0f, 4.5f), jungle);
+                OnBank("SM_Env_Creeper_Vine_01", t + 0.009f, side, R(5.0f, 7.5f), R(3.0f, 4.5f), jungle);
             }
             for (int i = 0; i < 48; i++)
             {
@@ -499,7 +701,7 @@ namespace Noddsay.Editor
         {
             Transform assembly = Group(side > 0 ? "Sunlit waterfall" : "Jungle return waterfall", parent);
             Vector3 point = BankPoint(t, side, 0.4f);
-            point.y = 0;
+            point.y = TropicalRiverCourse.SurfaceHeight(t);
             assembly.position = point;
             Vector3 inward = -TropicalRiverCourse.Right(t) * side;
             Vector3 along = TropicalRiverCourse.Tangent(t);
@@ -529,38 +731,40 @@ namespace Noddsay.Editor
 
         private static void BuildLandmarks(Transform parent)
         {
-            OnBank("SM_Env_Dock_01", 0.035f, -1, 2.0f, 2.3f, parent);
-            OnBank("SM_Bld_Ruins_Archway_01", 0.31f, -1, 6, 7, parent);
+            OnBank("SM_Env_Dock_01", 0.03f, -1, 2.0f, 2.3f, parent);
+            OnBank("SM_Bld_Ruins_Archway_01", 0.205f, 1, 6, 7, parent);
             Transform island = Group("Island shrine | long right hand turn", parent);
-            Vector3 islandCenter = new Vector3(40, 0, 165);
-            var mound = MakeMesh("Island high ground", SaveMesh(IslandMound(islandCenter), "Island_Shrine_Mound"), new[] { groundMaterial }, island, true).GetComponent<MeshCollider>();
+            Vector3 islandCenter = TropicalRiverCourse.IslandCenter;
+            var mound = MakeMesh("Island high ground", SaveMesh(Mound(islandCenter, new[] { 0f, 5f, 12f, 21f }, new[] { 9f, 8.5f, 6f, 1.2f }), "Island_Shrine_Mound"),
+                new[] { groundMaterial }, island, true).GetComponent<MeshCollider>();
             Physics.SyncTransforms();
             Place("SM_Bld_Ruins_Archway_01", islandCenter + Vector3.up * 8, 8, 180, island);
-            foreach (Vector2 p in new[] { new Vector2(-11, 0), new Vector2(10, 2), new Vector2(0, 12), new Vector2(-8, -10), new Vector2(12, -8) })
+            foreach (Vector2 p in new[] { new Vector2(-9, 0), new Vector2(8, 2), new Vector2(0, 10), new Vector2(-7, -8), new Vector2(10, -7) })
             {
                 Vector3 point = islandCenter + new Vector3(p.x, 7, p.y);
                 var tree = Place("SM_Env_Tree_Forest_01", point, R(13, 17), R(0, 360), island);
                 if (mound.Raycast(new Ray(new Vector3(point.x, 100, point.z), Vector3.down), out RaycastHit hit, 200))
                     tree.transform.position = hit.point - Vector3.up * 0.25f;
             }
+            // Stone gate at the foot of the rapids: the river narrows and starts to climb.
+            float gate = TropicalRiverCourse.RapidsStart;
             foreach (int side in new[] { -1, 1 })
             {
-                OnBank("SM_Env_Rock_Cliff_01", 0.642f, side, 0.5f, 9, parent, 1.1f);
-                OnBank("SM_Env_Rock_Cliff_03", 0.665f, side, 2, 7, parent);
-                OnBank("SM_Env_Rock_02", 0.66f, side, 0.3f, 2.2f, parent);
-                OnBank("SM_Prop_Tiki_Torch_01", 0.635f, side, 3, 4, parent);
+                OnBank("SM_Env_Rock_Cliff_01", gate - 0.012f, side, 0.5f, 9, parent, 1.1f);
+                OnBank("SM_Env_Rock_Cliff_03", gate + 0.004f, side, 2, 7, parent);
+                OnBank("SM_Env_Rock_02", gate - 0.004f, side, 0.3f, 2.2f, parent);
+                OnBank("SM_Prop_Tiki_Torch_01", gate - 0.02f, side, 3, 4, parent);
             }
             OnBank("SM_Env_Dock_02", 1.01f, 1, 2.5f, 2.3f, parent);
             OnBank("SM_Prop_PirateFlag_01", 1f, 1, 4, 5, parent);
-            // A raised arch beside the finish is visible after the final bend.
-            OnBank("SM_Env_Rock_Arch_01", 0.975f, -1, 7, 9, parent);
+            // A raised arch beside the finish is visible after the cave exit.
+            OnBank("SM_Env_Rock_Arch_01", 0.965f, -1, 7, 9, parent);
         }
 
-        private static Mesh IslandMound(Vector3 center)
+        private static Mesh Mound(Vector3 center, float[] radii, float[] heights)
         {
             var mesh = new MeshDraft(1);
             const int sectors = 40;
-            float[] radii = { 0, 6, 14, 24 }, heights = { 9, 8.5f, 6, 1.5f };
             Vector3 Point(int ring, int i)
             {
                 float angle = i * Mathf.PI * 2 / sectors;
@@ -573,23 +777,413 @@ namespace Noddsay.Editor
             return mesh.Build();
         }
 
+        /// <summary>Fallen trunks at head height. The hull passes underneath; the rowers must duck.</summary>
+        private static void BuildLowLogs(Transform parent)
+        {
+            float length = TropicalRiverCourse.ApproximateLength;
+            const float thickness = 1.1f;
+            for (int i = 0; i < TropicalRiverCourse.LowLogParameters.Length; i++)
+            {
+                float t = TropicalRiverCourse.LowLogParameters[i];
+                Vector3 center = TropicalRiverCourse.Center(t);
+                Vector3 right = TropicalRiverCourse.Right(t);
+                float span = TropicalRiverCourse.HalfWidth(t) * 2f + 6f;
+                Transform assembly = Group($"Low log {i + 1} | duck under | {t * length:F0} m", parent);
+                assembly.SetPositionAndRotation(center, Quaternion.LookRotation(TropicalRiverCourse.Tangent(t)));
+                GameObject trunk = PlaceAcross(i % 2 == 0 ? "SM_Gen_Env_Log_01" : "SM_Gen_Env_Log_02",
+                    center + Vector3.up * (TropicalRiverCourse.LogClearanceHeight + thickness * 0.5f), right, span, thickness, assembly);
+                trunk.name = "Trunk | visual only";
+                foreach (var collider in trunk.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                var trigger = assembly.gameObject.AddComponent<BoxCollider>();
+                trigger.isTrigger = true;
+                trigger.center = new Vector3(0f, TropicalRiverCourse.LogClearanceHeight + 0.75f, 0f);
+                trigger.size = new Vector3(span, 1.5f, 1.8f);
+                assembly.gameObject.AddComponent<LowLogObstacle>().Configure(t * length, TropicalRiverCourse.LogClearanceHeight);
+                // Boulders under each end so the trunk reads as wedged across the banks.
+                foreach (int side in new[] { -1, 1 })
+                {
+                    OnBank("SM_Env_Rock_0" + (1 + random.Next(6)), t, side, 0.3f, 2.3f, assembly, 1.3f);
+                    OnBank("SM_Env_Bush_Tropical_02", t + side * 0.004f, side, 1.8f, 1.6f, assembly);
+                }
+            }
+        }
+
+        /// <summary>Boulders and foam in the climbing channel; the current pushes back here.</summary>
+        private static void BuildRapids(Transform parent)
+        {
+            Transform assembly = Group("Uphill rapids | boulders, foam and gorge walls", parent);
+            // Boulders hug the edges of the 17 m channel: a 2.6 m footprint at 6 m from the centre
+            // leaves the 5.2 m hull more than 2 m of clearance on the centreline.
+            float[] lateral = { -0.72f, 0.75f, -0.7f, 0.76f, -0.74f };
+            for (int i = 0; i < lateral.Length; i++)
+            {
+                float t = Mathf.Lerp(TropicalRiverCourse.RapidsStart + 0.014f, TropicalRiverCourse.RapidsEnd - 0.012f, i / (lateral.Length - 1f));
+                Vector3 point = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (lateral[i] * TropicalRiverCourse.HalfWidth(t));
+                var rock = Place("SM_Env_Rock_0" + (1 + random.Next(6)), point - Vector3.up * 0.7f, R(1.8f, 2.4f), R(0, 360), assembly, 1f, 2.6f);
+                rock.name = "Rapids boulder " + (i + 1);
+                var foam = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Waterfall_Impact_01"));
+                foam.transform.SetParent(assembly, false);
+                // Water runs downhill, so foam piles up on the uphill face of each boulder.
+                foam.transform.position = point + TropicalRiverCourse.Tangent(t) * 1.7f + Vector3.up * 0.1f;
+                foam.transform.localScale = Vector3.one * 0.55f;
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                float t = Mathf.Lerp(TropicalRiverCourse.RapidsStart + 0.006f, TropicalRiverCourse.RapidsEnd - 0.006f, i / 4f);
+                // Gorge walls stay behind the water's edge so the 17 m channel and the respawn line stay clear.
+                foreach (int side in new[] { -1, 1 })
+                    OnBank("SM_Env_Rock_Cliff_0" + (1 + random.Next(3)), t + side * 0.004f, side, R(2.6f, 4.5f), R(5f, 7f), assembly);
+            }
+        }
+
+        public const string PlungeCascadeName = "Plunge cascade | SM_Waterfall_Mesh_01";
+        /// <summary>
+        /// Cascade placement. The Synty model's pivot is its upper lip; a flat, bevelled feed slab and a
+        /// foam band lie between the pivot and the top of the curtain face. Both showed as a pointed slab
+        /// above the sky river at the lip, so the derived <c>PlungeCurtain</c> mesh keeps only the curtain
+        /// face, whose top edge is placed just under the lip's water; the curtain matches the river's
+        /// width and bows downstream.
+        /// </summary>
+        public const float PlungeCascadeSink = 0.2f, PlungeCascadeWidthPad = 0f, PlungeCascadeDepthScale = 0.6f;
+        /// <summary>Model-space height (pivot = 0) below which the waterfall model is its curtain face.</summary>
+        private const float CurtainFeedCut = -0.4f;
+
+        /// <summary>Positions and scales the plunge cascade; shared by the course build and the tuning command.</summary>
+        public static void PlaceCascade(GameObject cascade, float sink, float widthPad, float depthScale)
+        {
+            var filter = cascade.GetComponentInChildren<MeshFilter>();
+            filter.sharedMesh = CurtainMesh(Source("SM_Waterfall_Mesh_01").GetComponentInChildren<MeshFilter>().sharedMesh);
+            float t = TropicalRiverCourse.PlungeStart;
+            Vector3 along = TropicalRiverCourse.Tangent(t);
+            Vector3 lip = TropicalRiverCourse.Center(t + 0.0015f);
+            // The curtain must still reach the pool after being sunk below the lip.
+            float drop = TropicalRiverCourse.SurfaceHeight(t) - TropicalRiverCourse.CaveHeight + 0.6f - sink;
+            float width = TropicalRiverCourse.HalfWidth(t) * 2f + widthPad;
+            cascade.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            cascade.transform.localScale = Vector3.one;
+            Bounds raw = BoundsOf(cascade);
+            float heightScale = drop / Mathf.Max(0.1f, raw.size.y);
+            cascade.transform.localScale = new Vector3(width / Mathf.Max(0.1f, raw.size.x), heightScale, depthScale);
+            // The curtain's top edge sits 'sink' below the lip water; the model's own top may be under its pivot.
+            Vector3 position = lip - Vector3.up * (sink + raw.max.y * heightScale);
+            // The curtain bows toward +Z, so aim +Z downstream.
+            cascade.transform.SetPositionAndRotation(position, Quaternion.LookRotation(along));
+        }
+
+        /// <summary>The waterfall model without its feed slab and foam band: only triangles that reach below the cut remain.</summary>
+        private static Mesh CurtainMesh(Mesh source)
+        {
+            string path = Art + "/Meshes/PlungeCurtain.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null) return existing;
+            Vector3[] vertices = source.vertices;
+            var mesh = new Mesh { name = "PlungeCurtain", indexFormat = source.indexFormat };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(source.normals);
+            if (source.tangents.Length == vertices.Length) mesh.SetTangents(source.tangents);
+            if (source.uv.Length == vertices.Length) mesh.SetUVs(0, source.uv);
+            if (source.uv2.Length == vertices.Length) mesh.SetUVs(1, source.uv2);
+            if (source.colors.Length == vertices.Length) mesh.SetColors(source.colors);
+            mesh.subMeshCount = source.subMeshCount;
+            for (int s = 0; s < source.subMeshCount; s++)
+            {
+                int[] indices = source.GetTriangles(s);
+                var kept = new List<int>(indices.Length);
+                for (int i = 0; i + 2 < indices.Length; i += 3)
+                {
+                    float lowest = Mathf.Min(vertices[indices[i]].y, vertices[indices[i + 1]].y, vertices[indices[i + 2]].y);
+                    if (lowest > CurtainFeedCut) continue;
+                    kept.Add(indices[i]); kept.Add(indices[i + 1]); kept.Add(indices[i + 2]);
+                }
+                mesh.SetTriangles(kept, s);
+            }
+            // Unreferenced feed vertices stay in the buffer, so the bounds come from the kept triangles only.
+            Bounds bounds = default; bool any = false;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+                foreach (int index in mesh.GetTriangles(s))
+                {
+                    if (!any) { bounds = new Bounds(vertices[index], Vector3.zero); any = true; } else bounds.Encapsulate(vertices[index]);
+                }
+            mesh.bounds = bounds;
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        /// <summary>Finds the cascade in the open scene and re-places it with new tuning values.</summary>
+        public static string TuneCascade(float sink, float widthPad, float depthScale)
+        {
+            GameObject cascade = null;
+            foreach (var renderer in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (renderer.name == PlungeCascadeName || (renderer.name == "SM_Waterfall_Mesh_01" && renderer.transform.parent != null && renderer.transform.parent.name.StartsWith("Plunge waterfall", StringComparison.Ordinal)))
+                    cascade = renderer.gameObject;
+            if (cascade == null) throw new InvalidOperationException("No plunge cascade in the scene.");
+            Undo.RecordObject(cascade.transform, "Tune plunge cascade");
+            Undo.RecordObject(cascade, "Name plunge cascade");
+            cascade.name = PlungeCascadeName;
+            PlaceCascade(cascade, sink, widthPad, depthScale);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(cascade.transform);
+            EditorSceneManager.MarkSceneDirty(cascade.scene);
+            Bounds bounds = BoundsOf(cascade);
+            return $"cascade sink={sink} pad={widthPad} depth={depthScale} pos={cascade.transform.position:F2} scale={cascade.transform.localScale:F2} bounds={bounds.min:F2}..{bounds.max:F2} lipSurface={TropicalRiverCourse.SurfaceHeight(TropicalRiverCourse.PlungeStart + 0.0015f):F2}";
+        }
+
+        /// <summary>The sky river drops 17 m over a lip into the pool before the cave.</summary>
+        private static void BuildPlunge(Transform parent)
+        {
+            Transform assembly = Group("Plunge waterfall | sky river drops into the cave pool", parent);
+            float t = TropicalRiverCourse.PlungeStart;
+            var cascade = (GameObject)PrefabUtility.InstantiatePrefab(Source("SM_Waterfall_Mesh_01"));
+            cascade.name = PlungeCascadeName;
+            cascade.transform.SetParent(assembly, false);
+            PlaceCascade(cascade, PlungeCascadeSink, PlungeCascadeWidthPad, PlungeCascadeDepthScale);
+            foreach (var renderer in cascade.GetComponentsInChildren<MeshRenderer>(true))
+                renderer.sharedMaterials = Enumerable.Repeat(waterfallMaterial, renderer.sharedMaterials.Length).ToArray();
+            // The curtain spans the whole river: it must never be a wall for the falling canoe.
+            foreach (var collider in cascade.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            var impact = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Waterfall_Impact_01"));
+            impact.transform.SetParent(assembly, false);
+            impact.transform.position = TropicalRiverCourse.Center(TropicalRiverCourse.PlungeEnd + 0.006f) + Vector3.up * 0.1f;
+            impact.transform.localScale = Vector3.one * 2.2f;
+            foreach (int side in new[] { -1, 1 })
+            {
+                OnBank("SM_Env_Rock_Cliff_01", t - 0.005f, side, 0.6f, 15f, assembly, 1.2f);
+                OnBank("SM_Env_Rock_Cliff_02", TropicalRiverCourse.PlungeEnd + 0.008f, side, 1.4f, 9f, assembly);
+                OnBank("SM_Env_Rock_03", TropicalRiverCourse.PlungeEnd + 0.014f, side, 0.3f, 2.5f, assembly);
+            }
+        }
+
+        /// <summary>A rock shell over the left bend, lit by torches and glowing mushrooms.</summary>
+        private static void BuildCave(Transform parent)
+        {
+            Transform assembly = Group("Dark cave | left bend lit by torches and glowing mushrooms", parent);
+            assembly.gameObject.AddComponent<CaveAtmosphere>();
+            float start = TropicalRiverCourse.CaveStart, end = TropicalRiverCourse.CaveEnd;
+            const int chunks = 3;
+            for (int c = 0; c < chunks; c++)
+            {
+                float a = Mathf.Lerp(start, end, c / (float)chunks), b = Mathf.Lerp(start, end, (c + 1) / (float)chunks);
+                MakeMesh("Cave rock shell " + (c + 1), SaveMesh(CaveShell(a, b, c == 0, c == chunks - 1), "CaveShell_" + c), new[] { groundMaterial }, assembly, true);
+            }
+            MakeMesh("Cave hill | inside of the bend", SaveMesh(Mound(TropicalRiverCourse.CaveBendCenter, new[] { 0f, 6f, 12f, 15.5f }, new[] { 15f, 13f, 8f, 1.5f }), "Cave_Hill_Mound"),
+                new[] { groundMaterial }, assembly, true);
+            Physics.SyncTransforms();
+            DressCaveMouth(assembly, start, -1);
+            DressCaveMouth(assembly, end, 1);
+            ScatterOnDome(assembly, start, end);
+            // Mouth and exit framing.
+            foreach (int side in new[] { -1, 1 })
+            {
+                OnBank("SM_Env_Rock_Cliff_01", start - 0.008f, side, 0.8f, 12f, assembly, 1.2f);
+                OnBank("SM_Env_Rock_Cliff_02", end + 0.008f, side, 0.8f, 11f, assembly, 1.2f);
+                OnBank("SM_Env_Creeper_Vine_01", start - 0.004f, side, 1.5f, 4f, assembly);
+            }
+            float length = TropicalRiverCourse.ApproximateLength;
+            float caveMetres = (end - start) * length;
+            int torches = Mathf.RoundToInt(caveMetres / 10f);
+            for (int i = 0; i <= torches; i++)
+            {
+                float t = Mathf.Lerp(start + 0.006f, end - 0.006f, i / (float)torches);
+                int side = i % 2 == 0 ? -1 : 1;
+                GameObject torch = OnBank("SM_Prop_Tiki_Torch_01", t, side, 1.3f, 3.1f, assembly);
+                torch.name = "Cave torch " + (i + 1);
+                Bounds bounds = BoundsOf(torch);
+                var fire = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Fire_01"));
+                fire.transform.SetParent(assembly, false);
+                fire.transform.position = new Vector3(bounds.center.x, bounds.max.y - 0.3f, bounds.center.z);
+                fire.transform.localScale = Vector3.one * 0.6f;
+                AddLight("Torch light " + (i + 1), fire.transform.position + Vector3.up * 0.6f, new Color(1f, 0.6f, 0.28f), 3.2f, 16f, assembly);
+                if (i % 2 == 0) OnBank("SM_Env_Rock_Cliff_0" + (1 + random.Next(3)), t + 0.004f, -side, R(0.8f, 2f), R(3.5f, 5.5f), assembly);
+            }
+            int mushrooms = Mathf.RoundToInt(caveMetres / 5f);
+            for (int i = 0; i < mushrooms; i++)
+            {
+                float t = Mathf.Lerp(start + 0.004f, end - 0.004f, (i + 0.5f) / mushrooms);
+                int side = i % 3 == 0 ? 1 : -1;
+                GameObject shroom = OnBank("SM_Gen_Env_Mushroom_0" + (1 + random.Next(3)), t, side, R(0.3f, 1.8f), R(0.8f, 1.4f), assembly);
+                shroom.name = "Glowing mushroom " + (i + 1);
+                foreach (var collider in shroom.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                Bounds bounds = BoundsOf(shroom);
+                AddLight("Mushroom glow " + (i + 1), new Vector3(bounds.center.x, bounds.max.y + 0.3f, bounds.center.z), new Color(0.35f, 1f, 0.78f), 1.6f, 7f, assembly);
+            }
+            int stalactites = Mathf.RoundToInt(caveMetres / 4f);
+            for (int i = 0; i < stalactites; i++)
+            {
+                float t = Mathf.Lerp(start + 0.01f, end - 0.01f, (i + 0.5f) / stalactites);
+                float lateral = R(-0.6f, 0.6f) * TropicalRiverCourse.HalfWidth(t);
+                float angle = Mathf.Acos(Mathf.Clamp(lateral / (TropicalRiverCourse.HalfWidth(t) + CaveWallOffset), -1f, 1f));
+                Vector3 ceiling = CaveSurfacePoint(t, angle, false) + Vector3.up * 0.3f;
+                GameObject stalactite = PlaceHanging("SM_Gen_Env_Stalactite_0" + (1 + random.Next(4)), ceiling, R(2f, 4.5f), R(0, 360), assembly);
+                foreach (var collider in stalactite.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                float t = Mathf.Lerp(start + 0.02f, end - 0.02f, i / 2f);
+                var fireflies = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Fireflies_01"));
+                fireflies.transform.SetParent(assembly, false);
+                fireflies.transform.position = TropicalRiverCourse.Center(t) + Vector3.up * 2.5f;
+            }
+            var beam = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_SunBeam_01"));
+            beam.transform.SetParent(assembly, false);
+            beam.transform.position = TropicalRiverCourse.Center(end + 0.004f) + Vector3.up * 7f;
+            beam.transform.localScale = Vector3.one * 1.6f;
+        }
+
+        private static Light AddLight(string name, Vector3 position, Color color, float intensity, float range, Transform parent)
+        {
+            var light = new GameObject(name).AddComponent<Light>();
+            light.transform.SetParent(parent, false);
+            light.transform.position = position;
+            light.type = LightType.Point;
+            light.color = color;
+            light.intensity = intensity;
+            light.range = range;
+            light.shadows = LightShadows.None;
+            return light;
+        }
+
+        private static void BuildSignsAndMarkers(Transform parent)
+        {
+            foreach (var marker in TropicalRiverCourse.GameplayMarkers)
+            {
+                Transform m = Group($"MARKER | {marker.name} | t={marker.t:F3} | place the asset here", parent);
+                m.SetPositionAndRotation(TropicalRiverCourse.Center(marker.t) + Vector3.up * 0.05f, Quaternion.LookRotation(TropicalRiverCourse.Tangent(marker.t)));
+            }
+            PlaceSign(TropicalRiverCourse.LowLogParameters[0] - 0.03f, -1, "Low logs ahead - duck", parent);
+            PlaceSign(TropicalRiverCourse.RapidsStart - 0.022f, 1, "Uphill rapids ahead", parent);
+            PlaceSign(TropicalRiverCourse.RapidsEnd - 0.014f, -1, "Waterfall plunge ahead", parent);
+            PlaceSign(TropicalRiverCourse.CaveEnd + 0.014f, 1, "Last log ahead - duck", parent);
+        }
+
+        /// <summary>No Synty pack here ships a signpost, so one is assembled from a stone plinth and a plank facing the canoe.</summary>
+        private static void PlaceSign(float t, int side, string label, Transform parent)
+        {
+            Transform sign = Group("Sign | " + label, parent);
+            GameObject plinth = OnBank("SM_Gen_Prop_Plinth_01", t, side, 1.6f, 1.6f, sign);
+            Bounds top = BoundsOf(plinth);
+            Vector3 facing = -TropicalRiverCourse.Tangent(t);
+            GameObject plank = Place("SM_Prop_Plank_01", new Vector3(top.center.x, top.max.y - 0.05f, top.center.z), 0.9f, 0f, sign, 1f, 2.4f);
+            // The plank lies flat by default; stand it on its edge and turn its face towards the oncoming canoe.
+            plank.transform.rotation = Quaternion.LookRotation(facing) * Quaternion.Euler(90f, 0f, 0f);
+            Bounds standing = BoundsOf(plank);
+            plank.transform.position += new Vector3(top.center.x - standing.center.x, top.max.y - standing.min.y, top.center.z - standing.center.z);
+            foreach (var collider in sign.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+        }
+
+        public const string CheckpointGatesName = "Checkpoint gates | respawn points";
+        private const string BandMaterialPath = Art + "/Materials/CheckpointBand.mat";
+
+        /// <summary>Replaces only the checkpoint gates in the open scene: seconds instead of a full course rebuild.</summary>
+        [MenuItem("noddsay/Sandbox/Rebuild Checkpoint Gates")]
+        public static void RebuildCheckpointGates()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play mode before rebuilding the gates.");
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            Sources.Clear();
+            Transform markers = null;
+            foreach (GameObject root in scene.GetRootGameObjects())
+                if (root.name.StartsWith("JUNGLE RIVER", StringComparison.Ordinal))
+                    foreach (Transform child in root.transform)
+                        if (child.name.StartsWith("09 ", StringComparison.Ordinal)) markers = child;
+            if (markers == null) throw new InvalidOperationException("No '09 Signs and future gameplay markers' group: rebuild the course first.");
+            Transform old = markers.Find(CheckpointGatesName);
+            if (old != null) Undo.DestroyObjectImmediate(old.gameObject);
+            BuildCheckpointGates(markers);
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+            Debug.Log("CHECKPOINT_GATES_READY " + TropicalRiverCourse.Checkpoints.Length);
+        }
+
+        /// <summary>
+        /// One gate per respawn checkpoint: a ruins column with a torch on each bank, planted a little
+        /// under the water so the sky river's bankless edges still carry them, and a translucent band
+        /// across the water that <see cref="CheckpointGate"/> colours by state.
+        /// </summary>
+        private static void BuildCheckpointGates(Transform parent)
+        {
+            Transform group = Group(CheckpointGatesName, parent);
+            Material bandMaterial = EnsureBandMaterial();
+            var checkpoints = TropicalRiverCourse.Checkpoints;
+            for (int i = 0; i < checkpoints.Length; i++)
+            {
+                TropicalRiverCourse.Checkpoint checkpoint = checkpoints[i];
+                float t = checkpoint.Parameter;
+                Transform gate = Group($"Gate {i + 1} | {checkpoint.Distance:F0} m | respawn {checkpoint.RespawnDistance:F0} m", group);
+                Vector3 centre = TropicalRiverCourse.Center(t);
+                Vector3 right = TropicalRiverCourse.Right(t), along = TropicalRiverCourse.Tangent(t);
+                float half = TropicalRiverCourse.HalfWidth(t);
+                float yaw = Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 foot = centre + right * (side * (half + 0.9f)) + Vector3.down * 1.5f;
+                    GameObject column = Place("SM_Bld_Ruins_Column_01", foot, 5.5f, yaw, gate, 1f, 2.2f);
+                    column.name = (side < 0 ? "Left" : "Right") + " column";
+                    Bounds top = BoundsOf(column);
+                    GameObject torch = Place("SM_Prop_Tiki_Torch_01", new Vector3(top.center.x, top.max.y - 0.1f, top.center.z), 1.6f, yaw, gate);
+                    torch.name = (side < 0 ? "Left" : "Right") + " torch";
+                }
+                // A vertical band 0.4-2.2 m above the water, slightly wider than the river so it meets the columns.
+                var draft = new MeshDraft(1);
+                Vector3 a = centre + right * -(half + 0.4f) + Vector3.up * 0.4f;
+                Vector3 b = centre + right * (half + 0.4f) + Vector3.up * 0.4f;
+                draft.Quad(a, a + Vector3.up * 1.8f, b + Vector3.up * 1.8f, b, 0);
+                GameObject band = MakeMesh("Band", SaveMesh(draft.Build(), "CheckpointBand_" + (i + 1)), new[] { bandMaterial }, gate);
+                var renderer = band.GetComponent<MeshRenderer>();
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                foreach (var collider in gate.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                gate.gameObject.AddComponent<CheckpointGate>().Configure(i, renderer);
+                // Respawn marker for the scene view; the boat computes the point from the course.
+                Transform respawn = Group("Respawn point", gate);
+                float r = TropicalRiverCourse.ParameterAtDistance(checkpoint.RespawnDistance);
+                respawn.SetPositionAndRotation(TropicalRiverCourse.Center(r) + Vector3.up * 0.03f, Quaternion.LookRotation(TropicalRiverCourse.Tangent(r)));
+            }
+        }
+
+        /// <summary>Translucent, double-sided URP Lit material for the gate bands; CheckpointGate tints it per gate.</summary>
+        private static Material EnsureBandMaterial()
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(BandMaterialPath);
+            if (existing != null) return existing;
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) throw new InvalidOperationException("URP Lit shader not found.");
+            var material = new Material(lit) { name = "CheckpointBand" };
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_Cull", (float)CullMode.Off);
+            material.SetFloat("_Metallic", 0f);
+            material.SetFloat("_Smoothness", 0.7f);
+            material.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.3f));
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            material.renderQueue = (int)RenderQueue.Transparent;
+            material.SetOverrideTag("RenderType", "Transparent");
+            Directory.CreateDirectory(Path.GetDirectoryName(BandMaterialPath));
+            AssetDatabase.CreateAsset(material, BandMaterialPath);
+            return material;
+        }
+
         private static void ConfigureRecovery(Transform route)
         {
-            foreach (var section in new[] { (0f, "00 Launch inlet"), (0.14f, "12s Jungle slalom"),
-                         (0.36f, "32s Island loop"), (0.62f, "56s Stone gate"), (0.68f, "61s Sky river"),
-                         (0.84f, "76s Waterfall run"), (1f, "90s Arrival cove") })
-                Group(section.Item2, route).position = TropicalRiverCourse.CenterAtDistance(TropicalRiverCourse.ApproximateLength * section.Item1);
-            Transform anchor = Group("Respawn anchor | before open reach", route);
-            float recoveryT = TropicalRiverCourse.OpenReachStart - 0.03f;
+            foreach (var section in TropicalRiverCourse.Sections)
+                Group($"{section.start * TropicalRiverCourse.ReferenceDurationSeconds:F0}s {section.name}", route).position = TropicalRiverCourse.Center(section.start);
+            Transform anchor = Group("Respawn anchor | calm water before the stone gate", route);
+            float recoveryT = TropicalRiverCourse.RecoveryParameter;
             anchor.SetPositionAndRotation(TropicalRiverCourse.Center(recoveryT) + Vector3.up * 1.5f,
                 Quaternion.LookRotation(TropicalRiverCourse.Tangent(recoveryT)));
+            // The box follows the reach and stops short of the lip, so the plunge itself never triggers it.
+            float mid = (TropicalRiverCourse.OpenReachStart + TropicalRiverCourse.OpenReachEnd) * 0.5f;
+            float reachLength = Vector3.Distance(Flat(TropicalRiverCourse.Center(TropicalRiverCourse.OpenReachStart)), Flat(TropicalRiverCourse.Center(TropicalRiverCourse.OpenReachEnd)));
             Transform volume = Group("Fall recovery | dynamic Rigidbody", route);
-            Bounds reach = new Bounds(TropicalRiverCourse.Center(TropicalRiverCourse.OpenReachStart), Vector3.zero);
-            for (int i = 1; i <= 24; i++) reach.Encapsulate(TropicalRiverCourse.Center(Mathf.Lerp(TropicalRiverCourse.OpenReachStart, TropicalRiverCourse.OpenReachEnd, i / 24f)));
-            volume.position = reach.center + Vector3.down * 20;
+            volume.SetPositionAndRotation(TropicalRiverCourse.Center(mid) + Vector3.down * 20f, Quaternion.LookRotation(TropicalRiverCourse.Tangent(mid)));
             var box = volume.gameObject.AddComponent<BoxCollider>();
             box.isTrigger = true;
-            box.size = new Vector3(reach.size.x + 36, 24, reach.size.z + 36);
+            box.size = new Vector3(TropicalRiverCourse.HalfWidth(mid) * 2f + 48f, 24f, Mathf.Max(10f, reachLength - 22f));
             volume.gameObject.AddComponent<SandboxFallRespawn>().RespawnPoint = anchor;
         }
 
@@ -600,7 +1194,7 @@ namespace Noddsay.Editor
             RenderSettings.skybox = null;
             var dome = (GameObject)PrefabUtility.InstantiatePrefab(Load<GameObject>("Assets/Synty/PNB_Core/Prefabs/SM_Env_Skydome_01.prefab"));
             dome.name = "Synty tropical day skydome";
-            dome.transform.position = new Vector3(0, -8, 142);
+            dome.transform.position = new Vector3(40, -8, 90);
             dome.transform.localScale = Vector3.one * 28;
             foreach (var renderer in dome.GetComponentsInChildren<Renderer>())
             {
@@ -610,7 +1204,7 @@ namespace Noddsay.Editor
             }
             var clouds = (GameObject)PrefabUtility.InstantiatePrefab(Load<GameObject>("Assets/Synty/PNB_Core/Prefabs/SM_Env_Cloud_Ring_01.prefab"));
             clouds.name = "Synty distant cloud ring";
-            clouds.transform.position = new Vector3(-14, 0, 150);
+            clouds.transform.position = new Vector3(40, 0, 90);
             clouds.transform.localScale = Vector3.one * 2.2f;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.5142f, 0.9568f, 1);
@@ -690,7 +1284,7 @@ namespace Noddsay.Editor
                     Shader.SetGlobalFloat("_GaleStrength", weather.weatherIntensity);
                     Shader.SetGlobalFloat("_WindIntensity", weather.windIntensity);
                 }
-                float[] samples = { 0, 0.18f, 0.32f, 0.49f, 0.64f, 0.75f, 0.9f, 1 };
+                float[] samples = { 0, 0.08f, 0.2f, 0.39f, 0.55f, 0.63f, 0.69f, 0.78f, 0.9f, 1 };
                 for (int i = 0; i < samples.Length; i++)
                 {
                     preview.SampleCamera(samples[i]);
@@ -699,8 +1293,8 @@ namespace Noddsay.Editor
                 float density = RenderSettings.fogDensity;
                 try
                 {
-                    camera.transform.SetPositionAndRotation(new Vector3(40, 250, 90), Quaternion.Euler(90, 0, 0));
-                    camera.orthographic = true; camera.orthographicSize = 170;
+                    camera.transform.SetPositionAndRotation(new Vector3(50, 250, 80), Quaternion.Euler(90, 0, 0));
+                    camera.orthographic = true; camera.orthographicSize = 150;
                     RenderSettings.fogDensity = 0.00001f;
                     Capture(camera, Path.Combine(directory, "synty-river-overview.png"));
                 }
@@ -720,7 +1314,7 @@ namespace Noddsay.Editor
             Validate();
         }
 
-        private static void Capture(Camera camera, string path)
+        internal static void Capture(Camera camera, string path)
         {
             var target = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
             RenderTexture previous = RenderTexture.active;
@@ -759,9 +1353,14 @@ namespace Noddsay.Editor
             var fall = Object.FindAnyObjectByType<SandboxFallRespawn>();
             if (preview == null || preview.DurationSeconds != 90 || fall == null || fall.RespawnPoint == null)
                 throw new InvalidOperationException("Course preview/recovery contract failed.");
+            int logs = Object.FindObjectsByType<LowLogObstacle>(FindObjectsSortMode.None).Length;
+            if (logs != TropicalRiverCourse.LowLogParameters.Length)
+                throw new InvalidOperationException("Expected " + TropicalRiverCourse.LowLogParameters.Length + " low logs, found " + logs);
+            if (Object.FindAnyObjectByType<CaveAtmosphere>() == null) throw new InvalidOperationException("The cave atmosphere is missing.");
             var meshes = roots.SelectMany(g => g.GetComponentsInChildren<MeshFilter>(true)).ToArray();
             foreach (var mesh in meshes) if (mesh.sharedMesh == null) throw new InvalidOperationException("Missing mesh: " + mesh.name);
-            string report = $"Scene: {ScenePath}\nArt: purchased Synty Tropical Jungle v1.10.6\nCenterline: {preview.ApproximateLength:F2} m\nTarget duration: 90 s\nWidth: 12-26 m\nOpen reach: t=.68-.82, 30m drop, dynamic Rigidbody respawn\nRenderers including all LODs: {renderers.Length}\nMesh filters including all LODs: {meshes.Length}\nMissing scripts/materials/meshes: 0\nShader errors: 0\n";
+            TropicalRiverCourse.TurnTotals(out float left, out float right);
+            string report = $"Scene: {ScenePath}\nArt: purchased Synty Tropical Jungle v1.10.6 + PolygonGeneric logs, mushrooms, stalactites, signs\nCenterline: {preview.ApproximateLength:F2} m\nTarget duration: 90 s\nWidth: 12-26 m\nTurns: left {left:F1} deg, right {right:F1} deg\nSky river: t={TropicalRiverCourse.OpenReachStart}-{TropicalRiverCourse.OpenReachEnd} at +{TropicalRiverCourse.SkyRiverHeight} m, 30 m side drop, rotated dynamic Rigidbody respawn\nPlunge: {TropicalRiverCourse.SurfaceHeight(TropicalRiverCourse.PlungeStart) - TropicalRiverCourse.CaveHeight:F1} m into the cave pool; cave t={TropicalRiverCourse.CaveStart:F3}-{TropicalRiverCourse.CaveEnd:F3}\nLow logs: {logs}\nRenderers including all LODs: {renderers.Length}\nMesh filters including all LODs: {meshes.Length}\nMissing scripts/materials/meshes: 0\nShader errors: 0\n";
             Directory.CreateDirectory("Builds/Route90Preview");
             File.WriteAllText("Builds/Route90Preview/synty-validation.txt", report);
             Debug.Log("SYNTY_RIVER_VALIDATED " + report);

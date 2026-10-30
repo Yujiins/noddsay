@@ -15,7 +15,8 @@ public final class GoogleDtos {
                                    String email, Instant expiresAt) {
         @Override public String toString() { return "GoogleLogin[redacted]"; }
     }
-    public record RegisterRequest(String registrationToken, String teamName) {
+    public record RegisterRequest(String registrationToken, String teamName, String displayName) {
+        public RegisterRequest(String registrationToken, String teamName) { this(registrationToken, teamName, null); }
         @Override public String toString() { return "GoogleRegister[redacted]"; }
     }
     public record LinkRequest(String registrationToken, String password) {

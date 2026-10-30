@@ -6,8 +6,12 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 
 | 분류 | 문서 | 확인할 내용 |
 | --- | --- | --- |
-| 기획 | [1차 MVP 최신 범위](planning/mvp-scope.md) | 다운로드형 앱·로그인·방·맵 선택 흐름, 기존 Web 설계와의 차이 및 담당 경계 |
-| API | [API 및 이벤트 계약 v0](api/mvp-api-contract.md) · [OpenAPI](api/openapi.yaml) | 인증·방·판·결과·랭킹 요청/응답, 로컬 모션 이벤트, 검토할 정책 |
+| 인계 | [로컬 4인 전환 작업 총정리](development/local4-work-summary.md) | 구현 8개 Story·병합 이력·API·DB·Unity·검증·남은 담당 작업 |
+| API | [현재 로컬 4인 API 계약](api/local4-api-contract.md) · [OpenAPI](api/openapi.yaml) | 활성 17개 API, 업적·해금·종료 API·데이터 보존 |
+| 개발 | [Unity 로컬 4인 API 연결](development/unity-local4-api.md) | 공통 계정 세션·Google 연결·로컬 콘텐츠 연동 |
+| 개발 | [로컬 4인 API 전환 착수 계획](development/local4-api-migration-plan.md) | 2026-10-30 변경된 사용자 흐름, 계정 인증 전환, Jira별 브랜치·의존성·검증 범위. 구현 완료 명세와 구분 |
+| 기획 | [이전 온라인 MVP 범위](planning/mvp-scope.md) | 다운로드형 앱·로그인·방·맵 선택 흐름, 기존 Web 설계와의 차이 및 담당 경계 |
+| API | [이전 온라인 API 계약](api/mvp-api-contract.md) · [OpenAPI](api/openapi.yaml) | 인증·방·판·결과·랭킹 요청/응답, 로컬 모션 이벤트, 검토할 정책 |
 | 기획 | [게임 설계 v1](planning/game-design-v1.md) | 콘셉트, 공통 규칙, 노트북 1대의 2인 흐름, 후속 휴대폰·모드 범위, 미정 항목 |
 | 기획 | [클라이언트 구현 범위](planning/client-scope.md) | 1차 노트북 게임·카메라·HUD·서버 연동과 후속 폰 웹의 구현 항목 |
 | 개발 | [Unity 개발 안내](development/unity-guide.md) | 환경 설치, 프로젝트 열기, 폴더 사용법, 설정 데이터, 실행·빌드 |
@@ -16,12 +20,12 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 | 개발 | [메인 백엔드 실행 안내](development/backend-guide.md) | Java 21·Spring Boot·PostgreSQL, 포트, 로컬 실행·상태 확인·검증 범위 |
 | 개발 | [운영 서버 안내](development/server-guide.md) | HTTPS 도메인, 포트·공개 범위, Compose·Nginx 설정 위치, 배포·상태 확인 |
 | 개발 | [인증 API 연동 안내](development/auth-guide.md) | 회원가입·로그인·갱신·로그아웃·내 정보, PostgreSQL 세션, 개발 기본값·Unity 호출 순서 |
-| 개발 | [Google 로그인 안내](development/google-login-guide.md) | Google Cloud 설정, Windows 브라우저 로그인, 최초 팀 등록·기존 계정 연결, 검증 범위 |
+| 개발 | [Google 로그인 안내](development/google-login-guide.md) | Google Cloud 설정, Windows 브라우저 로그인, 최초 계정 등록·기존 계정 연결, 검증 범위 |
 | 개발 | [noddsay 명칭·DB 전환](development/noddsay-migration.md) | 확정 이름, 기존 DB·계정·Docker 볼륨·Flyway 이력 보존 |
 | 협업 | [Git 협업 컨벤션](convention/git-convention.md) | 브랜치·커밋·MR·출시 절차, 부록의 브랜치 이름 전환 안내 |
 | 협업 | [Jira 협업 컨벤션](convention/jira-convention.md) | Epic·Story, 담당자·SP, 검토와 완료 조건 |
 
-새 팀원은 최신 MVP 범위와 게임 설계를 읽은 뒤 Unity 개발 안내로 현재 실행 환경을 준비하고, API 계약과 담당 Jira Story를 확인한다. 이전 Web·비로그인 문서는 새 MVP 범위에서 변경한 부분을 구분하여 읽는다.
+새 팀원은 로컬 4인 전환 작업 총정리와 현재 API 계약을 먼저 읽고 Unity 개발 안내로 실행 환경을 준비한다. 이전 온라인 MVP·Web·비로그인 문서는 현재 기획과 달라진 부분을 구분하여 읽는다.
 
 ## 문서 관리 원칙
 

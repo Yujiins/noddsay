@@ -9,6 +9,6 @@ namespace Noddsay.Networking.Services
         private readonly AuthSessionManager session;
         public MapApi(AuthSessionManager session) { this.session = session; }
         public Task<MapList> ListAsync(CancellationToken ct = default) => session.SendAsync<MapList>("GET", "/maps", cancellation: ct);
-        public Task<GameMap> GetAsync(string id, string version, CancellationToken ct = default) => session.SendAsync<GameMap>("GET", "/maps/" + Uri.EscapeDataString(id) + "/versions/" + Uri.EscapeDataString(version), cancellation: ct);
+        public Task<GameMap> CurrentAsync(string id, CancellationToken ct = default) => session.SendAsync<GameMap>("GET", "/maps/" + Uri.EscapeDataString(id), cancellation: ct);
     }
 }

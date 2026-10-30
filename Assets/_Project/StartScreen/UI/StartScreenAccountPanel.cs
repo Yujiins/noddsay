@@ -50,11 +50,11 @@ namespace Noddsay.StartScreen
             message = Text(panel.transform, "Google 계정 또는 이메일로 로그인하세요.", new Vector2(0, 270), new Vector2(650, 85), 22);
             email = Input("이메일", 175, false);
             password = Input("비밀번호", 100, true);
-            team = Input("처음 가입할 팀명 (2~10자)", 25, false);
+            team = Input("표시 이름 (2~40자)", 25, false);
             GoogleButton();
             Button(panel.transform, "이메일 로그인", new Vector2(-160, -125), new Vector2(300, 54), () => Run(EmailLogin));
             Button(panel.transform, "이메일 회원가입", new Vector2(160, -125), new Vector2(300, 54), () => Run(EmailRegister));
-            Button(panel.transform, "Google 첫 가입 · 팀 등록", new Vector2(0, -195), new Vector2(620, 54), () => Run(GoogleRegister));
+            Button(panel.transform, "Google 첫 가입 · 계정 등록", new Vector2(0, -195), new Vector2(620, 54), () => Run(GoogleRegister));
             Button(panel.transform, "로그인한 계정에 Google 연결", new Vector2(0, -265), new Vector2(620, 54), () => Run(GoogleLink));
             Button(panel.transform, "로그아웃", new Vector2(-160, -345), new Vector2(300, 54), () => Run(Logout));
             Button(panel.transform, "취소 / 닫기", new Vector2(160, -345), new Vector2(300, 54), Close, false);
@@ -70,7 +70,7 @@ namespace Noddsay.StartScreen
                 bool newlyCreated = !NoddsayClientSession.Instance;
                 session = NoddsayClientSession.GetOrCreate();
                 RefreshLabel();
-                if (newlyCreated) Run(async ct => { await session.Auth.RestoreAsync(ct); return session.Auth.CurrentUser == null ? "로그인 방법을 선택하세요." : "저장된 로그인으로 연결했어요."; });
+                if (newlyCreated) Run(async ct => { await Noddsay.Core.AppSession.RestoreAsync(ct); return session.Auth.CurrentUser == null ? "로그인 방법을 선택하세요." : "저장된 로그인으로 연결했어요."; });
             }
             catch (Exception) { message.text = "로그인을 준비하지 못했어요. 잠시 후 다시 시도해주세요."; }
         }
@@ -113,7 +113,7 @@ namespace Noddsay.StartScreen
             message.text = "기본 브라우저에서 Google 로그인 후 게임으로 돌아와주세요.";
             await session.Google.LoginAsync(Application.OpenURL, ct);
             return session.Google.RegistrationRequired
-                ? "Google 인증이 완료됐어요. 팀명을 입력하고 ‘Google 첫 가입’을 누르세요.\n기존 계정이 있다면 이메일 로그인 후 Google 연결을 선택하세요."
+                ? "Google 인증이 완료됐어요. 표시 이름을 입력하고 ‘Google 첫 가입’을 누르세요.\n기존 계정이 있다면 이메일 로그인 후 Google 연결을 선택하세요."
                 : "Google 계정으로 로그인했어요.";
         }
         private async Task<string> EmailLogin(CancellationToken ct)
@@ -123,23 +123,23 @@ namespace Noddsay.StartScreen
         }
         private async Task<string> EmailRegister(CancellationToken ct)
         {
-            await new AuthApi(session.Api).RegisterAsync(new RegisterRequest { email = email.text, password = password.text, teamName = team.text }, ct);
+            await new AuthApi(session.Api).RegisterAsync(new RegisterRequest { email = email.text, password = password.text, displayName = team.text }, ct);
             return "회원가입이 완료됐어요. 이메일과 비밀번호로 로그인해주세요.";
         }
         private async Task<string> GoogleRegister(CancellationToken ct)
         {
             if (!session.Google.RegistrationRequired) return "먼저 Google 계정으로 로그인해주세요.";
-            await session.Google.RegisterAsync(team.text, ct); return "팀 등록과 로그인이 완료됐어요.";
+            await session.Google.RegisterAsync(team.text, ct); return "계정 등록과 로그인이 완료됐어요.";
         }
         private async Task<string> GoogleLink(CancellationToken ct)
         {
             if (!session.Google.RegistrationRequired) return "먼저 연결할 Google 계정으로 인증해주세요.";
             if (session.Auth.CurrentUser == null) return "연결할 기존 계정에 이메일로 로그인해주세요.";
-            await session.Google.LinkAsync(password.text, ct); return "현재 팀에 Google 계정을 연결했어요. 다음부터 Google로 로그인할 수 있어요.";
+            await session.Google.LinkAsync(password.text, ct); return "현재 계정에 Google 계정을 연결했어요. 다음부터 Google로 로그인할 수 있어요.";
         }
         private async Task<string> Logout(CancellationToken ct)
-        { session.Google.ForgetRegistration(); await session.Auth.LogoutAsync(ct); return "로그아웃했어요."; }
-        private void RefreshLabel() { accountLabel.text = session && session.Auth.CurrentUser != null ? session.Auth.CurrentUser.teamName + " · 내 계정" : "로그인 / 내 계정"; }
+        { session.Google.ForgetRegistration(); Noddsay.Core.AppSession.LocalGame.Reset(); Noddsay.Core.MatchSetup.Clear(); await session.Auth.LogoutAsync(ct); return "로그아웃했어요."; }
+        private void RefreshLabel() { accountLabel.text = session && session.Auth.CurrentUser != null ? session.Auth.CurrentUser.displayName + " · 내 계정" : "로그인 / 내 계정"; }
         private static string Explain(ApiException error)
         {
             if (error.Error?.code == "GOOGLE_NOT_CONFIGURED") return "Google 로그인 준비 중이에요. 이메일 로그인을 이용해주세요.";

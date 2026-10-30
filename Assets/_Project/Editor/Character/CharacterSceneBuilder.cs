@@ -14,7 +14,7 @@ using StartUI = Noddsay.StartScreen.Editor.StartScreenUIBuilder;
 
 namespace Noddsay.Character.Editor
 {
-    // Creates (or rebuilds the UI of) scene 02: six character cards over a two-seat boat preview.
+    // Creates (or rebuilds the UI of) scene 02: six character cards over a four-seat boat preview.
     public static class CharacterSceneBuilder
     {
         public const string ScenePath = "Assets/_Project/Scenes/02_Character.unity";
@@ -89,7 +89,7 @@ namespace Noddsay.Character.Editor
             view.options = Characters.Select((c, i) => new CharacterOption { id = c.id, displayName = c.name, front = art[i], back = art[i] }).ToArray();
 
             StartUI.Label("Title", safe, "캐릭터를 골라 주세요", new Vector2(0, 455), new Vector2(900, 64), 46, StartUI.Navy, true);
-            StartUI.Label("Subtitle", safe, "1P가 먼저 고르고, 2P가 이어서 골라요", new Vector2(0, 405), new Vector2(900, 40), 24, Muted, false);
+            StartUI.Label("Subtitle", safe, "1P부터 4P까지 차례대로 골라 주세요", new Vector2(0, 405), new Vector2(900, 40), 24, Muted, false);
             Button back = StartUI.CreateButton("Back", safe, "‹  뒤로", Vector2.zero, new Vector2(220, 62), StartUI.Cream, new Color(.95f, .89f, .72f), 24);
             Corner((RectTransform)back.transform, new Vector2(0, 1), new Vector2(147, -54));
             RectTransform badge = StartUI.Rect("Team Badge", safe, Vector2.zero, new Vector2(320, 56));
@@ -155,11 +155,11 @@ namespace Noddsay.Character.Editor
                 StartUI.Surface(oar, Wood, WoodDark, 7, false);
             }
 
-            string[] chips = { "1P · 왼쪽 노", "2P · 오른쪽 노" };
-            RectTransform[] seats = new RectTransform[2];
-            for (int p = 0; p < 2; p++)
+            string[] chips = { "1P", "2P", "3P", "4P" };
+            RectTransform[] seats = new RectTransform[4];
+            for (int p = 0; p < 4; p++)
             {
-                float x = p == 0 ? -180 : 180;
+                float x = -420 + 280 * p;
                 RectTransform seat = StartUI.Rect((p + 1) + "P Seat", panel, new Vector2(x, 20), new Vector2(240, 210));
                 StartUI.Surface(seat, Color.white, Color.white, 24, false);
                 seat.gameObject.AddComponent<RectMask2D>();
@@ -181,11 +181,11 @@ namespace Noddsay.Character.Editor
                 view.pickingBadges[p] = picking.gameObject;
             }
 
-            RectTransform hull = StartUI.Rect("Hull", panel, new Vector2(0, -80), new Vector2(820, 76));
+            RectTransform hull = StartUI.Rect("Hull", panel, new Vector2(0, -80), new Vector2(1240, 76));
             StartUI.Surface(hull, Wood, WoodDark, 38, true);
-            for (int p = 0; p < 2; p++)
+            for (int p = 0; p < 4; p++)
             {
-                RectTransform chip = StartUI.Rect((p + 1) + "P Chip", hull, new Vector2(p == 0 ? -180 : 180, 0), new Vector2(210, 44));
+                RectTransform chip = StartUI.Rect((p + 1) + "P Chip", hull, new Vector2(-420 + 280 * p, 0), new Vector2(210, 44));
                 StartUI.Surface(chip, p == 0 ? StartUI.Navy : Color.white, p == 0 ? StartUI.Navy : Color.white, 22, false);
                 StartUI.Label("Label", chip, chips[p], Vector2.zero, new Vector2(200, 34), 20, p == 0 ? Color.white : StartUI.Navy, true);
             }
