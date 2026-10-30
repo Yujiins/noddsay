@@ -16,6 +16,7 @@ namespace Noddsay.Core
         public static ApiClient Api { get; private set; }
         public static AuthSessionManager Auth { get; private set; }
         public static GoogleLoginClient Google { get; private set; }
+        public static LocalGameClient LocalGame { get; private set; }
         public static bool IsSignedIn => Auth?.CurrentUser != null;
 
         // Only a non-secret preference lives in PlayerPrefs; the refresh token itself stays in DPAPI.
@@ -32,6 +33,7 @@ namespace Noddsay.Core
             tokens = new OptionalRefreshTokenStore(new WindowsRefreshTokenStore(Path.Combine(Application.persistentDataPath, "refresh.dpapi")), KeepLogin);
             Auth = new AuthSessionManager(Api, tokens);
             Google = new GoogleLoginClient(Api, Auth);
+            LocalGame = new LocalGameClient(Auth);
             Application.quitting += Shutdown;
         }
 
@@ -50,6 +52,7 @@ namespace Noddsay.Core
             Api = null;
             Auth = null;
             Google = null;
+            LocalGame?.Reset(); LocalGame = null;
             tokens = null;
         }
 
