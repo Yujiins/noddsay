@@ -35,6 +35,76 @@ tags:
 - name: Results
 - name: Rankings
 paths:
+  /motions:
+    get:
+      operationId: listMotions
+      summary: listMotions
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /items:
+    get:
+      operationId: listItems
+      summary: listItems
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: 성공
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemList'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /characters:
     get:
       operationId: listCharacters
@@ -1797,6 +1867,93 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    ItemList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+    Item:
+      type: object
+      additionalProperties: false
+      required:
+      - itemId
+      - name
+      - effectType
+      - targetType
+      - durationMs
+      - active
+      - motionRules
+      properties:
+        itemId:
+          type: string
+        name:
+          type: string
+        effectType:
+          type: string
+        targetType:
+          type: string
+          enum:
+          - SELF_TEAM
+          - OPPONENT_TEAM
+        durationMs:
+          type: integer
+          minimum: 0
+          nullable: true
+        active:
+          type: boolean
+        motionRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemMotionRule'
+    ItemMotionRule:
+      type: object
+      additionalProperties: false
+      required:
+      - motionId
+      - motionCode
+      - purpose
+      properties:
+        motionId:
+          type: string
+        motionCode:
+          type: string
+        purpose:
+          type: string
+          enum:
+          - USE
+          - COUNTER
+    MotionList:
+      type: object
+      additionalProperties: false
+      required:
+      - motions
+      properties:
+        motions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Motion'
+    Motion:
+      type: object
+      additionalProperties: false
+      required:
+      - motionId
+      - motionCode
+      - name
+      - description
+      properties:
+        motionId:
+          type: string
+        motionCode:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
     CharacterList:
       type: object
       additionalProperties: false
