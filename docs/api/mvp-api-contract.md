@@ -355,3 +355,11 @@ V12는 기존 팀명을 표시 이름으로 이관하고 팀 없는 기존 계�
 - 기본 캐릭터는 isDefault=true로 허용하며 user_characters 행을 별도로 생성하지 않는다. 추가 지급은 (user_id,character_id) PK로 중복을 막는다.
 - 기존 Unity 선택창의 6개 ID를 그대로 기본 캐릭터로 등록했다. assetKey는 CharacterOption.id와 매칭한다.
 - 새 업적·해금 캐릭터의 조건은 콘텐츠 담당자가 확정해서 등록한다. 아직 정의되지 않은 목표값을 운영에 활성화하지 않는다.
+
+
+## 아이템·모션 정의 (S15P31A206-130)
+
+- `GET /items`: 활성 아이템과 motionRules. purpose=USE는 사용 동작, COUNTER는 방해 해제 동작.
+- `GET /motions`: motionId/motionCode/name/description 정의. 영상·관절 좌표·프레임 이력은 전송하지 않는다.
+- durationMs=null은 시간제 효과가 아닌 경우다. 실제 지속 시간·효과·motionCode는 Unity/AI 담당자가 합의한 값을 DB에 등록한다.
+- 미확정 아이템·동작은 자동 시드하지 않는다. 빈 목록도 정상 응답이다. 실시간 효과 적용과 동작 판정은 로컬 담당이다.
