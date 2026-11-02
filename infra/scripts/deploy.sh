@@ -1,11 +1,11 @@
 #!/bin/sh
-# Deploys the latest develop backend on this server. Jenkins runs it through an SSH key limited to this command.
+# Deploys the latest released backend (master) on this server. Jenkins runs it through an SSH key limited to this command.
 # The last commit that passed readiness is kept in $HOME/.noddsay-deployed, so a failed deploy is retried on the
 # next run even though the clone already moved. Rebuilds only when Backend or infra changed since that commit.
 set -eu
 
 repo="$HOME/S15P31A206"
-branch=develop
+branch=master
 state="$HOME/.noddsay-deployed"
 ready_url=http://127.0.0.1:8080/actuator/health/readiness
 
