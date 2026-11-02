@@ -8,75 +8,64 @@ using Noddsay.Networking.Services;
 
 namespace Noddsay.UI.Flow.Services
 {
-    /// <summary>
-    /// 팀원이 만든 공통 계정 세션(AppSession / AuthSessionManager)에 연결하는 어댑터.
-    /// 서버 API는 이메일로 로그인하므로 "아이디" 칸에 이메일을 넣어요. 닉네임은 displayName으로 보내요.
-    /// 아이디 중복 확인·간편 로그인(카카오·싸피) API가 생기면 여기만 고치면 돼요.
-    /// </summary>
     public sealed class ServerAuthService : IAuthService
     {
-        public ServerAuthService() { AppSession.Configure(null); }
-
+        public ServerAuthService(string apiUrl = null) { AppSession.Configure(apiUrl); }
         public bool IsLoggedIn => AppSession.IsSignedIn;
-        public string DisplayName => IsLoggedIn ? AppSession.Auth.CurrentUser.displayName : "";
+        public string DisplayName => AppSession.Auth.CurrentUser?.displayName ?? "";
+        public bool GoogleRegistrationRequired => AppSession.Google.RegistrationRequired;
+        public string GoogleEmail => AppSession.Google.RegistrationEmail;
+        public void ForgetGoogle() => AppSession.Google.ForgetRegistration();
 
-        public async Task<bool> TryRestoreAsync()
+        public async Task<bool> TryRestoreAsync(CancellationToken ct = default)
         {
-            try { return await AppSession.RestoreAsync(CancellationToken.None); }
+            try { return await AppSession.RestoreAsync(ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception) { return false; }
         }
-
-        public async Task<AuthResult> LoginAsync(string id, string password, bool keepSignedIn)
-        {
-            try
-            {
+        public Task<AuthResult> LoginAsync(string id, string password, bool keepSignedIn, CancellationToken ct = default)
+            => Run(async () => {
                 AppSession.KeepLogin = keepSignedIn;
-                await AppSession.Auth.LoginAsync(new LoginRequest { email = id, password = password });
-                return AuthResult.Ok(DisplayName + "님, 반가워요!");
-            }
-            catch (Exception e) { return AuthResult.Fail(Describe(e)); }
-        }
-
-        public async Task<AuthResult> SocialLoginAsync(string provider)
+                await AppSession.Auth.LoginAsync(new LoginRequest { email=id.Trim(), password=password },ct);
+            });
+        public Task<AuthResult> SocialLoginAsync(string provider, CancellationToken ct = default)
+            => provider != "구글" ? Task.FromResult(AuthResult.Fail("지원하지 않는 로그인 방식이에요."))
+                : Run(() => AppSession.Google.LoginAsync(UnityEngine.Application.OpenURL,ct));
+        public Task<AuthResult> LinkGoogleAsync(string password, CancellationToken ct = default)
+            => Run(async () => { await AppSession.Google.LinkAsync(password,ct); });
+        public Task<AuthResult> CheckIdAsync(string id, CancellationToken ct = default)
+            => Task.FromResult(AccountInput.Email(id) ? AuthResult.Ok("이메일 중복 여부는 가입 시 확인해요.") : AuthResult.Fail("올바른 이메일을 입력해 주세요."));
+        public Task<AuthResult> SignupAsync(SignupForm form, CancellationToken ct = default)
+            => Run(async () => {
+                if (GoogleRegistrationRequired) { await AppSession.Google.RegisterAsync(form.nickname,ct); return; }
+                await new AuthApi(AppSession.Api).RegisterAsync(new RegisterRequest { email=form.email.Trim(), password=form.password, displayName=form.nickname },ct);
+                ct.ThrowIfCancellationRequested();
+                await AppSession.Auth.LoginAsync(new LoginRequest { email=form.email.Trim(), password=form.password },ct);
+            });
+        public async Task LogoutAsync(CancellationToken ct = default)
         {
-            if (provider != "구글") return AuthResult.Fail(provider + " 로그인은 아직 서버에 없어요.");
-            try
+            ForgetGoogle();
+            try { await AppSession.Auth.LogoutAsync(ct); }
+            finally { AppSession.LocalGame.Reset(); }
+        }
+        private static async Task<AuthResult> Run(Func<Task> action)
+        {
+            try { await action(); return AuthResult.Ok(); }
+            catch(OperationCanceledException) { throw; }
+            catch(Exception e) { return AuthResult.Fail(Describe(e)); }
+        }
+        public static string Describe(Exception e)
+        {
+            if(e is OperationCanceledException) return "요청을 취소했어요. 다시 시도해 주세요.";
+            if(e is ApiException api)
             {
-                await AppSession.Google.LoginAsync(UnityEngine.Application.OpenURL);
-                if (AppSession.Google.RegistrationRequired) return AuthResult.Fail("처음 쓰는 Google 계정이에요. 회원가입을 먼저 해 주세요.");
-                return AuthResult.Ok("Google로 로그인했어요.");
+                if(api.StatusCode == 409) return "이미 가입된 이메일이거나 연결된 계정이에요. 기존 이메일 계정으로 로그인한 뒤 Google 연결을 확인해 주세요.";
+                if(api.StatusCode == 429) return "요청이 많아요. 잠시 후 다시 시도해 주세요.";
+                if(api.StatusCode == 401) return "인증 정보를 확인하거나 다시 로그인해 주세요.";
+                if(api.StatusCode == 503) return "서버가 준비 중이에요. 잠시 후 다시 시도해 주세요.";
+                return api.Error?.message ?? "요청을 처리하지 못했어요. 다시 시도해 주세요.";
             }
-            catch (Exception e) { return AuthResult.Fail(Describe(e)); }
-        }
-
-        public Task<AuthResult> CheckIdAsync(string id)
-        {
-            // 서버에 중복 확인 API가 아직 없어요. 가입 요청 때 서버가 다시 확인해요.
-            return Task.FromResult(string.IsNullOrWhiteSpace(id) ? AuthResult.Fail("아이디(이메일)를 입력해 주세요.") : AuthResult.Ok("가입할 때 서버에서 한 번 더 확인해요."));
-        }
-
-        public async Task<AuthResult> SignupAsync(SignupForm form)
-        {
-            try
-            {
-                string email = string.IsNullOrWhiteSpace(form.email) ? form.id : form.email;
-                await new AuthApi(AppSession.Api).RegisterAsync(new RegisterRequest { email = email, password = form.password, displayName = form.nickname });
-                await AppSession.Auth.LoginAsync(new LoginRequest { email = email, password = form.password });
-                return AuthResult.Ok("가입 완료! 바로 로그인했어요.");
-            }
-            catch (Exception e) { return AuthResult.Fail(Describe(e)); }
-        }
-
-        public async Task LogoutAsync()
-        {
-            try { await AppSession.Auth.LogoutAsync(); } catch (Exception) { }
-        }
-
-        private static string Describe(Exception e)
-        {
-            var api = e as ApiException;
-            if (api == null) return "서버에 연결하지 못했어요.";
-            return api.Error != null && !string.IsNullOrEmpty(api.Error.message) ? api.Error.message : "서버 오류 (" + api.Message + ")";
+            return "서버에 연결하지 못했어요. 연결을 확인하고 다시 시도해 주세요.";
         }
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using Noddsay.UI.Flow.Services;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,7 +11,7 @@ namespace Noddsay.UI.Flow.Screens
     /// <summary>
     /// 08 결과: 우승팀 · 순위 · 케미 한마디 · 게임 중 사진.
     /// 사진은 이 화면에서만 받을 수 있고, 화면을 나가면 메모리에서 지워져요.
-    /// 다시하기 → 04 캐릭터 선택, 처음으로 → 01 타이틀.
+    /// 다시하기 → 카메라 확인, 선택으로 → 기존 선택을 유지한 캐릭터 선택.
     /// </summary>
     public sealed class ResultScreen : FlowScreen
     {
@@ -32,14 +34,18 @@ namespace Noddsay.UI.Flow.Screens
         public Button homeButton;
 
         private int page;
+        private bool saving;
+        private string progressStatus;
 
         protected override void OnBind()
         {
             prevButton.onClick.AddListener(() => ShowPage(page - 1));
             nextButton.onClick.AddListener(() => ShowPage(page + 1));
             downloadButton.onClick.AddListener(Download);
-            retryButton.onClick.AddListener(() => Leave(FlowScreenId.CharacterSelect));
-            homeButton.onClick.AddListener(() => Leave(FlowScreenId.Title));
+            retryButton.onClick.AddListener(()=>Flow.RetryRound());
+            retryButton.GetComponentInChildren<TMP_Text>().text="다시하기";
+            homeButton.onClick.AddListener(()=>Flow.ReturnToSelection());
+            homeButton.GetComponentInChildren<TMP_Text>().text="선택으로";
         }
 
         public override void OnEnter()
@@ -55,6 +61,7 @@ namespace Noddsay.UI.Flow.Screens
             rankTimeLabels[1].text = match.finishTimes[loser] < 0f ? "완주 못 함" : MatchSession.FormatTime(match.finishTimes[loser]);
             chemistryLabel.text = "1팀 케미  " + Chemistry(match.syncRates[0]) + "\n2팀 케미  " + Chemistry(match.syncRates[1]);
             ShowPage(0);
+            SaveProgress();
         }
 
         /// <summary>화면을 나가면 사진을 지워요. 나중에 다시 보기 없음.</summary>
@@ -96,7 +103,7 @@ namespace Noddsay.UI.Flow.Screens
             if (photos.Count == 0) return;
             try
             {
-                string dir = Path.Combine(Application.persistentDataPath, "Photos");
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Noddsay");
                 Directory.CreateDirectory(dir);
                 var shot = photos[page];
                 string file = Path.Combine(dir, "noddsay_" + shot.takenAt.ToString("yyyyMMdd_HHmmss") + "_" + (page + 1) + ".png");
@@ -111,11 +118,40 @@ namespace Noddsay.UI.Flow.Screens
             }
         }
 
-        private void Leave(FlowScreenId target)
+        private async void SaveProgress()
         {
-            Flow.Match.ResetPicks();
-            Flow.Match.ResetRace();
-            Flow.Go(target);
+            if(!Flow.useServerAuth) { progressStatus="화면 미리보기 · 업적 저장 안 함"; return; }
+            var token=ScreenToken;
+            saving=true; progressStatus="업적을 저장하는 중…";
+            try
+            {
+                await Flow.Content.SavePendingAsync(token);
+                if(!IsCurrent(token)) return;
+                var receipt=Flow.Content.LastReceipt;
+                progressStatus=Flow.Content.Simulated ? "화면 미리보기 · 이번 경기 업적 저장 안 함" : "업적 저장 완료";
+                if(receipt!=null)
+                {
+                    var names=Flow.Content.Characters.characters.Where(c=>receipt.unlockedCharacterIds.Contains(c.characterId)).Select(c=>c.name);
+                    if(names.Any()) progressStatus+="\n캐릭터 해금: "+string.Join(", ",names);
+                    progressStatus+="\n달성 업적 "+receipt.achievements.Count(a=>a.achievedAt!=null)+"개";
+                }
+            }
+            catch(OperationCanceledException) { }
+            catch(Exception e) { if(IsCurrent(token)) progressStatus=ServerAuthService.Describe(e)+"\n미저장 내용은 앱 종료·로그아웃 시 사라져요."; }
+            finally { if(IsCurrent(token)) saving=false; }
+        }
+        private void OnGUI()
+        {
+            if(!gameObject.activeInHierarchy) return;
+            GUILayout.BeginArea(new Rect(Screen.width-400,12,388,140));
+            GUILayout.Label(progressStatus ?? "");
+            if(Flow.Content?.PendingCount>0)
+            {
+                GUI.enabled=!saving;
+                if(GUILayout.Button("미저장 "+Flow.Content.PendingCount+"판 다시 저장")) SaveProgress();
+                GUI.enabled=true;
+            }
+            GUILayout.EndArea();
         }
     }
 }

@@ -33,10 +33,10 @@ namespace Noddsay.UI.Flow.Editor
         [MenuItem(Menu + "Build Sandbox (프리팹 + 씬 만들기)", false, 10)]
         public static void Build()
         {
-            if (Directory.Exists(PrefabDir) && Directory.GetFiles(PrefabDir, "*.prefab").Length > 0 &&
+            if (!Application.isBatchMode && Directory.Exists(PrefabDir) && Directory.GetFiles(PrefabDir, "*.prefab").Length > 0 &&
                 !EditorUtility.DisplayDialog("UI Flow 샌드박스", "Prefabs/UI/Screens 프리팹을 새로 그려서 덮어써요.\n프리팹에서 직접 고친 내용은 사라져요. 계속할까요?", "덮어쓰기", "취소"))
                 return;
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
             LoadAssets();
             LoadArt();
@@ -70,13 +70,16 @@ namespace Noddsay.UI.Flow.Editor
             var flow = flowGo.AddComponent<UIFlowController>();
             flow.screens = screens.ToArray();
             flow.toast = toast;
+            flow.useServerAuth = true;
+            flow.simulateGameplay = true;
+            flow.sandboxShortcuts = false;
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             Selection.activeGameObject = flowGo;
             Debug.Log("[UIFlow] 샌드박스 완성: " + ScenePath + "  (프리팹 " + screens.Count + "개 → " + PrefabDir + ")");
-            EditorUtility.DisplayDialog("UI Flow 샌드박스", "Sandbox_UIFlow 씬과 화면 프리팹 9개를 만들었어요.\n▶ Play를 누르면 00 스플래시부터 시작해요.\n\n[ / ] 이전·다음 화면, F1~F9 바로 이동", "좋아요");
+            if (!Application.isBatchMode) EditorUtility.DisplayDialog("UI Flow 샌드박스", "Sandbox_UIFlow 씬과 화면 프리팹 9개를 만들었어요.\n▶ Play를 누르면 00 스플래시부터 시작해요.\n\n실제 계정/콘텐츠 API + 모의 경기(업적 저장 안 함)", "좋아요");
         }
 
         [MenuItem(Menu + "Open Sandbox Scene", false, 11)]

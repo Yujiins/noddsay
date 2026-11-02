@@ -35,6 +35,8 @@ namespace Noddsay.Networking
         public AchievementList Achievements { get; private set; }
         public Guid EventId { get; private set; }
         public ProgressReceipt LastReceipt { get; private set; }
+        public bool Simulated { get; private set; }
+        public GameMap SelectedMap { get { lock(sync) { RequireOwner(); return Clone(selectedMap); } } }
         public int PendingCount { get { lock(sync) return pending.Count; } }
         public string OwnerId => owner;
         public string SelectedSceneKey { get { lock(sync) { RequireOwner(); return selectedMap?.sceneKey; } } }
@@ -56,6 +58,7 @@ namespace Noddsay.Networking
                 var mapTask=maps.ListAsync(ct); var charTask=catalog.CharactersAsync(ct);
                 var itemTask=catalog.ItemsAsync(ct); var motionTask=catalog.MotionsAsync(ct); var achievementTask=catalog.AchievementsAsync(ct);
                 await Task.WhenAll(mapTask,charTask,itemTask,motionTask,achievementTask);
+                ct.ThrowIfCancellationRequested();
                 lock(sync)
                 {
                     RequireOwner();
@@ -83,7 +86,29 @@ namespace Noddsay.Networking
             }
         }
 
-        public Guid Begin(bool cameraReady, int trackedPlayers)
+        public async Task<GameMap> RefreshMapAsync(string mapId, CancellationToken ct = default)
+        {
+            await network.WaitAsync(ct);
+            try
+            {
+                long version;
+                lock(sync) { RequireOwner(); version=ownerVersion; if (Phase != LocalPlayPhase.Selection) throw new InvalidOperationException("Return to selection first."); }
+                var map=await maps.CurrentAsync(mapId,ct);
+                ct.ThrowIfCancellationRequested();
+                lock(sync)
+                {
+                    RequireOwner(); if (version != ownerVersion || Phase != LocalPlayPhase.Selection) throw Required();
+                    if (map == null || map.mapId != mapId || !map.active || map.checkpoints == null)
+                        throw new ApiException(200,new ApiError { code="INVALID_API_RESPONSE" });
+                    int index=Array.FindIndex(Maps.maps,m=>m.mapId==mapId);
+                    if(index<0) throw new InvalidOperationException("Reload the map list.");
+                    Maps.maps[index]=map; return Clone(map);
+                }
+            }
+            finally { network.Release(); }
+        }
+
+        public Guid Begin(bool cameraReady, int trackedPlayers, bool simulated = false)
         {
             lock(sync)
             {
@@ -91,7 +116,7 @@ namespace Noddsay.Networking
                 if (Phase != LocalPlayPhase.CameraCheck || !cameraReady || trackedPlayers != 4)
                     throw new InvalidOperationException("Confirm camera and all four motion slots before starting.");
                 if (pending.Count >= 20) throw new InvalidOperationException("Save pending progress before starting another game.");
-                uses.Clear(); counters.Clear(); LastReceipt=null; EventId=Guid.NewGuid(); Phase=LocalPlayPhase.Playing;
+                uses.Clear(); counters.Clear(); LastReceipt=null; Simulated=simulated; EventId=Guid.NewGuid(); Phase=LocalPlayPhase.Playing;
                 return EventId;
             }
         }
@@ -102,6 +127,7 @@ namespace Noddsay.Networking
             {
                 RequireOwner();
                 if (Phase != LocalPlayPhase.Playing) throw new InvalidOperationException("No active local game.");
+                if (Simulated) return;
                 if (!Items.items.Any(i => i.itemId == itemId && i.active)) throw new ArgumentException("Unknown item.");
                 var values=counter ? counters : uses;
                 int count=values.TryGetValue(itemId,out var n) ? n : 0;
@@ -117,7 +143,7 @@ namespace Noddsay.Networking
             {
                 RequireOwner();
                 if (Phase != LocalPlayPhase.Playing) throw new InvalidOperationException("No active local game.");
-                pending.Add(new Pending { Id=EventId, Body=new ProgressEvent { mapId=selectedMap.mapId,mapVersion=selectedMap.mapVersion,
+                if (!Simulated) pending.Add(new Pending { Id=EventId, Body=new ProgressEvent { mapId=selectedMap.mapId,mapVersion=selectedMap.mapVersion,
                     rulesVersion=selectedMap.rulesVersion,completed=completed,itemUses=Counts(uses),itemCounters=Counts(counters) } });
                 Phase=LocalPlayPhase.Result;
             }
@@ -147,6 +173,11 @@ namespace Noddsay.Networking
             finally { network.Release(); }
         }
 
+        public void CancelStart()
+        {
+            lock(sync) { RequireOwner(); if (Phase != LocalPlayPhase.Playing) return; uses.Clear(); counters.Clear(); EventId=Guid.Empty; Phase=LocalPlayPhase.CameraCheck; }
+        }
+
         public void Retry()
         {
             lock(sync) { RequireOwner(); if (Phase != LocalPlayPhase.Result) throw new InvalidOperationException("Finish the current game first."); Phase=LocalPlayPhase.CameraCheck; LastReceipt=null; }
@@ -158,7 +189,7 @@ namespace Noddsay.Networking
         public void Reset()
         {
             lock(sync) { owner=null; ownerVersion=-1; Phase=LocalPlayPhase.Selection; Maps=null; Characters=null; Items=null; Motions=null; Achievements=null;
-                selectedMap=null; selectedCharacters=new string[4]; uses.Clear(); counters.Clear(); pending.Clear(); EventId=Guid.Empty; LastReceipt=null; }
+                selectedMap=null; selectedCharacters=new string[4]; uses.Clear(); counters.Clear(); pending.Clear(); EventId=Guid.Empty; LastReceipt=null; Simulated=false; }
         }
         private void RequireOwner()
         {

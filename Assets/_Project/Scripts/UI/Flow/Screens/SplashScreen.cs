@@ -17,6 +17,8 @@ namespace Noddsay.UI.Flow.Screens
 
         public override void OnEnter() { StartCoroutine(Load()); }
 
+        public override void OnExit() { StopAllCoroutines(); }
+
         private IEnumerator Load()
         {
             for (float t = 0f; t < seconds; t += Time.deltaTime)

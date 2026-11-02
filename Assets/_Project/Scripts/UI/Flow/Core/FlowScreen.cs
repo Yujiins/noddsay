@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Threading;
 
 namespace Noddsay.UI.Flow
 {
@@ -12,6 +13,13 @@ namespace Noddsay.UI.Flow
         public abstract FlowScreenId Id { get; }
         protected UIFlowController Flow { get; private set; }
         public CanvasGroup Group { get; private set; }
+        private CancellationTokenSource lifetime;
+        protected CancellationToken ScreenToken => lifetime?.Token ?? new CancellationToken(true);
+        protected bool IsCurrent(CancellationToken token) => this && !token.IsCancellationRequested && gameObject.activeInHierarchy;
+
+        internal void Enter() { lifetime?.Dispose(); lifetime = new CancellationTokenSource(); OnEnter(); }
+        internal void Exit() { lifetime?.Cancel(); OnExit(); }
+        protected virtual void OnDestroy() { lifetime?.Cancel(); lifetime?.Dispose(); lifetime=null; }
 
         public void Bind(UIFlowController flow)
         {

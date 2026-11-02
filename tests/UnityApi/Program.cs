@@ -21,6 +21,20 @@ static class Program
     {
         checks += await GoogleAuthChecks.Run();
         checks += await Local4ApiChecks.Run();
+        Check(AccountInput.Password(new string('a',12)) && AccountInput.Password(new string(' ',12)),"server password policy has no invented composition rule");
+        Check(!AccountInput.Password(new string('a',11)) && !AccountInput.Password(new string('a',129)),"password length boundaries");
+        Check(AccountInput.Password(string.Concat(System.Linq.Enumerable.Repeat("😀",12))) && !AccountInput.Password("\ud800"),"password counts codepoints and rejects malformed surrogate");
+        Check(AccountInput.DisplayName("  가나  ") && !AccountInput.DisplayName("가") && !AccountInput.DisplayName("가\u200b나"),"display name trim and control validation");
+        Check(AccountInput.DisplayName("가나") && !AccountInput.DisplayName("가"),"display name normalization precedes length check");
+        Check(AccountInput.Email(" alice@example.com ") && !AccountInput.Email("Display <alice@example.com>") && !AccountInput.Email("alice"),"email input uses address not display-name syntax");
+        using(var canceled=new CancellationTokenSource())
+        {
+            var canceledStore=new MemoryRefreshTokenStore();
+            using var delayedApi=new ApiClient("https://api.example/api/v1",new Fake((r,ct)=> { canceled.Cancel(); return Task.FromResult(Json(Session("late"))); }));
+            var lateAuth=new AuthSessionManager(delayedApi,canceledStore);
+            try { await lateAuth.LoginAsync(new LoginRequest(),canceled.Token); throw new Exception("late canceled login adopted"); } catch(OperationCanceledException) { }
+            Check(lateAuth.CurrentUser==null && canceledStore.Load()==null,"leaving login never persists late response");
+        }
         var optionalDisk = new MemoryRefreshTokenStore();
         var optionalStore = new OptionalRefreshTokenStore(optionalDisk, false);
         await Task.Run(() => optionalStore.Save("memory-only"));
