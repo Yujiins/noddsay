@@ -86,6 +86,7 @@ namespace Noddsay.Editor
             Undo.RecordObject(hud, "Connect rowing HUD");
             hud.Boat = boat;
             hud.enabled = true;
+            ItemRaceSetup.EnsureBoatBindings(boat, camera);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Selection.activeGameObject = boat.gameObject;
@@ -138,6 +139,7 @@ namespace Noddsay.Editor
                 Transform left = AddOar(root.transform, -1, oarX, deckTop + 0.55f);
                 Transform right = AddOar(root.transform, 1, oarX, deckTop + 0.55f);
                 var controller = root.AddComponent<KeyboardRowingBoat>();
+                root.AddComponent<ItemInventory>();
                 string riderPrefab = FindRiderPrefab();
                 if (riderPrefab != null)
                 {

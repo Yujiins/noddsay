@@ -26,6 +26,12 @@
 
 # Local tooling and OS output
 /.codex/
+/Tools/.local/
+/Artifacts/
+__pycache__/
+*.pyc
+*.blend1
+*.blend2
 .DS_Store
 Thumbs.db
 sysinfo.txt
