@@ -38,6 +38,7 @@ namespace Noddsay.Editor
             public string baseMap;
             public Color baseColor, emission;
             public float metallic, smoothness;
+            public float reflection = .4f, edgeGlow = .32f, highlight = .14f, roughness = .22f;
             public bool glass;
         }
 
@@ -322,7 +323,11 @@ namespace Noddsay.Editor
             }
             else if (crystal)
             {
-                // Keep the custom reflection/rim parameters, which have no FBX equivalent.
+                // Crystal settings live in the final manifest so rebuilding preserves the approved finish.
+                material.SetFloat("_Reflection", surface.reflection);
+                material.SetFloat("_EdgeGlow", surface.edgeGlow);
+                material.SetFloat("_Highlight", surface.highlight);
+                material.SetFloat("_Roughness", surface.roughness);
                 material.SetFloat("_Surface", 1f);
                 material.SetFloat("_ZWrite", 0f);
                 material.renderQueue = (int)RenderQueue.Transparent;

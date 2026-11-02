@@ -10,8 +10,7 @@ namespace Noddsay.Gameplay
         private float routeDistance;
         [SerializeField, Min(1f)] private float respawnSeconds = 7f;
         [SerializeField, Min(0f)] private float spinDegreesPerSecond = 65f;
-        [SerializeField] private Material breakAccentMaterial;
-        [SerializeField] private Material breakShardMaterial;
+        [SerializeField] private ItemBoxBreakBurst breakEffect;
 
         private SphereCollider triggerVolume;
         private Renderer[] renderers;
@@ -28,10 +27,9 @@ namespace Noddsay.Gameplay
             respawnSeconds = Mathf.Max(1f, respawnDelay);
         }
 
-        public void ConfigureBreakEffect(Material accentMaterial, Material shardMaterial = null)
+        public void ConfigureBreakEffect(ItemBoxBreakBurst effect)
         {
-            breakAccentMaterial = accentMaterial;
-            breakShardMaterial = shardMaterial != null ? shardMaterial : accentMaterial;
+            breakEffect = effect;
         }
 
         private void Reset()
@@ -89,7 +87,7 @@ namespace Noddsay.Gameplay
 
         private void SpawnBreakEffect()
         {
-            ItemBoxBreakBurst.Spawn(transform.position, transform.rotation, breakShardMaterial, breakAccentMaterial);
+            ItemBoxBreakBurst.Spawn(breakEffect, transform.position, transform.rotation);
         }
     }
 }

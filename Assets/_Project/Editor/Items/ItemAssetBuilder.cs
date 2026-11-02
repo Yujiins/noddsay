@@ -25,6 +25,7 @@ namespace Noddsay.Editor
             EnsureFolder(PrefabFolder); EnsureFolder(MaterialFolder); EnsureFolder(SpriteFolder);
             EnsureNativePrefabRoots();
             ItemBlenderBridge.ApplyImportedModels();
+            ItemPickupVfxBuilder.BindPickupEffect();
             ConfigureIcons(); AssetDatabase.SaveAssets(); VerifyAssets();
             Debug.Log("REFERENCE_ITEMS_READY: four approved Blender models restored from their saved FBX library.");
         }
@@ -45,9 +46,7 @@ namespace Noddsay.Editor
                     {
                         var trigger = root.AddComponent<SphereCollider>();
                         trigger.isTrigger = true; trigger.radius = .98f;
-                        root.AddComponent<ItemPickupBox>().ConfigureBreakEffect(
-                            AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/Ref_LemonGlow.mat"),
-                            AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/Ref_ClearAquaGlass.mat"));
+                        root.AddComponent<ItemPickupBox>();
                     }
                     PrefabUtility.SaveAsPrefabAsset(root, path);
                 }
