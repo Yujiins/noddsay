@@ -123,15 +123,15 @@ final class GoogleAuthService {
         if (rows.isEmpty() || !clock.instant().isBefore(rows.getFirst().expiresAt())) throw expired();
         return rows.getFirst();
     }
-    private void lockSubject(String subject) {
+    void lockSubject(String subject) {
         // Serialize register/link across distinct one-use tickets for the same external identity.
         jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 126))", "GOOGLE:" + subject);
     }
-    private Optional<UUID> userId(String subject) {
+    Optional<UUID> userId(String subject) {
         return jdbc.query("SELECT user_id FROM noddsay.external_identities WHERE provider = 'GOOGLE' AND subject = ?",
                 (r, i) -> r.getObject("user_id", UUID.class), subject).stream().findFirst();
     }
-    private void insertIdentity(UUID userId, String subject) {
+    void insertIdentity(UUID userId, String subject) {
         if (jdbc.update("INSERT INTO noddsay.external_identities (provider, subject, user_id, created_at) VALUES ('GOOGLE', ?, ?, ?) ON CONFLICT DO NOTHING",
                 subject, userId, Timestamp.from(clock.instant())) != 1) throw conflict();
     }
