@@ -51,7 +51,7 @@ class Local4MigrationIntegrationIT {
                         rows.next(); assertThat(rows.getInt(1)).isEqualTo(2);
                     }
                     try(var rows=sql.executeQuery("SELECT count(*) FROM public.flyway_schema_history WHERE success")) {
-                        rows.next(); assertThat(rows.getInt(1)).isEqualTo(17);
+                        rows.next(); assertThat(rows.getInt(1)).isEqualTo(18);
                     }
                 }
             } finally {
