@@ -25,6 +25,7 @@ namespace Noddsay.UI.Flow.Screens
         public GameObject allDoneBanner;
         public TMP_Text countdownLabel;
         public Button cameraToggle;
+        public Button backButton;
         public TMP_Text cameraToggleLabel;
 
         public Color pendingColor = new Color(.86f, .2f, .2f);
@@ -35,6 +36,7 @@ namespace Noddsay.UI.Flow.Screens
 
         protected override void OnBind()
         {
+            backButton.onClick.AddListener(Flow.ReturnToMapSelection);
             for (int i = 0; i < playerButtons.Length; i++)
             {
                 int p = i;

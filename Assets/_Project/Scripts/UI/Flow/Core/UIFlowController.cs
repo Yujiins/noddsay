@@ -29,8 +29,8 @@ namespace Noddsay.UI.Flow
 
         [Header("샌드박스")]
         [Tooltip("실제 계정과 콘텐츠 API를 사용합니다. 끄면 화면 미리보기만 가능합니다.")]
-        public bool useServerAuth = true;
-        public string apiUrl = AppSession.DefaultApiUrl;
+        public bool useServerAuth = false;
+        public string apiUrl = "http://localhost:8080/api/v1";
         [Tooltip("화면용 모의 경기. 켜져 있으면 업적을 저장하지 않습니다.")]
         public bool simulateGameplay = true;
         public bool IsSimulation => !useServerAuth || simulateGameplay;
@@ -177,6 +177,16 @@ namespace Noddsay.UI.Flow
         public void ReturnToSelection()
         {
             try { if(useServerAuth) Content.BackToSelection(); Match.ResetRace(); ResetTracking(); Go(FlowScreenId.CharacterSelect); }
+            catch(Exception e) { Toast(ServerAuthService.Describe(e)); }
+        }
+        public void ReturnToMapSelection()
+        {
+            if(Current != FlowScreenId.MotionCheck) return;
+            try
+            {
+                if(useServerAuth) { Content.CancelStart(); Content.BackToSelection(); }
+                StopGame(); Match.ResetRace(); ResetTracking(); Go(FlowScreenId.MapSelect);
+            }
             catch(Exception e) { Toast(ServerAuthService.Describe(e)); }
         }
         private async void Logout()

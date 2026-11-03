@@ -1,7 +1,7 @@
 # 새 UI Flow의 기존 API 연결
 
 - Jira: S15P31A206-197
-- 기준 develop: `92ec00e` (2026-11-02 pull)
+- 기준 develop: 최초 `92ec00e`, 리뷰 수정 시 `b2894f2` 병합 (2026-11-03 fetch)
 - 브랜치: `feature/S15P31A206-197-fe-uiflow-api`
 - 대상: `Sandbox_UIFlow.unity`와 `Scripts/UI/Flow`. 이전 Entry/Character 화면의 Story132·133과 구분한다.
 
@@ -57,7 +57,7 @@ flow.ReportGameFinished(completed, winnerTeam, finishTimes, syncRates);
 
 API 준비와 카메라 확인 후 `BeginRound()`가 실행된다. 시작 이벤트 구독자가 없거나 추적 상태가 유효하지 않으면 실제 경기를 시작하지 않는다. 시작 처리 예외는 업적 없이 카메라 확인으로 복귀한다.
 
-`simulateGameplay=true`의 키보드/SOS/자동 진행은 UI 검증용이다. `LocalGameClient`에서도 모의 경기의 요약 생성을 차단한다. 기본 씬은 콘텐츠 API만 실제로 연결하고 게임은 이 모드로 둔다.
+`simulateGameplay=true`의 키보드/SOS/자동 진행은 UI 검증용이다. `LocalGameClient`에서도 모의 경기의 요약 생성을 차단한다. 기본 씬은 `useServerAuth=false`로 HTTP 없는 모의 인증·모의 경기를 사용한다. 서버 연동 검사 시에만 `useServerAuth=true`와 검증용 API 주소를 명시한다. 기본 주소는 `http://localhost:8080/api/v1`이며 테스트 서버 배포 확인 후 `/dev/api/v1`로 바꿀 수 있다. 운영으로 자동 fallback하지 않는다. 씬 생성기에도 같은 기본값을 적용했다.
 
 실제 게임의 아이템 슬롯 표시와 조작, 3D 씬 로딩/AI 출력 연결은 담당 모듈이 이 계약에 맞춰 이어 붙여야 한다. 이 Story는 해당 모듈을 구현하거나 4인 인식이 완료됐다고 간주하지 않는다.
 
@@ -66,6 +66,9 @@ API 준비와 카메라 확인 후 `BeginRound()`가 실행된다. 시작 이벤
 - 시작 시 eventId를 생성하고 실제 완료 콜백은 Playing 상태에서 한 번만 수락한다.
 - 다음 판을 시작해도 이전 미전송 요약이 유지된다. 최대 20판이며 앱 종료/로그아웃 시 삭제된다.
 - 결과 상단에 저장 상태와 재시도 버튼을 제공한다. 이번 판 응답만 이번 결과로 표시한다.
+- 409 CONTENT_VERSION_MISMATCH/IDEMPOTENCY_CONFLICT, 422 MAP_NOT_AVAILABLE/ITEM_NOT_AVAILABLE/VALIDATION_FAILED는 해당 판을 큐에서 제외하고 뒤 판을 계속 저장한다. 실패 코드가 없는 응답이나 알 수 없는 409/422는 임의로 버리지 않는다.
+- 이번 판의 저장 불가 상태는 빈 큐 재시도로 지워지지 않는다. 성공 receipt가 있어야 저장 완료로 표시한다. 네트워크/429/5xx는 동일 ID·본문 재시도, 취소는 보존, 인증 실패는 기존 세션 정책을 따른다.
+- 카메라 확인에서 뒤로가면 카운트다운과 추적 상태를 정리하고 LocalGameClient를 Selection으로 되돌린 뒤 맵 선택으로 이동한다. 캐릭터 선택·기존 미저장 큐는 유지한다.
 - 다시하기는 맵 버전/캐릭터를 유지한 채 카메라 확인으로 이동하고 다음 시작 때 새 eventId를 만든다.
 - 선택으로는 유효한 선택을 유지하면서 콘텐츠를 재조회한다.
 - 사진은 서버에 전송하지 않는다. 결과 이탈/재시작/로그아웃/파괴 시 텍스처를 해제한다. 직접 저장한 PNG는 유지한다.
@@ -80,6 +83,18 @@ API 준비와 카메라 확인 후 `BeginRound()`가 실행된다. 시작 이벤
 - fixture는 실제 Spring 서버·Google 운영 OAuth·카메라·게임 플레이를 대신 검증하지 않는다. 격리 실행의 Unity Editor 검색 인덱스 내부 `SearchDatabase` 예외는 런타임 검증과 구분한다.
 
 ## 남은 통합 작업
+
+### 2026-11-03 develop 점검 및 리뷰 수정 검증
+
+- 원격 develop `b2894f2`와 이 브랜치의 Backend 차이는 없다. 기존 API 17개를 제공한다. 새 UI의 인증 어댑터 일부는 develop에 있지만 캐릭터/맵/업적 전체 연결과 이번 리뷰 수정은 MR !65 병합 전이다.
+- develop 기본 빌드 씬은 StartScreen_River → 02_Character → Bootstrap이며 Sandbox_UIFlow는 빌드 목록에 없다. 새 UI 검사는 Unity Editor에서 Sandbox_UIFlow를 직접 열어 수행한다.
+- 웹 프론트 애플리케이션과 웹→Unity 실행 수신 코드는 확인되지 않았다. 웹 세션 MR !67, 인증 전달 MR !68도 이 develop에 포함되지 않았다. 웹사이트 로그인 후 게임 시작의 완성 여부와 Unity의 기존 Bearer API 연동을 구분한다.
+- 신규 C# 회귀 검사 포함 **106 checks PASS**: 영구 오류 5종, 후속 판 저장, 20개 큐 해소, 429/5xx/알 수 없는 409·422, 네트워크·취소·계정 변경, 동일 ID·본문 재전송.
+- 실제 Spring Boot 4.1.2 + 별도 PostgreSQL 16.14(V1~V16) + C# 클라이언트 HTTP 연동 **PASS**: 가입·로그인·맵/캐릭터/아이템/모션/업적 조회·완주 요약·해금·로그아웃. 테스트 전용 DB/loopback만 사용했으며 운영에 계정을 만들지 않았다.
+- Unity 6000.6.5f1 격리 프로젝트에서 프리팹 연결·스크립트 컴파일 및 **오프라인 Play Mode 12 checks PASS**: 오류 문구·실제 뒤로가기 버튼 연결·맵 복귀·카운트다운 취소·API 미초기화. `-nographics -disablePackageManager` 사용. 시각적 배치와 실제 카메라 검증은 별도다.
+- 이번 변경의 전체 UI+HTTP fixture 검사는 Unity Mono HttpListener의 SocketException(10014)으로 중단됐다. 추가한 영구 실패 결과 표시 시나리오를 포함해 재실행이 필요하다. 이전 2026-11-02의 24개 통과를 이번 변경의 통과로 승계하지 않는다. 별도 Unity→로컬 백엔드 테스트 실행은 자동 승인 검토가 차단하여 수행하지 않았다.
+- 기본 Unity 실행의 BuildReportRestService/Mono 소켓 초기화 충돌과 Editor SearchDatabase 예외도 관찰했다. 후자는 오프라인 Play Mode 통과와 별도로 기록한다. 요구 버전 6000.6.7f1 전체 빌드는 미검증이다.
+- 주소 통합 후속 Story: S15P31A206-202. 출시/개발 기본값·-apiUrl 우선순위·환경별 토큰 저장소를 통합한다.
 
 1. 게임/AI 담당자가 실제 4인 추적·물리·아이템·결과 모듈을 연결하고 `simulateGameplay=false`로 통합 실행한다.
 2. 운영 맵·아이템·모션·업적 정의 등록(Story139 등), Google 운영 설정/동의 화면 검증(Story126)을 완료한다.

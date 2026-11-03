@@ -35,6 +35,8 @@ namespace Noddsay.Networking
         public AchievementList Achievements { get; private set; }
         public Guid EventId { get; private set; }
         public ProgressReceipt LastReceipt { get; private set; }
+        public string LastRejectionCode { get; private set; }
+        public int LastSaveRejectedCount { get; private set; }
         public bool Simulated { get; private set; }
         public GameMap SelectedMap { get { lock(sync) { RequireOwner(); return Clone(selectedMap); } } }
         public int PendingCount { get { lock(sync) return pending.Count; } }
@@ -116,7 +118,7 @@ namespace Noddsay.Networking
                 if (Phase != LocalPlayPhase.CameraCheck || !cameraReady || trackedPlayers != 4)
                     throw new InvalidOperationException("Confirm camera and all four motion slots before starting.");
                 if (pending.Count >= 20) throw new InvalidOperationException("Save pending progress before starting another game.");
-                uses.Clear(); counters.Clear(); LastReceipt=null; Simulated=simulated; EventId=Guid.NewGuid(); Phase=LocalPlayPhase.Playing;
+                uses.Clear(); counters.Clear(); LastReceipt=null; LastRejectionCode=null; LastSaveRejectedCount=0; Simulated=simulated; EventId=Guid.NewGuid(); Phase=LocalPlayPhase.Playing;
                 return EventId;
             }
         }
@@ -154,11 +156,25 @@ namespace Noddsay.Networking
             await network.WaitAsync(ct);
             try
             {
+                lock(sync) { RequireOwner(); LastSaveRejectedCount=0; }
                 while(true)
                 {
                     Pending value; long version;
                     lock(sync) { RequireOwner(); if (pending.Count == 0) return; value=pending[0]; version=ownerVersion; }
-                    var receipt=await catalog.SubmitAsync(value.Id,value.Body,ct);
+                    ProgressReceipt receipt;
+                    try { receipt=await catalog.SubmitAsync(value.Id,value.Body,ct); }
+                    catch(ApiException e) when(IsPermanentProgressFailure(e))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        lock(sync)
+                        {
+                            RequireOwner(); if(version != ownerVersion) throw Required();
+                            pending.Remove(value); LastSaveRejectedCount++;
+                            if(value.Id == EventId) { LastRejectionCode=e.Error.code; LastReceipt=null; }
+                        }
+                        continue;
+                    }
+                    ct.ThrowIfCancellationRequested();
                     lock(sync)
                     {
                         RequireOwner(); if (version != ownerVersion) throw Required();
@@ -173,6 +189,15 @@ namespace Noddsay.Networking
             finally { network.Release(); }
         }
 
+        // Only explicit progress-contract rejections are terminal. Cancellation,
+        // authentication failures, unknown errors and transient failures keep their existing policy.
+        private static bool IsPermanentProgressFailure(ApiException error)
+        {
+            string code=error.Error?.code;
+            return (error.StatusCode == 409 && (code == "CONTENT_VERSION_MISMATCH" || code == "IDEMPOTENCY_CONFLICT"))
+                || (error.StatusCode == 422 && (code == "MAP_NOT_AVAILABLE" || code == "ITEM_NOT_AVAILABLE" || code == "VALIDATION_FAILED"));
+        }
+
         public void CancelStart()
         {
             lock(sync) { RequireOwner(); if (Phase != LocalPlayPhase.Playing) return; uses.Clear(); counters.Clear(); EventId=Guid.Empty; Phase=LocalPlayPhase.CameraCheck; }
@@ -180,16 +205,16 @@ namespace Noddsay.Networking
 
         public void Retry()
         {
-            lock(sync) { RequireOwner(); if (Phase != LocalPlayPhase.Result) throw new InvalidOperationException("Finish the current game first."); Phase=LocalPlayPhase.CameraCheck; LastReceipt=null; }
+            lock(sync) { RequireOwner(); if (Phase != LocalPlayPhase.Result) throw new InvalidOperationException("Finish the current game first."); Phase=LocalPlayPhase.CameraCheck; LastReceipt=null; LastRejectionCode=null; LastSaveRejectedCount=0; }
         }
         public void BackToSelection()
         {
-            lock(sync) { RequireOwner(); if (Phase == LocalPlayPhase.Playing) throw new InvalidOperationException("Finish or abort the local game first."); Phase=LocalPlayPhase.Selection; selectedMap=null; LastReceipt=null; }
+            lock(sync) { RequireOwner(); if (Phase == LocalPlayPhase.Playing) throw new InvalidOperationException("Finish or abort the local game first."); Phase=LocalPlayPhase.Selection; selectedMap=null; LastReceipt=null; LastRejectionCode=null; LastSaveRejectedCount=0; }
         }
         public void Reset()
         {
             lock(sync) { owner=null; ownerVersion=-1; Phase=LocalPlayPhase.Selection; Maps=null; Characters=null; Items=null; Motions=null; Achievements=null;
-                selectedMap=null; selectedCharacters=new string[4]; uses.Clear(); counters.Clear(); pending.Clear(); EventId=Guid.Empty; LastReceipt=null; Simulated=false; }
+                selectedMap=null; selectedCharacters=new string[4]; uses.Clear(); counters.Clear(); pending.Clear(); EventId=Guid.Empty; LastReceipt=null; LastRejectionCode=null; LastSaveRejectedCount=0; Simulated=false; }
         }
         private void RequireOwner()
         {

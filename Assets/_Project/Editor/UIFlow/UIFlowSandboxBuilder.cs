@@ -70,7 +70,8 @@ namespace Noddsay.UI.Flow.Editor
             var flow = flowGo.AddComponent<UIFlowController>();
             flow.screens = screens.ToArray();
             flow.toast = toast;
-            flow.useServerAuth = true;
+            flow.useServerAuth = false;
+            flow.apiUrl = "http://localhost:8080/api/v1";
             flow.simulateGameplay = true;
             flow.sandboxShortcuts = false;
 
@@ -79,7 +80,7 @@ namespace Noddsay.UI.Flow.Editor
             AssetDatabase.SaveAssets();
             Selection.activeGameObject = flowGo;
             Debug.Log("[UIFlow] 샌드박스 완성: " + ScenePath + "  (프리팹 " + screens.Count + "개 → " + PrefabDir + ")");
-            if (!Application.isBatchMode) EditorUtility.DisplayDialog("UI Flow 샌드박스", "Sandbox_UIFlow 씬과 화면 프리팹 9개를 만들었어요.\n▶ Play를 누르면 00 스플래시부터 시작해요.\n\n실제 계정/콘텐츠 API + 모의 경기(업적 저장 안 함)", "좋아요");
+            if (!Application.isBatchMode) EditorUtility.DisplayDialog("UI Flow 샌드박스", "Sandbox_UIFlow 씬과 화면 프리팹 9개를 만들었어요.\n▶ Play를 누르면 00 스플래시부터 시작해요.\n\n모의 인증 + 모의 경기. API 테스트는 로컬 서버 주소와 useServerAuth를 직접 설정하세요.", "좋아요");
         }
 
         [MenuItem(Menu + "Open Sandbox Scene", false, 11)]
@@ -509,6 +510,7 @@ namespace Noddsay.UI.Flow.Editor
             guide.raycastTarget = false;
             s.cameraToggle = Btn(camCard, "CameraToggle", "", 8, 208, 344, 34, Style.Dark, 15, 10);
             s.cameraToggleLabel = Fill(Label(s.cameraToggle.transform, "Label", "카메라 끄기", 0, 0, 344, 34, 15, White, TextAlignmentOptions.Center, BodyBold));
+            s.backButton = Btn(root, "BackButton", "← 맵 다시 고르기", 24, 648, 250, 44, Style.Light, 18);
             return s;
         }
 

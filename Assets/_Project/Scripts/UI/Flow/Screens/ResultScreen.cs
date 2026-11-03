@@ -36,6 +36,7 @@ namespace Noddsay.UI.Flow.Screens
         private int page;
         private bool saving;
         private string progressStatus;
+        public string ProgressStatus => progressStatus;
 
         protected override void OnBind()
         {
@@ -127,23 +128,37 @@ namespace Noddsay.UI.Flow.Screens
             {
                 await Flow.Content.SavePendingAsync(token);
                 if(!IsCurrent(token)) return;
-                var receipt=Flow.Content.LastReceipt;
-                progressStatus=Flow.Content.Simulated ? "화면 미리보기 · 이번 경기 업적 저장 안 함" : "업적 저장 완료";
-                if(receipt!=null)
-                {
-                    var names=Flow.Content.Characters.characters.Where(c=>receipt.unlockedCharacterIds.Contains(c.characterId)).Select(c=>c.name);
-                    if(names.Any()) progressStatus+="\n캐릭터 해금: "+string.Join(", ",names);
-                    progressStatus+="\n달성 업적 "+receipt.achievements.Count(a=>a.achievedAt!=null)+"개";
-                }
+                RefreshProgressStatus();
             }
             catch(OperationCanceledException) { }
-            catch(Exception e) { if(IsCurrent(token)) progressStatus=ServerAuthService.Describe(e)+"\n미저장 내용은 앱 종료·로그아웃 시 사라져요."; }
+            catch(Exception e) { if(IsCurrent(token)) RefreshProgressStatus(e); }
             finally { if(IsCurrent(token)) saving=false; }
+        }
+        private void RefreshProgressStatus(Exception error = null)
+        {
+            var content=Flow.Content;
+            var receipt=content.LastReceipt;
+            if(content.Simulated) progressStatus="화면 미리보기 · 이번 경기 업적 저장 안 함";
+            else if(content.LastRejectionCode != null)
+                progressStatus="이번 경기는 저장할 수 없어요.\n"+ServerAuthService.Describe(
+                    new Noddsay.Networking.ApiException(422,new Noddsay.Networking.ApiError { code=content.LastRejectionCode }));
+            else if(receipt != null)
+            {
+                progressStatus="이번 경기 업적 저장 완료";
+                var names=content.Characters.characters.Where(c=>receipt.unlockedCharacterIds.Contains(c.characterId)).Select(c=>c.name);
+                if(names.Any()) progressStatus+="\n캐릭터 해금: "+string.Join(", ",names);
+                progressStatus+="\n달성 업적 "+receipt.achievements.Count(a=>a.achievedAt!=null)+"개";
+            }
+            else progressStatus=error != null ? ServerAuthService.Describe(error) : "이번 경기 업적 저장을 확인하지 못했어요.";
+            if(content.LastSaveRejectedCount > 0)
+                progressStatus+="\n저장 불가 "+content.LastSaveRejectedCount+"판을 재시도 목록에서 제외했어요.";
+            if(content.PendingCount > 0)
+                progressStatus+="\n미저장 "+content.PendingCount+"판은 다시 시도할 수 있어요. 앱 종료·로그아웃 시 사라져요.";
         }
         private void OnGUI()
         {
             if(!gameObject.activeInHierarchy) return;
-            GUILayout.BeginArea(new Rect(Screen.width-400,12,388,140));
+            GUILayout.BeginArea(new Rect(Screen.width-400,12,388,230));
             GUILayout.Label(progressStatus ?? "");
             if(Flow.Content?.PendingCount>0)
             {

@@ -16,6 +16,7 @@ using Noddsay.Networking;
 using Noddsay.UI.Flow;
 using Noddsay.UI.Flow.Editor;
 using Noddsay.UI.Flow.Screens;
+using Noddsay.UI.Flow.Services;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -81,11 +82,15 @@ public static class UiFlowSmoke
     static async void Run()
     {
         SessionState.SetBool(Key,false);
-        using var server=new Fixture(SessionState.GetInt(Key+".port",0));
         try
         {
+            using var server=new Fixture(SessionState.GetInt(Key+".port",0));
             await Task.Delay(200);
             var flow=UnityEngine.Object.FindFirstObjectByType<UIFlowController>();
+            Check(!ServerAuthService.Describe(new ApiException(409,new ApiError{code="EMAIL_ALREADY_EXISTS"})).Contains("Google"),"duplicate email does not suggest Google linking");
+            foreach(string code in new[]{"CONTENT_VERSION_MISMATCH","IDEMPOTENCY_CONFLICT","MAP_NOT_AVAILABLE","ITEM_NOT_AVAILABLE"})
+                Check(ServerAuthService.Describe(new ApiException(409,new ApiError{code=code})).Contains("저장할 수 없어요"),"progress error explained: "+code);
+            Check(ServerAuthService.Describe(new ApiException(409,new ApiError{code="FUTURE_CONFLICT",message="서버 안내"}))=="서버 안내","unknown conflict preserves server message");
             AppSession.KeepLogin=false;
             flow.Go(FlowScreenId.Login);
             var login=flow.Get<LoginScreen>();
@@ -121,6 +126,19 @@ public static class UiFlowSmoke
             await Until(()=>flow.Current==FlowScreenId.MotionCheck,"prepare map detail");
             Check(flow.Content.SelectedMap.mapVersion=="2.0.0","start obtains latest map detail");
             Check(!flow.BeginRound(),"real game requires four tracked people");
+            var motion=flow.Get<MotionCheckScreen>();
+            flow.SetTrackingStatus(true,3);
+            Check(!flow.BeginRound(),"three people cannot start a real round");
+            motion.backButton.onClick.Invoke();
+            Check(flow.Current==FlowScreenId.MapSelect && flow.Content.Phase==LocalPlayPhase.Selection && flow.Match.PickedCount==4,"back preserves characters and resets content selection phase");
+            maps.startButton.onClick.Invoke(); await Until(()=>flow.Current==FlowScreenId.MotionCheck,"prepare again after back");
+            flow.simulateGameplay=true;
+            for(int p=0;p<4;p++) motion.MarkCircleDone(p);
+            motion.backButton.onClick.Invoke(); await Task.Delay(5500);
+            Check(flow.Current==FlowScreenId.MapSelect && flow.Content.EventId==Guid.Empty,"back cancels countdown without starting a round");
+            await Shot("motion-back");
+            flow.simulateGameplay=false;
+            maps.startButton.onClick.Invoke(); await Until(()=>flow.Current==FlowScreenId.MotionCheck,"real prepare after canceled countdown");
             string startedMap=null;
             flow.GameStartRequested+=(map,ids)=>startedMap=map.mapId;
             flow.SetTrackingStatus(true,4);
@@ -137,6 +155,18 @@ public static class UiFlowSmoke
             Check(!server.ProgressBodies[0].Contains("photo") && !server.ProgressBodies[0].Contains("winner"),"photo and ranking stay local");
             Check(flow.Content.Characters.characters.Single(c=>c.characterId=="char-4").unlocked,"receipt updates unlocks");
             await Shot("result");
+            flow.RetryRound(); flow.SetTrackingStatus(true,4); Check(flow.BeginRound(),"start rejection scenario");
+            server.NextProgressError="CONTENT_VERSION_MISMATCH";
+            flow.ReportGameFinished(true,0,new[]{20f,21f},new[]{.8f,.7f});
+            var result=flow.Get<ResultScreen>();
+            await Until(()=>result.ProgressStatus.Contains("이번 경기는 저장할 수 없어요"),"terminal rejection shown");
+            Check(flow.Content.PendingCount==0 && !result.ProgressStatus.Contains("저장 완료"),"rejected current round is never labeled saved");
+            result.SendMessage("SaveProgress"); await Task.Delay(150);
+            Check(result.ProgressStatus.Contains("이번 경기는 저장할 수 없어요"),"empty retry keeps rejection notice");
+            flow.RetryRound(); flow.SetTrackingStatus(true,4); Check(flow.BeginRound(),"next round starts after permanent failure");
+            flow.ReportGameFinished(true,0,new[]{20f,21f},new[]{.8f,.7f});
+            await Until(()=>result.ProgressStatus.Contains("이번 경기 업적 저장 완료"),"later round saves after rejection");
+            int beforeSimulation=server.ProgressBodies.Count;
             flow.Get<ResultScreen>().retryButton.onClick.Invoke();
             Check(flow.Current==FlowScreenId.MotionCheck && flow.Match.PickedCount==4 && flow.Match.mapId=="map-b" && flow.Match.photos.Count==0,"retry retains selection and clears photo");
             flow.simulateGameplay=true;
@@ -144,7 +174,7 @@ public static class UiFlowSmoke
             // Drive the preview's own result coroutine, not the real gameplay finish callback.
             flow.Get<RaceScreen>().StartCoroutine("GoResult");
             await Until(()=>flow.Current==FlowScreenId.Result,"preview result"); await Task.Delay(150);
-            Check(server.ProgressBodies.Count==2 && flow.Content.PendingCount==0,"preview awards no progress");
+            Check(server.ProgressBodies.Count==beforeSimulation && flow.Content.PendingCount==0,"preview awards no progress");
             flow.Get<ResultScreen>().homeButton.onClick.Invoke();
             await Until(()=>flow.Current==FlowScreenId.CharacterSelect && chars.mapButton.interactable,"return selection");
             Check(flow.Match.PickedCount==4,"return retains valid character picks");
@@ -163,6 +193,7 @@ public static class UiFlowSmoke
     }
     sealed class Fixture : IDisposable
     {
+        public string NextProgressError;
         readonly HttpListener listener=new HttpListener();
         public volatile bool FailCatalog=true,EmptyMaps=true,DelayLogin;
         public int Signups;
@@ -208,7 +239,8 @@ public static class UiFlowSmoke
                     using var reader=new StreamReader(c.Request.InputStream);
                     string submitted=await reader.ReadToEndAsync();
                     ProgressBodies.Add(submitted); ProgressPaths.Add(path);
-                    if(ProgressBodies.Count==1) { c.Response.StatusCode=503; body=new {code="TEMPORARY_FAILURE"}; }
+                    if(NextProgressError!=null) { c.Response.StatusCode=409; body=new {code=NextProgressError}; NextProgressError=null; }
+                    else if(ProgressBodies.Count==1) { c.Response.StatusCode=503; body=new {code="TEMPORARY_FAILURE"}; }
                     else body=new {eventId=path.Split('/').Last(),acceptedAt="2030-01-01T00:00:00Z",achievements=new object[0],unlockedCharacterIds=new[]{"char-4"}};
                 }
                 else { c.Response.StatusCode=404; body=new {code="UNEXPECTED_PATH"}; }

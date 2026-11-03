@@ -9,6 +9,8 @@ static class LiveLocal4Flow
 {
     public static async Task Run(string url)
     {
+        if(!Uri.TryCreate(url,UriKind.Absolute,out var endpoint) || endpoint.Scheme!="http" || !endpoint.IsLoopback)
+            throw new InvalidOperationException("LiveLocal4Flow requires a disposable loopback backend; remote account creation is forbidden.");
         using var api=new ApiClient(url);
         var authApi=new AuthApi(api);
         string email="local4-sdk-"+Guid.NewGuid().ToString("N")+"@example.com", password="Live_local4_password_123!";

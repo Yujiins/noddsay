@@ -59,11 +59,22 @@ namespace Noddsay.UI.Flow.Services
             if(e is OperationCanceledException) return "요청을 취소했어요. 다시 시도해 주세요.";
             if(e is ApiException api)
             {
-                if(api.StatusCode == 409) return "이미 가입된 이메일이거나 연결된 계정이에요. 기존 이메일 계정으로 로그인한 뒤 Google 연결을 확인해 주세요.";
+                switch(api.Error?.code)
+                {
+                    case "EMAIL_ALREADY_EXISTS": return "이미 가입된 이메일이에요. 이메일로 로그인해 주세요.";
+                    case "GOOGLE_ACCOUNT_LINK_REQUIRED": return "같은 이메일의 계정이 있어요. 이메일 로그인 후 Google 계정을 연결해 주세요.";
+                    case "GOOGLE_IDENTITY_ALREADY_LINKED": return "이미 연결된 Google 계정이에요. 연결된 계정으로 로그인해 주세요.";
+                    case "CONTENT_VERSION_MISMATCH": return "플레이한 콘텐츠 버전이 변경되어 이 판은 저장할 수 없어요. 맵을 다시 선택해 주세요.";
+                    case "IDEMPOTENCY_CONFLICT": return "이미 제출한 경기와 내용이 달라 이 판은 저장할 수 없어요.";
+                    case "MAP_NOT_AVAILABLE": return "플레이한 맵을 사용할 수 없어 이 판은 저장할 수 없어요.";
+                    case "ITEM_NOT_AVAILABLE": return "사용한 아이템을 사용할 수 없어 이 판은 저장할 수 없어요.";
+                    case "VALIDATION_FAILED": return "전송한 내용을 확인해 주세요. 입력 또는 경기 데이터가 올바르지 않아요.";
+                }
                 if(api.StatusCode == 429) return "요청이 많아요. 잠시 후 다시 시도해 주세요.";
                 if(api.StatusCode == 401) return "인증 정보를 확인하거나 다시 로그인해 주세요.";
                 if(api.StatusCode == 503) return "서버가 준비 중이에요. 잠시 후 다시 시도해 주세요.";
-                return api.Error?.message ?? "요청을 처리하지 못했어요. 다시 시도해 주세요.";
+                return !string.IsNullOrWhiteSpace(api.Error?.message) && api.Error.message != api.Error.code
+                    ? api.Error.message : "요청을 처리하지 못했어요. 다시 시도해 주세요.";
             }
             return "서버에 연결하지 못했어요. 연결을 확인하고 다시 시도해 주세요.";
         }
