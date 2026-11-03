@@ -128,7 +128,8 @@ namespace Noddsay.Nodleihi
             {
                 int team = t;
                 Bind(NodleihiPage.Race, "Sos" + t, () => { if (Race) Race.RequestEscape(team); });
-                for (int i = 0; i < 3; i++) Bind(NodleihiPage.Race, "Item" + t + "_" + i, () => Notify("아이템 효과는 아직 준비 중이에요."));
+                for (int i = 0; i < RaceItems.MaximumHeld; i++)
+                    raceItemSlots[team * RaceItems.MaximumHeld + i].onClick.AddListener(() => Notify("아이템 효과는 아직 준비 중이에요."));
             }
             Bind(NodleihiPage.Result, "Retry", RetryRound);
             Bind(NodleihiPage.Result, "Home", ReturnToSelection);

@@ -6,6 +6,7 @@ using Noddsay.Core;
 using Noddsay.EnvironmentSandbox;
 using Noddsay.Gameplay;
 using Noddsay.Motion;
+using Noddsay.Nodleihi.UI;
 using Noddsay.UI.Flow;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -32,6 +33,7 @@ namespace Noddsay.Nodleihi.Editor
         private const float RoundTimeout = 260f;
         private static int state, round, tutorialStep, cycles;
         private static double stateAt;
+        private static double nextProgressAt;
         private static float raceStartedAt, nextStroke, lastLog;
         private static int strokeIndex;
         private static NodleihiFlow flow;
@@ -64,6 +66,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             SessionState.SetBool(Key, false);
             state = round = tutorialStep = cycles = 0; stateAt = EditorApplication.timeSinceStartup;
+            nextProgressAt = 0;
             passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
             expectedHomeAmbient = RenderSettings.ambientSkyColor;
             stageLightingCaptured = false;
@@ -107,9 +110,16 @@ namespace Noddsay.Nodleihi.Editor
             try
             {
                 double now = EditorApplication.timeSinceStartup;
-                if (now - stateAt > (state == 8 ? RoundTimeout : 90)) throw new TimeoutException("timed out at state " + state + " round " + round);
+                // Rowing, physics and RaceSession use game time. Editor stalls must not consume a race's timeout.
+                double elapsed = state == 8 ? Time.time - raceStartedAt : now - stateAt;
+                if (elapsed > (state == 8 ? RoundTimeout : 90)) throw new TimeoutException("timed out: " + Progress(now));
                 if (!flow) flow = Object.FindFirstObjectByType<NodleihiFlow>();
                 if (!flow || !flow.isActiveAndEnabled || now - stateAt < .3) return;
+                if (now >= nextProgressAt)
+                {
+                    nextProgressAt = now + 10;
+                    File.WriteAllText(Report, "RUNNING " + Progress(now) + "\n");
+                }
                 switch (state)
                 {
                     case 0:
@@ -198,6 +208,12 @@ namespace Noddsay.Nodleihi.Editor
                         Require(Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).Count(c => c.isActiveAndEnabled && c.targetTexture == null) == 2, "exactly two screen cameras during the race");
                         Require(Stage.Boat(0).Body.isKinematic == false && Stage.Boat(1).Body.isKinematic == false, "race physics released on both rafts");
                         Require(Stage.Driver.StrokesEnabled, "driver gate open for the race");
+                        Require(!Stage.Race.HasAppliedStroke, "new race has no accepted stroke, including after retry");
+                        var initialRanks = flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceRankView>(true);
+                        Require(initialRanks.Length == MatchSession.TeamCount && initialRanks.All(v => v.gameObject.activeSelf == !flow.revealHudAfterFirstStroke), "rank visibility follows the configured pre-stroke policy");
+                        for (int team = 0; team < MatchSession.TeamCount; team++)
+                            for (int slot = 0; slot < RaceItems.MaximumHeld; slot++)
+                                Require(flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_" + slot).gameObject.activeSelf == !flow.revealHudAfterFirstStroke, "item slot follows the pre-stroke policy: " + team + "/" + slot);
                         for (int t = 0; t < 2; t++) startProgress[t] = Stage.Boat(t).Progress;
                         raceStartedAt = Time.time; nextStroke = Time.time; strokeIndex = 0; lossChecked = false; cycles = 0;
                         Next(); break;
@@ -207,6 +223,20 @@ namespace Noddsay.Nodleihi.Editor
                         DriveRace();
                         if (!lossChecked && Time.time - raceStartedAt > 6f)
                         {
+                            var ranks = flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceRankView>(true);
+                            Require(Stage.Race.HasAppliedStroke && ranks.All(v => v.gameObject.activeSelf), "accepted rowing reveals both team ranks");
+                            for (int team = 0; team < MatchSession.TeamCount; team++)
+                                for (int slot = 0; slot < RaceItems.MaximumHeld; slot++)
+                                    Require(flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_" + slot).gameObject.activeSelf, "accepted rowing reveals item slot: " + team + "/" + slot);
+                            foreach (var rank in ranks)
+                            {
+                                var text = rank.Label;
+                                float size = flow.rankStyle.numberSize * (rank.Rank == 2 ? flow.rankStyle.secondPlaceNumberScale : 1f);
+                                Require(Mathf.Abs(text.textInfo.characterInfo[0].pointSize - size) < .01f
+                                    && Mathf.Abs(text.textInfo.characterInfo[1].pointSize - flow.rankStyle.numberSize * flow.rankStyle.suffixScale) < .01f, "rank number scaling keeps suffix size: team " + rank.name);
+                                var effect = rank.GetComponentInChildren<RaceRankSparkles>(true);
+                                Require(effect && effect.enabled == (rank.Rank == 1 && flow.rankStyle.sparklesEnabled && flow.rankStyle.sparkleCount > 0), "outer sparkles belong only to first place: team " + rank.name);
+                            }
                             var router = Stage.Router;
                             Fake.Input.SetTracking(3, TrackingState.Lost);
                             Check(!router.IsRecognized(router.Player(2)) && router.DisplayedInput(router.Player(2)) == AppliedInput.None && flow.RaceRunning, "tracking loss releases that player's input without pausing the race");
@@ -287,6 +317,11 @@ namespace Noddsay.Nodleihi.Editor
             if (Time.time >= nextStroke) { nextStroke = Time.time + .26f; strokeIndex++; }
             lastLog = Time.time;
         }
+
+        private static string Progress(double now) => "state=" + state + " round=" + (round + 1)
+            + " gameSeconds=" + (state == 8 ? Time.time - raceStartedAt : 0f).ToString("F1")
+            + " editorSeconds=" + (now - stateAt).ToString("F1")
+            + (flow && Stage ? " progress=" + Stage.Boat(0).Progress.ToString("F2") + "/" + Stage.Boat(1).Progress.ToString("F2") : "");
 
         private static void Finish(string error)
         {

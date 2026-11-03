@@ -33,6 +33,8 @@ namespace Noddsay.Gameplay
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
         public bool IsRacing => State == RaceState.Racing;
+        /// <summary>Latched after either boat accepts its first stroke in this race; preparation and recognition do not count.</summary>
+        public bool HasAppliedStroke { get; private set; }
         /// <summary>Race clock shared by both teams: 0 before the start, frozen once the race is over.</summary>
         public float Elapsed => State == RaceState.Racing ? Time.time - startedAt : frozenElapsed;
         public float FinishTime(int team) => team >= 0 && team < finishTimes.Length ? finishTimes[team] : -1f;
@@ -81,6 +83,7 @@ namespace Noddsay.Gameplay
             Subscribe();
             CancelEscapePrompts();
             State = RaceState.Holding;
+            HasAppliedStroke = false;
             frozenElapsed = 0f; startedAt = -1f;
             finishTimes[0] = finishTimes[1] = -1f;
             for (int team = 0; team < VisionPlayerState.TeamCount; team++)
@@ -114,6 +117,7 @@ namespace Noddsay.Gameplay
             if (Router != null) Router.SetRound(RoundState.Start);
             if (stage.Driver != null) stage.Driver.StrokesEnabled = true;
             startedAt = Time.time;
+            HasAppliedStroke = false;
             State = RaceState.Racing;
             return true;
         }
@@ -145,6 +149,13 @@ namespace Noddsay.Gameplay
             {
                 var boat = stage.Boat(team);
                 if (boat == null) continue;
+                int strokes = boat.LeftStrokes + boat.RightStrokes;
+                if (strokes != lastStrokeTotals[team])
+                {
+                    lastStrokeTotals[team] = strokes;
+                    lastStrokeAt[team] = Time.time;
+                    HasAppliedStroke = true;
+                }
                 if (finishTimes[team] < 0f && boat.HasFinished)
                 {
                     finishTimes[team] = elapsed;
@@ -189,8 +200,6 @@ namespace Noddsay.Gameplay
         {
             var router = Router;
             if (router == null || !router.HasSource) return;
-            int strokes = boat.LeftStrokes + boat.RightStrokes;
-            if (strokes != lastStrokeTotals[team]) { lastStrokeTotals[team] = strokes; lastStrokeAt[team] = Time.time; }
             float promptAfter = rules != null ? rules.StuckSecondsBeforeEscapePrompt : 2.5f;
             bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
             bool wedged = finishTimes[team] < 0f && boat.IsAfloat && !boat.IsAirborne && !boat.IsStunned && !passing

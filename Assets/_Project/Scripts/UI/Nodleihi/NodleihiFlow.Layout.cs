@@ -1,6 +1,8 @@
 using Noddsay.Core;
+using Noddsay.Gameplay;
 using Noddsay.Nodleihi.Characters;
 using Noddsay.Nodleihi.UI;
+using Noddsay.UI.Flow;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -25,6 +27,11 @@ namespace Noddsay.Nodleihi
         public GameObject[] pages;
         public GameObject optionsPanel;
         public TMP_Text notification;
+        public RaceRankStyle rankStyle;
+        [Tooltip("Hide ranks and item slots until the race session records its first accepted stroke.")]
+        public bool revealHudAfterFirstStroke = true;
+        [SerializeField] private RaceRankView[] raceRanks;
+        [SerializeField] private Button[] raceItemSlots;
 
         /// <summary>Called once by the editor builder. Scene and screen prefabs retain actual editable uGUI elements.</summary>
         public void BuildScreens()
@@ -338,6 +345,8 @@ namespace Noddsay.Nodleihi
         private void BuildRace()
         {
             var p = Page(NodleihiPage.Race);
+            raceRanks = new RaceRankView[MatchSession.TeamCount];
+            raceItemSlots = new Button[MatchSession.TeamCount * RaceItems.MaximumHeld];
             Panel(p, "Divider", 638, 0, 4, 720, Navy, 0);
             var track = Board(p, "Progress", 345, 15, 590, 51);
             for (int i = 1; i < 8; i++) Panel(track, "Tick" + i, i * 70, 16, 2, 21, Navy, 0);
@@ -346,10 +355,16 @@ namespace Noddsay.Nodleihi
                 var marker = Panel(track, "Marker" + t, 20, t == 0 ? 4 : 22, 32, 25, t == 0 ? Cyan : Hex("FF8946"), 10);
                 Text(marker.transform, "Name", (t + 1) + "팀", 0, 0, 32, 25, 13, Navy, true);
                 float x = t == 0 ? 20 : 1050;
-                var rank = Board(p, "Rank" + t, x, 18, 210, 90);
-                Text(rank, "Value", t == 0 ? "1st" : "2nd", 10, 5, 190, 48, 37, null, true);
-                Text(rank, "Team", (t + 1) + "팀 (" + (t * 2 + 1) + "P·" + (t * 2 + 2) + "P)", 8, 51, 194, 26, 16);
-                for (int i = 0; i < 3; i++) Button(p, "Item" + t + "_" + i, "—", x + i * 70, 120, 65, 60);
+                var rank = Node(p, "Rank" + t, x, 14, 210, 100);
+                var rankText = Text(rank, "Value", "", 6, 0, 192, 100, 1, Color.white, true);
+                raceRanks[t] = rank.gameObject.AddComponent<RaceRankView>();
+                var effectRoot = Node(rank, "Sparkles", 6, 0, 192, 100);
+                var effect = effectRoot.gameObject.AddComponent<RaceRankSparkles>();
+#if UNITY_EDITOR
+                raceRanks[t].Configure(rankText, rankStyle, t != 0, t + 1, effect);
+#endif
+                for (int i = 0; i < RaceItems.MaximumHeld; i++)
+                    raceItemSlots[t * RaceItems.MaximumHeld + i] = Button(p, "Item" + t + "_" + i, "—", x + i * 70, 120, 65, 60);
                 var gauge = Board(p, "Gauge" + t, t == 0 ? 20 : 1135, 442, 125, 95, true);
                 Text(gauge, "Value", "0/10", 10, 10, 105, 42, 29, Cream, true);
                 Text(gauge, "Caption", "부스터 콤보", 10, 54, 105, 27, 14, Cream);

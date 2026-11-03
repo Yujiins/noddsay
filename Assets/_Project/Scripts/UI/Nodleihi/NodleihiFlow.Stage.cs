@@ -380,9 +380,10 @@ namespace Noddsay.Nodleihi
             {
                 lastAwardShown[t] = -100f; Callout(t, "출발!", 1.2f);
                 Set(NodleihiPage.Race, "Gauge" + t + "/Caption", "수면 부스터");
-                for (int s = 0; s < 3; s++) { var button = Find<Button>(NodleihiPage.Race, "Item" + t + "_" + s); button.interactable = false; }
+                for (int s = 0; s < RaceItems.MaximumHeld; s++) raceItemSlots[t * RaceItems.MaximumHeld + s].interactable = false;
             }
             Find<RectTransform>(NodleihiPage.Race, "PhotoNotice").gameObject.SetActive(false);
+            UpdateRace();
         }
         private void Callout(int team, string message, float seconds = 1.4f)
         {
@@ -401,11 +402,11 @@ namespace Noddsay.Nodleihi
             {
                 var boat = root.Boat(t);
                 if (boat == null) continue;
-                Set(NodleihiPage.Race, "Rank" + t + "/Value", leader == t ? "1st" : "2nd");
+                raceRanks[t].SetRank(leader == t ? 1 : 2);
                 Set(NodleihiPage.Race, "Gauge" + t + "/Value", boat.IsRiverBoostActive ? boat.RiverBoostSecondsRemaining.ToString("0.0") + "s" : boat.IsEscapeHeld ? "SOS" : "—");
                 var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = 18 + boat.Progress * 536; marker.anchoredPosition = pos;
                 var inventory = root.Inventory(t);
-                for (int s = 0; s < 3; s++)
+                for (int s = 0; s < RaceItems.MaximumHeld; s++)
                 {
                     string label = inventory == null ? "—" : s < inventory.Count ? ItemName(inventory.ItemAt(s)) : inventory.IsRouletteRolling && s == inventory.Count ? "룰렛…" : "—";
                     Set(NodleihiPage.Race, "Item" + t + "_" + s + "/Label", label);
@@ -418,11 +419,19 @@ namespace Noddsay.Nodleihi
                 var sos = TryFind<Button>(NodleihiPage.Race, "Sos" + t); if (sos) sos.interactable = race.IsRacing && finish < 0f;
             }
             string time = NodleihiSession.TimeText(elapsed);
+            SetRaceHudVisible(!revealHudAfterFirstStroke || race.HasAppliedStroke);
             Set(NodleihiPage.Race, "Timer/Value", time); Set(NodleihiPage.Race, "Timer/TimerShadow", time);
             UpdateStatusLine();
             float lead = Mathf.Max(root.Boat(0) ? root.Boat(0).Progress : 0f, root.Boat(1) ? root.Boat(1).Progress : 0f);
             if (nextPhoto < 2 && lead >= (nextPhoto == 0 ? .25f : .65f)) { nextPhoto++; CaptureRacePhoto(nextPhoto == 1 ? "급류 구간" : "동굴 구간"); }
         }
+        private void SetRaceHudVisible(bool visible)
+        {
+            foreach (var rank in raceRanks) rank.SetVisible(visible);
+            foreach (var slot in raceItemSlots)
+                if (slot.gameObject.activeSelf != visible) slot.gameObject.SetActive(visible);
+        }
+
         private static int Leader(RaceSession race, RaceStageRoot root)
         {
             int winner = race.Winner;
