@@ -17,7 +17,7 @@ namespace Noddsay.Character.Editor
     // Creates (or rebuilds the UI of) scene 02: six character cards over a four-seat boat preview.
     public static class CharacterSceneBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/02_Character.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Sandbox/02_Character.unity";
         private const string ArtFolder = "Assets/_Project/Art/Textures/Characters/";
         private const string RootName = "Character Select UI";
         private static readonly (string id, string file, string name)[] Characters =
@@ -212,7 +212,7 @@ namespace Noddsay.Character.Editor
             var scenes = EditorBuildSettings.scenes.ToList();
             if (scenes.Any(s => s.path == ScenePath)) return;
             int entry = scenes.FindIndex(s => s.path == StartScreenSceneBuilder.ScenePath);
-            scenes.Insert(entry + 1, new EditorBuildSettingsScene(ScenePath, true));
+            scenes.Insert(entry + 1, new EditorBuildSettingsScene(ScenePath, false));
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 

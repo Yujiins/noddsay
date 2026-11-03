@@ -20,7 +20,7 @@ namespace Noddsay.Editor
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Batch fixture only.");
             SessionState.SetBool(RunKey, true);
-            EditorApplication.EnterPlaymode();
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
         private static void Tick()
         {

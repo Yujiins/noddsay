@@ -573,8 +573,11 @@ namespace Noddsay.Gameplay
             body = Body;
             body.position = startPosition;
             body.rotation = startRotation;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
             body.WakeUp();
             pendingLeft = pendingRight = LeftStrokes = RightStrokes = LeftBackstrokes = RightBackstrokes = LogHits = WallHits = 0;
             leftStrokeTime = rightStrokeTime = stunnedUntil = obstacleImmunityUntil = LastLogHitTime = LastSplashTime = -100f;

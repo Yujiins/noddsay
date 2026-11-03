@@ -14,6 +14,7 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/VisionPlayerState.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/VisionInputCore.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/HeldRowRepeater.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/RaceOutcome.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>

@@ -23,7 +23,7 @@
 
 ## 씬에서 쓰기
 
-`TropicalRiverSandbox`의 Vision Input에는 CameraMotionSource가 **꺼진 채로** 붙어 있고 저장된 기본 입력은 키보드(FakeMotionSource)다. Review Vision Race · 키 회귀 검사가 키보드를 전제로 하기 때문이다.
+`Stage01_River`(구 TropicalRiverSandbox)의 Vision Input에는 CameraMotionSource가 **꺼진 채로** 붙어 있고 저장된 기본 입력은 키보드(FakeMotionSource)다. Review Vision Race · 키 회귀 검사가 키보드를 전제로 하기 때문이다.
 
 - 웹캠으로 하기: 씬을 열고 **noddsay → Motion → Use Camera Module (open scene)** → Play. 라우터가 CameraMotionSource를 보고 FakeMotionSource는 꺼진다.
 - 키보드로 돌리기: **noddsay → Motion → Use Keyboard Fake (open scene)**. 키보드 검사 도구를 쓰기 전에는 이 상태로 둔다.

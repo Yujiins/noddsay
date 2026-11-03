@@ -1,8 +1,9 @@
 using System;
 using System.IO;
 using System.Linq;
+using Noddsay.Gameplay;
 using Noddsay.Nodleihi.Characters;
-using Noddsay.Nodleihi.Motion;
+using Noddsay.Nodleihi.UI;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -18,13 +19,15 @@ namespace Noddsay.Nodleihi.Editor
 {
     public static class NodleihiSandboxBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/Sandbox/Sandbox_Nodleihi.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Frontend.unity";
+        public const string StageCatalogPath = "Assets/_Project/Settings/Stages/StageCatalog.asset";
         public const string Prefabs = "Assets/_Project/Prefabs/UI/Nodleihi";
         private const string Art = "Assets/_Project/Art/UI/Nodleihi";
-        [MenuItem("noddsay/Nodleihi/Build New Sandbox")]
+        public const string RankStylePath = "Assets/_Project/Settings/UI/RaceRank.asset";
+        [MenuItem("noddsay/Nodleihi/Build New Frontend (only when missing)")]
         public static void BuildMenu()
         {
-            if (File.Exists(ScenePath)) { Debug.LogWarning("[Nodleihi] 기존 새 샌드박스가 있습니다. Open Sandbox로 열어 편집하세요."); return; }
+            if (File.Exists(ScenePath)) { Debug.LogWarning("[Nodleihi] Frontend 씬이 이미 있습니다. Open Frontend로 열어 편집하세요."); return; }
             Build();
         }
         public static void Build()
@@ -49,6 +52,7 @@ namespace Noddsay.Nodleihi.Editor
             flow.canvasRoot = (RectTransform)canvas.transform;
             flow.bodyFont = FontAsset("MalgunGothic", "MalgunGothic.ttf");
             flow.titleFont = FontAsset("Jalnan2", "Jalnan2TTF.ttf");
+            flow.rankStyle = EnsureRankStyle();
             flow.titleFont.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { flow.bodyFont };
             flow.menuBackground = Sprite(Art + "/Backgrounds/MenuRiver.png");
             flow.titleBackground = Sprite(Art + "/Backgrounds/TitleKeyArt.png");
@@ -59,14 +63,16 @@ namespace Noddsay.Nodleihi.Editor
             flow.soundOnIcon = Sprite(icons + "audioOn.png"); flow.soundOffIcon = Sprite(icons + "audioOff.png"); flow.settingsIcon = Sprite(icons + "gear.png");
             flow.characters = CharacterCatalog();
             flow.sharedVictoryTrophy = NodleihiVictoryTrophyBuilder.EnsurePrefab();
-            flow.motion = root.AddComponent<NodleihiMotionHub>();
-            root.AddComponent<NodleihiMotionReceiver>().hub = flow.motion;
             flow.river = root.AddComponent<RiverStage>();
-            string raft = "Assets/_Project/Prefabs/Boats/Nodleihi/NodleihiRaceRaft.prefab";
-            if (!File.Exists(raft) && !AssetDatabase.CopyAsset("Assets/_Project/Prefabs/Boats/KeyboardRaft.prefab", raft)) throw new IOException("Cannot copy raft prefab.");
-            flow.river.raftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(raft);
-            flow.useServerAuth = false; flow.webcamEnabled = false;
+            flow.stages = AssetDatabase.LoadAssetAtPath<Noddsay.Core.StageCatalog>(StageCatalogPath);
+            flow.rules = AssetDatabase.LoadAssetAtPath<Noddsay.Core.GameRules>("Assets/_Project/Settings/GameRules.asset");
+            if (!flow.stages || flow.stages.Count == 0) throw new IOException("Stage catalog missing: " + StageCatalogPath);
+            flow.river.Stage = flow.stages.At(0);
+            flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
+            flow.useServerAuth = true; flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
+            flow.EnsureAccountControls(flow.pages[(int)NodleihiPage.Login]);
+            NodleihiFlow.EnsureOptionsControls(flow.optionsPanel);
             var allText = string.Concat(root.GetComponentsInChildren<TMP_Text>(true).Select(t => t.text));
             flow.bodyFont.TryAddCharacters(allText); flow.titleFont.TryAddCharacters(allText);
             foreach (var page in flow.pages)
@@ -88,10 +94,10 @@ namespace Noddsay.Nodleihi.Editor
             PrefabUtility.SaveAsPrefabAssetAndConnect(root, Prefabs + "/NodleihiUIRoot.prefab", InteractionMode.AutomatedAction);
             EditorSceneManager.SaveScene(root.scene, ScenePath);
             var scenes = EditorBuildSettings.scenes.ToList();
-            foreach (string path in new[] { ScenePath, flow.river.scenePath }) if (!scenes.Any(s => s.path == path)) scenes.Add(new EditorBuildSettingsScene(path, true));
+            foreach (string path in new[] { ScenePath, flow.river.Stage ? flow.river.Stage.scenePath : null }) if (path != null && !scenes.Any(s => s.path == path)) scenes.Add(new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             AssetDatabase.SaveAssets(); Selection.activeGameObject = root;
-            Debug.Log("[Nodleihi] 새 샌드박스 생성 완료: " + ScenePath);
+            Debug.Log("[Nodleihi] Frontend 생성 완료: " + ScenePath);
         }
         private static void SaveWidget(GameObject source, string path)
         {
@@ -161,7 +167,112 @@ namespace Noddsay.Nodleihi.Editor
             }
             return result;
         }
-        [MenuItem("noddsay/Nodleihi/Open Sandbox")]
+        /// <summary>Updates the shared screen asset without rebuilding unrelated screens or map scenes.</summary>
+        [MenuItem("noddsay/Nodleihi/Update Race Rank Presentation")]
+        public static void UpdateRaceRanks()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+            var style = EnsureRankStyle();
+            string screenPath = Prefabs + "/Screens/06_Race.prefab";
+            var screen = PrefabUtility.LoadPrefabContents(screenPath);
+            try
+            {
+                for (int team = 0; team < MatchSession.TeamCount; team++)
+                {
+                    var rank = screen.transform.Find("Rank" + team) as RectTransform;
+                    if (!rank) throw new InvalidOperationException("Missing rank anchor for team " + team);
+                    var label = rank.Find("Value").GetComponent<TMP_Text>();
+                    var effectRoot = rank.Find("Sparkles") as RectTransform;
+                    for (int i = rank.childCount - 1; i >= 0; i--)
+                        if (rank.GetChild(i) != label.transform && rank.GetChild(i) != effectRoot) UnityEngine.Object.DestroyImmediate(rank.GetChild(i).gameObject);
+                    foreach (var graphic in rank.GetComponents<Graphic>()) UnityEngine.Object.DestroyImmediate(graphic);
+                    var renderer = rank.GetComponent<CanvasRenderer>();
+                    if (renderer) UnityEngine.Object.DestroyImmediate(renderer);
+                    rank.anchoredPosition = new Vector2(rank.anchoredPosition.x, -14);
+                    rank.sizeDelta = new Vector2(rank.sizeDelta.x, 100);
+                    var rect = label.rectTransform;
+                    rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+                    rect.offsetMin = new Vector2(6, 0); rect.offsetMax = new Vector2(-12, 0);
+                    if (!effectRoot) effectRoot = new GameObject("Sparkles", typeof(RectTransform)).GetComponent<RectTransform>();
+                    effectRoot.SetParent(rank, false);
+                    effectRoot.gameObject.layer = rank.gameObject.layer;
+                    effectRoot.anchorMin = rect.anchorMin; effectRoot.anchorMax = rect.anchorMax;
+                    effectRoot.pivot = rect.pivot; effectRoot.offsetMin = rect.offsetMin; effectRoot.offsetMax = rect.offsetMax;
+                    var effect = effectRoot.GetComponent<RaceRankSparkles>();
+                    if (!effect) effect = effectRoot.gameObject.AddComponent<RaceRankSparkles>();
+                    var view = rank.GetComponent<RaceRankView>();
+                    if (!view) view = rank.gameObject.AddComponent<RaceRankView>();
+                    view.Configure(label, style, team != 0, team + 1, effect);
+                }
+                PrefabUtility.SaveAsPrefabAsset(screen, screenPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(screen); }
+
+            string rootPath = Prefabs + "/NodleihiUIRoot.prefab";
+            var root = PrefabUtility.LoadPrefabContents(rootPath);
+            try
+            {
+                var flow = root.GetComponent<NodleihiFlow>();
+                flow.rankStyle = style;
+                var bindings = new SerializedObject(flow);
+                var ranks = bindings.FindProperty("raceRanks");
+                ranks.arraySize = MatchSession.TeamCount;
+                for (int team = 0; team < ranks.arraySize; team++)
+                    ranks.GetArrayElementAtIndex(team).objectReferenceValue = flow.pages[(int)NodleihiPage.Race]
+                        .transform.Find("Rank" + team).GetComponent<RaceRankView>();
+                var slots = bindings.FindProperty("raceItemSlots");
+                slots.arraySize = MatchSession.TeamCount * RaceItems.MaximumHeld;
+                for (int team = 0; team < MatchSession.TeamCount; team++)
+                    for (int slot = 0; slot < RaceItems.MaximumHeld; slot++)
+                        slots.GetArrayElementAtIndex(team * RaceItems.MaximumHeld + slot).objectReferenceValue = flow.pages[(int)NodleihiPage.Race]
+                            .transform.Find("Item" + team + "_" + slot).GetComponent<Button>();
+                bindings.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(root, rootPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Nodleihi] Shared race ranks updated; tune " + RankStylePath);
+        }
+
+        private static RaceRankStyle EnsureRankStyle()
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<RaceRankStyle>(RankStylePath);
+            if (existing) return existing;
+            if (!AssetDatabase.IsValidFolder("Assets/_Project/Settings/UI")) AssetDatabase.CreateFolder("Assets/_Project/Settings", "UI");
+            var style = ScriptableObject.CreateInstance<RaceRankStyle>();
+            style.font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(Art + "/Fonts/Jalnan2.asset");
+            if (!style.font) throw new InvalidOperationException("Rank font is missing.");
+            string materialPath = Art + "/Fonts/RaceRank.mat";
+            style.material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if (!style.material)
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>(Art + "/Shaders/RaceRankText.shader");
+                if (!shader) throw new InvalidOperationException("Rank text shader is missing.");
+                var fontMaterial = style.font.material;
+                style.material = new Material(shader) { name = "RaceRank", mainTexture = fontMaterial.mainTexture };
+                foreach (string property in new[] { "_GradientScale", "_TextureWidth", "_TextureHeight", "_WeightNormal", "_WeightBold" })
+                    style.material.SetFloat(property, fontMaterial.GetFloat(property));
+                style.material.SetColor("_FaceColor", Color.white);
+                style.material.SetColor("_OutlineColor", new Color(.08f, .055f, .025f, 1f));
+                style.material.SetFloat("_OutlineWidth", 0f);
+                style.material.SetFloat("_OutlineSoftness", 0f);
+                style.material.SetFloat("_FaceDilate", .04f);
+                AssetDatabase.CreateAsset(style.material, materialPath);
+            }
+            style.iridescence.SetKeys(new[]
+            {
+                new GradientColorKey(new Color(1f, .78f, .16f), 0f),
+                new GradientColorKey(new Color(.6f, 1f, .48f), .2f),
+                new GradientColorKey(new Color(.46f, .94f, 1f), .4f),
+                new GradientColorKey(new Color(1f, .58f, .95f), .6f),
+                new GradientColorKey(new Color(1f, .97f, .72f), .8f),
+                new GradientColorKey(new Color(1f, .78f, .16f), 1f)
+            }, new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+            AssetDatabase.CreateAsset(style, RankStylePath);
+            return style;
+        }
+
+        [MenuItem("noddsay/Nodleihi/Open Frontend")]
         public static void Open()
         {
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);

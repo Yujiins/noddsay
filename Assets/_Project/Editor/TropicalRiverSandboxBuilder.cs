@@ -17,7 +17,7 @@ namespace Noddsay.Editor
     /// <summary>Builds the rowing sandbox from the purchased Synty packages. Vendor assets remain intact.</summary>
     public static class TropicalRiverSandboxBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Stage01_River.unity";
         private const string Vendor = "Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle";
         private const string Generic = "Assets/Synty/PolygonGeneric";
         private const string Core = "Assets/Synty/PNB_Core";
@@ -90,7 +90,7 @@ namespace Noddsay.Editor
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Stop Play mode before rebuilding the course.");
             Scene scene = SceneManager.GetActiveScene();
-            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open Stage01_River first.");
             random = new System.Random(100206);
             Sources.Clear(); BankColliders.Clear();
             riverMaterial = Load<Material>(Art + "/Materials/River_Synty.mat");
@@ -971,7 +971,7 @@ namespace Noddsay.Editor
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play mode first.");
             Scene scene = SceneManager.GetActiveScene();
-            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open Stage01_River first.");
             Transform old = Object.FindAnyObjectByType<CaveAtmosphere>()?.transform;
             if (old == null) throw new InvalidOperationException("Cave root missing.");
             Transform parent = old.parent;
@@ -1116,7 +1116,7 @@ namespace Noddsay.Editor
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Stop Play mode before rebuilding the gates.");
             Scene scene = SceneManager.GetActiveScene();
-            if (scene.path != ScenePath) throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+            if (scene.path != ScenePath) throw new InvalidOperationException("Open Stage01_River first.");
             Sources.Clear();
             Transform markers = null;
             foreach (GameObject root in scene.GetRootGameObjects())

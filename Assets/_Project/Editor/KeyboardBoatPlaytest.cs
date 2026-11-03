@@ -55,11 +55,11 @@ namespace Noddsay.Editor
         {
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play mode first.");
             if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+                throw new InvalidOperationException("Open Stage01_River first.");
             Directory.CreateDirectory("Builds/BoatPrototype");
             File.WriteAllText(Report, "Keyboard canoe integration checks\n");
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void OnPlayModeChanged(PlayModeStateChange state)

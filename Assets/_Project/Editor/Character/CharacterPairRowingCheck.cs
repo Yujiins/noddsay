@@ -75,7 +75,7 @@ namespace Noddsay.Editor
             SessionState.SetString(Flag + ".pose", JsonUtility.ToJson(authored));
             Capture("editor-front", new Vector3(0,3,7), new Vector3(0,1.45f,-.7f));
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void Tick()

@@ -24,7 +24,7 @@ namespace Noddsay.Editor
         public static void PolishCurrentScene()
         {
             if (SceneManager.GetActiveScene().path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open the TropicalRiverSandbox scene first.");
+                throw new InvalidOperationException("Open the Stage01_River scene first.");
             Transform root = FindEnvironment();
             if (root == null) throw new InvalidOperationException("Open the jungle river sandbox first.");
             string report = Polish(root);

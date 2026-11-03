@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Noddsay.Gameplay;
 using Noddsay.Motion;
 
 internal static class Program
@@ -29,7 +30,7 @@ internal static class Program
     private static MotionRequest Request(int id, int slot = 1, Team team = Team.A, int ms = 3000) => new MotionRequest { requestId = id, playerSlot = slot, team = team, windowMs = ms, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } };
     private static int Main()
     {
-        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); }
+        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;
@@ -212,5 +213,22 @@ internal static class Program
         Check(core.Players[1].HeldRow == RowState.None, "fake recovery waits for new input");
         fake.Row(1, RowState.Forward); core.SetRound(RoundState.End);
         Check(fake.GetRow(1) == RowState.None && core.Players[0].HeldRow == RowState.None, "End clears both source and receiver");
+    }
+
+    private static void Outcome()
+    {
+        float[] none = { -1f, -1f };
+        Check(RaceOutcome.Winner(none) == RaceOutcome.NoWinner && !RaceOutcome.IsOver(none, 500f, 15f, 0f), "no finisher: no winner and no end without a time limit");
+        Check(RaceOutcome.IsOver(none, 300f, 15f, 300f) && !RaceOutcome.IsOver(none, 299f, 15f, 300f), "time limit ends a race nobody finished");
+        float[] first = { 90f, -1f };
+        Check(RaceOutcome.Winner(first) == 0 && !RaceOutcome.IsOver(first, 100f, 15f, 0f) && RaceOutcome.IsOver(first, 105f, 15f, 0f), "first across the line wins; the second team gets the grace period");
+        Check(Math.Abs(RaceOutcome.GraceRemaining(first, 100f, 15f) - 5f) < 1e-4f && RaceOutcome.GraceRemaining(first, 120f, 15f) == 0f, "grace countdown for the slower team");
+        float[] second = { -1f, 80f };
+        Check(RaceOutcome.Winner(second) == 1 && RaceOutcome.IsOver(second, 95f, 15f, 0f), "team 2 finishing first wins the same way");
+        float[] both = { 95f, 92f };
+        Check(RaceOutcome.Winner(both) == 1 && RaceOutcome.IsOver(both, 95f, 15f, 0f) && RaceOutcome.GraceRemaining(both, 95f, 15f) == 0f, "both finished: faster time wins, race over at once");
+        float[] tie = { 90f, 90f };
+        Check(RaceOutcome.Winner(tie) == 0, "exact tie resolves to team 1 deterministically");
+        Check(RaceOutcome.Winner(null) == RaceOutcome.NoWinner && !RaceOutcome.IsOver(null, 10f, 15f, 0f) && RaceOutcome.Winner(new[] { 1f }) == RaceOutcome.NoWinner, "malformed finish arrays never produce a winner");
     }
 }

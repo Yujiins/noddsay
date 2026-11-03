@@ -72,7 +72,7 @@ namespace Noddsay.Editor
             Create();
             SessionState.SetInt(VerifyKey, 1);
             SessionState.SetFloat(VerifyKey + ".deadline", (float)EditorApplication.timeSinceStartup + 90);
-            EditorApplication.EnterPlaymode();
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
         [InitializeOnLoadMethod]
         private static void Resume() { EditorApplication.update -= Check; EditorApplication.update += Check; }

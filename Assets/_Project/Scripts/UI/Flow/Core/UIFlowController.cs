@@ -14,8 +14,8 @@ using UnityEngine.InputSystem;
 namespace Noddsay.UI.Flow
 {
     /// <summary>
-    /// 샌드박스(Sandbox_UIFlow)에서 9개 화면 프리팹을 순서대로 보여주는 관리자.
-    /// 나중에 실제 씬으로 나눌 때도 화면 프리팹은 그대로 두고 이 관리자만 씬마다 하나씩 두면 돼요.
+    /// 샌드박스(Sandbox_UIFlow)에서 9개 화면 프리팹을 순서대로 보여주는 관리자. 제품 화면은 Frontend(NodleihiFlow)가 담당하고,
+    /// 계정·콘텐츠·한 판 상태는 둘이 같은 <see cref="MatchService"/>를 써요. 이 씬은 API/UI 회귀 검증용으로 보존하며 빌드에는 넣지 않아요.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class UIFlowController : MonoBehaviour
@@ -33,8 +33,8 @@ namespace Noddsay.UI.Flow
         public string apiUrl = "http://localhost:8080/api/v1";
         [Tooltip("화면용 모의 경기. 켜져 있으면 업적을 저장하지 않습니다.")]
         public bool simulateGameplay = true;
-        public bool IsSimulation => !useServerAuth || simulateGameplay;
-        public LocalGameClient Content => useServerAuth ? AppSession.LocalGame : null;
+        public bool IsSimulation => service != null ? service.IsSimulation : (!useServerAuth || simulateGameplay);
+        public LocalGameClient Content => service?.Content;
         public event Action<GameMap, string[]> GameStartRequested;
         public event Action GameStopped;
         private bool cameraConnected, signingOut;
@@ -45,16 +45,18 @@ namespace Noddsay.UI.Flow
         public bool sandboxShortcuts = false;
         [Tooltip("끄면 06·07 화면의 카메라 칸이 웹캠을 켜지 않아요.")]
         public bool useWebcam = true;
-        [Tooltip("켜면 06~08 화면 뒤에 실제 강 맵(TropicalRiverSandbox)을 불러와 뗏목 2대로 레이스해요. 끄면 2D 그림으로 돌아가요.")]
+        [Tooltip("켜면 06~08 화면 뒤에 실제 강 맵(Stage01_River)을 불러와 뗏목 2대로 레이스해요. 끄면 2D 그림으로 돌아가요.")]
         public bool useRiverMap = true;
         public RiverStage riverStage;
         [Range(0f, 0.5f)] public float fadeSeconds = 0.18f;
 
-        public MatchSession Match { get; private set; }
-        public IAuthService Auth { get; private set; }
+        private MatchService service;
+        public MatchService Service => service;
+        public MatchSession Match => service?.Match;
+        public IAuthService Auth => service?.Auth;
         public FlowScreenId Current { get; private set; }
         /// <summary>실제 강 맵 스테이지. 끄여 있거나 없으면 null → 화면들은 2D 모드로 동작해요.</summary>
-        public RiverStage Stage => useRiverMap && riverStage ? riverStage : null;
+        public RiverStage Stage => useRiverMap && riverStage && riverStage.Stage ? riverStage : null;
 
         private FlowScreen current;
         private Coroutine fade;
@@ -71,8 +73,8 @@ namespace Noddsay.UI.Flow
 
         private void Awake()
         {
-            Match = new MatchSession();
-            Auth = useServerAuth ? (IAuthService)new ServerAuthService(apiUrl) : new MockAuthService();
+            var auth = useServerAuth ? (IAuthService)new ServerAuthService(apiUrl) : new MockAuthService();
+            service = new MatchService(auth, useServerAuth, simulateGameplay);
             WebcamView.SetCameraOn(useWebcam);
             foreach (var screen in screens)
             {
@@ -120,13 +122,9 @@ namespace Noddsay.UI.Flow
 
         public async Task PrepareAsync(CancellationToken ct)
         {
-            if(useServerAuth)
-            {
-                await Content.RefreshMapAsync(Match.mapId,ct);
-                ct.ThrowIfCancellationRequested();
-                Content.Prepare(Match.mapId,Match.characterIds);
-            }
-            Match.ResetRace(); ResetTracking();
+            service.SimulateGameplay = simulateGameplay;
+            await service.PrepareAsync(ct);
+            ResetTracking();
         }
         // Camera/game integrations call these on Unity's main thread.
         public void SetTrackingStatus(bool connected,int assignedPlayers)
@@ -138,14 +136,14 @@ namespace Noddsay.UI.Flow
             {
                 if(!IsSimulation && !TrackingReady) { Toast("카메라와 네 명의 인식 상태를 다시 확인해 주세요."); return false; }
                 if(!IsSimulation && GameStartRequested == null) { Toast("게임 연결이 준비되지 않았어요."); return false; }
-                if(useServerAuth) Content.Begin(IsSimulation || TrackingReady,4,IsSimulation);
+                service.BeginRound(TrackingReady);
                 Go(FlowScreenId.Race);
                 if(!IsSimulation) GameStartRequested.Invoke(Content.SelectedMap,Match.characterIds.ToArray());
                 return true;
             }
             catch(Exception e)
             {
-                if(useServerAuth && Auth.IsLoggedIn) Content.CancelStart();
+                service.CancelStart();
                 StopGame(); ResetTracking(); Go(FlowScreenId.MotionCheck);
                 Toast(ServerAuthService.Describe(e)); return false;
             }
@@ -153,22 +151,24 @@ namespace Noddsay.UI.Flow
         public bool ReportItem(string itemId,bool counter=false)
         {
             if(IsSimulation || Current != FlowScreenId.Race) return false;
-            try { Content.RecordItem(itemId,counter); return true; }
+            try { return service.ReportItem(itemId,counter); }
             catch(Exception e) { Toast(ServerAuthService.Describe(e)); return false; }
         }
         public bool ReportGameFinished(bool completed,int winner,float[] finishTimes,float[] syncRates)
         {
-            if(IsSimulation || Current != FlowScreenId.Race || winner<0 || winner>1 || finishTimes?.Length!=2 || syncRates?.Length!=2) return false;
-            if(finishTimes.Any(t=>float.IsNaN(t)||float.IsInfinity(t)||t < -1f) || syncRates.Any(r=>float.IsNaN(r)||float.IsInfinity(r)||r<0f||r>1f)) return false;
-            Match.winnerTeam=winner;
-            Array.Copy(finishTimes,Match.finishTimes,2); Array.Copy(syncRates,Match.syncRates,2);
-            return EndRound(completed);
+            if(IsSimulation || Current != FlowScreenId.Race || winner<0) return false;
+            try
+            {
+                if(!service.RecordFinish(completed,winner,finishTimes,syncRates)) return false;
+                StopGame(); Go(FlowScreenId.Result); return true;
+            }
+            catch(Exception e) { Toast(ServerAuthService.Describe(e)); return false; }
         }
         internal bool EndRound(bool completed)
         {
             try
             {
-                if(useServerAuth) Content.Finish(completed);
+                service.FinishRound(completed);
                 StopGame(); Go(FlowScreenId.Result); return true;
             }
             catch(Exception e) { Toast(ServerAuthService.Describe(e)); return false; }
@@ -187,12 +187,12 @@ namespace Noddsay.UI.Flow
         }
         public void RetryRound()
         {
-            try { if(useServerAuth) Content.Retry(); Match.ResetRace(); ResetTracking(); Go(FlowScreenId.MotionCheck); }
+            try { service.RetryRound(); ResetTracking(); Go(FlowScreenId.MotionCheck); }
             catch(Exception e) { Toast(ServerAuthService.Describe(e)); }
         }
         public void ReturnToSelection()
         {
-            try { if(useServerAuth) Content.BackToSelection(); Match.ResetRace(); ResetTracking(); Go(FlowScreenId.CharacterSelect); }
+            try { service.ReturnToSelection(); ResetTracking(); Go(FlowScreenId.CharacterSelect); }
             catch(Exception e) { Toast(ServerAuthService.Describe(e)); }
         }
         public void ReturnToMapSelection()
@@ -200,8 +200,8 @@ namespace Noddsay.UI.Flow
             if(Current != FlowScreenId.MotionCheck) return;
             try
             {
-                if(useServerAuth) { Content.CancelStart(); Content.BackToSelection(); }
-                StopGame(); Match.ResetRace(); ResetTracking(); Go(FlowScreenId.MapSelect);
+                service.CancelStart(); service.ReturnToSelection();
+                StopGame(); ResetTracking(); Go(FlowScreenId.MapSelect);
             }
             catch(Exception e) { Toast(ServerAuthService.Describe(e)); }
         }
@@ -209,11 +209,11 @@ namespace Noddsay.UI.Flow
         {
             if(signingOut) return;
             signingOut=true; StopGame(); current?.Exit();
-            try { await Auth.LogoutAsync(); }
+            try { await service.LogoutAsync(); }
             catch(Exception) { Toast("이 기기에서 로그아웃했어요. 서버 연결을 확인해 주세요."); }
             finally
             {
-                if(this) { Match.ResetRace(); Match.ResetPicks(); ResetTracking(); signingOut=false; Go(FlowScreenId.Title); }
+                if(this) { ResetTracking(); signingOut=false; Go(FlowScreenId.Title); }
             }
         }
         private void OnGUI()
@@ -257,9 +257,9 @@ namespace Noddsay.UI.Flow
         private void Update()
         {
             if(signingOut) return;
-            if(useServerAuth && Current >= FlowScreenId.CharacterSelect && !Auth.IsLoggedIn)
+            if(service.SessionLost && Current >= FlowScreenId.CharacterSelect)
             {
-                StopGame(); Content.Reset(); Match.ResetRace(); Match.ResetPicks();
+                StopGame(); service.ResetAfterSessionLoss();
                 ResetTracking(); Go(FlowScreenId.Login); Toast("로그인이 만료됐어요. 다시 로그인해 주세요.");
             }
             // No screen skipping in server mode: preparing/beginning/finishing must stay ordered.

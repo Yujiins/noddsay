@@ -31,7 +31,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory(RiverBoostSetup.ReportFolder);
             EditorSceneManager.OpenScene(TropicalRiverSandboxBuilder.ScenePath);
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         public static void BuildAndCapture()
