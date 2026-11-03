@@ -5,6 +5,9 @@ import com.noddsay.backend.auth.AuthService;
 import com.noddsay.backend.auth.AuthRateLimiter;
 import com.noddsay.backend.auth.AuthRequestFilter;
 import com.noddsay.backend.auth.BearerAuthenticationFilter;
+import com.noddsay.backend.auth.WebAuthFilter;
+import com.noddsay.backend.auth.WebAuthPolicy;
+import com.noddsay.backend.auth.WebSessionService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -20,7 +23,7 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors, AuthService auth,
-            AuthRateLimiter limiter) throws Exception {
+            AuthRateLimiter limiter, WebSessionService webSessions, WebAuthPolicy webPolicy) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -31,11 +34,16 @@ public class SecurityConfiguration {
                 .addFilterBefore(new BearerAuthenticationFilter(auth, errors), AnonymousAuthenticationFilter.class)
                 .addFilterBefore(new com.noddsay.backend.game.RetiredGameApiFilter(errors), BearerAuthenticationFilter.class)
                 .addFilterBefore(new AuthRequestFilter(limiter, errors), BearerAuthenticationFilter.class)
+                .addFilterAfter(new WebAuthFilter(webSessions, webPolicy, errors, limiter), AuthRequestFilter.class)
                 .addFilterAfter(new com.noddsay.backend.game.GameRequestFilter(errors), BearerAuthenticationFilter.class)
                 .authorizeHttpRequests(access -> access
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
                                 "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
+                        // WebAuthFilter enforces exact Origin + synchronizer CSRF. Controllers validate cookie sessions.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/web/auth/session", "/api/v1/web/auth/google/callback").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/web/auth/register", "/api/v1/web/auth/login", "/api/v1/web/auth/logout",
+                                "/api/v1/web/auth/google/start", "/api/v1/web/auth/google/register", "/api/v1/web/auth/google/link").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/characters").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/motions").authenticated()
