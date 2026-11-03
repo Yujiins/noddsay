@@ -45,14 +45,29 @@ namespace Noddsay.UI.Flow
         public bool sandboxShortcuts = false;
         [Tooltip("끄면 06·07 화면의 카메라 칸이 웹캠을 켜지 않아요.")]
         public bool useWebcam = true;
+        [Tooltip("켜면 06~08 화면 뒤에 실제 강 맵(TropicalRiverSandbox)을 불러와 뗏목 2대로 레이스해요. 끄면 2D 그림으로 돌아가요.")]
+        public bool useRiverMap = true;
+        public RiverStage riverStage;
         [Range(0f, 0.5f)] public float fadeSeconds = 0.18f;
 
         public MatchSession Match { get; private set; }
         public IAuthService Auth { get; private set; }
         public FlowScreenId Current { get; private set; }
+        /// <summary>실제 강 맵 스테이지. 끄여 있거나 없으면 null → 화면들은 2D 모드로 동작해요.</summary>
+        public RiverStage Stage => useRiverMap && riverStage ? riverStage : null;
 
         private FlowScreen current;
         private Coroutine fade;
+        private Task<bool> restoreLogin;
+
+        /// <summary>The splash and title share one session check, including when opened directly in the editor.</summary>
+        public Task<bool> RestoreLoginAsync() => restoreLogin ?? (restoreLogin = RestoreLogin());
+
+        private async Task<bool> RestoreLogin()
+        {
+            try { return await Auth.TryRestoreAsync(); }
+            catch (System.Exception) { return false; }
+        }
 
         private void Awake()
         {
@@ -97,6 +112,7 @@ namespace Noddsay.UI.Flow
             next.gameObject.SetActive(true);
             next.transform.SetAsLastSibling();
             if (toast) toast.transform.SetAsLastSibling();
+            if (next.Group) next.Group.alpha = fadeSeconds > 0f ? 0f : 1f;
             next.Enter();
             if (fade != null) StopCoroutine(fade);
             fade = StartCoroutine(FadeIn(next.Group));

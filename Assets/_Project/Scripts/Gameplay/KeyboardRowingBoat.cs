@@ -144,6 +144,7 @@ namespace Noddsay.Gameplay
                 SetDucking(OarSide.Right, false);
             }
         }
+        public bool KeyboardInput { get => KeyboardControl; set => KeyboardControl = value; }
         public int LeftStrokes { get; private set; }
         public int RightStrokes { get; private set; }
         /// <summary>Backward strokes per rower; they are included in the stroke totals above.</summary>

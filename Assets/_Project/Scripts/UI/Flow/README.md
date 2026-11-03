@@ -43,3 +43,8 @@
 ## 모션 입력 샌드박스 (Story179)
 
 카메라 입력 테스트 도구와 실제 게임 연결 범위는 [비전 입력 안내](../../../../../docs/development/vision-boat-control.md)를 참고한다. UI Flow의 RaceScreen은 모의 경기 전용이다. 실제 3D 경기는 별도 게임 연결과 결과 콜백을 사용한다.
+
+
+## 노들레이히 시각 샌드박스
+
+완성 디자인 기반의 별도 씬은 `Sandbox_Nodleihi`입니다. 실행·조작·외부 연결 범위는 [Nodleihi README](../Nodleihi/README.md)를 참고하세요. 기존 UIFlow에는 RiverStage 기반 강 미리보기와 화면 전환 보정이 추가되어 있습니다.

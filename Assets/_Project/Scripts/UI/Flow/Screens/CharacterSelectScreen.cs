@@ -9,7 +9,7 @@ using UnityEngine.UI;
 namespace Noddsay.UI.Flow.Screens
 {
     /// <summary>
-    /// 04 / 04-1 캐릭터 선택. 1P → 2P → 3P → 4P 차례로 고르고, 고른 카드에 "nP 선택함" 도장이 쾅.
+    /// 04 / 04-1 캐릭터 선택 (8종, 4×2). 1P → 2P → 3P → 4P 차례로 고르고, 고른 카드에 "nP 선택함" 도장이 쾅.
     /// 왼쪽 1P·2P = 1팀, 오른쪽 3P·4P = 2팀. 네 명이 모두 고르면 맵 선택하기가 켜져요.
     /// </summary>
     public sealed class CharacterSelectScreen : FlowScreen
@@ -17,9 +17,9 @@ namespace Noddsay.UI.Flow.Screens
         public override FlowScreenId Id => FlowScreenId.CharacterSelect;
 
         public PlayerSlotView[] slots = new PlayerSlotView[4];
-        public CharacterCardView[] cards = new CharacterCardView[6];
-        public Sprite[] characterSprites = new Sprite[6];
-        public string[] characterNames = { "캐릭터 1", "캐릭터 2", "캐릭터 3", "캐릭터 4", "캐릭터 5", "캐릭터 6" };
+        public CharacterCardView[] cards = new CharacterCardView[MatchSession.CharacterCount];
+        public Sprite[] characterSprites = new Sprite[MatchSession.CharacterCount];
+        public string[] characterNames = { "캐릭터 1", "캐릭터 2", "캐릭터 3", "캐릭터 4", "캐릭터 5", "캐릭터 6", "캐릭터 7", "캐릭터 8" };
         public TMP_Text turnLabel;
         public Button mapButton;
         public TMP_Text mapButtonLabel;
