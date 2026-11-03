@@ -175,6 +175,8 @@ namespace Noddsay.Gameplay
         /// <summary>Current oar angles relative to rest, for anything that moves with the oar.</summary>
         public OarPose LeftOarPose => leftOarPose;
         public OarPose RightOarPose => rightOarPose;
+        /// <summary>The animated paddle pivot used by the seated humanoid's hand constraints.</summary>
+        public Transform GetOar(OarSide side) => side == OarSide.Left ? leftOar : rightOar;
         /// <summary>Rower body position that matches the oar: -1 reaching forward at the catch, +1 leaning back at the finish, 0 at rest.</summary>
         public float LeftStrokeSwing => StrokeSwing(leftOarPose);
         public float RightStrokeSwing => StrokeSwing(rightOarPose);
