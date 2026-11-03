@@ -44,6 +44,7 @@ namespace Noddsay.Networking
                 string code = await callback.ReceiveAsync(start.state, ct);
                 var result = await auth.ExchangeGoogleAsync(new GoogleExchangeRequest
                 { attemptToken = start.attemptToken, state = start.state, code = code, codeVerifier = verifier }, identity, ct);
+                ct.ThrowIfCancellationRequested();
                 if (result.status == "REGISTRATION_REQUIRED")
                 {
                     registrationToken = result.registrationToken;

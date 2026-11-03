@@ -27,6 +27,7 @@ static class Local4ApiChecks
             lock(paths) paths.Add(path);
             if(path.EndsWith("/login")) return Json(new AuthSession { user=new User{userId="owner",displayName="표시 이름"},tokenType="Bearer",accessToken="a",refreshToken="r" });
             if(path.EndsWith("/logout")) return new HttpResponseMessage(HttpStatusCode.NoContent);
+            if(path.EndsWith("/maps/river")) return Json(new GameMap{mapId="river",mapVersion="2.0.0",rulesVersion="2.0.0",sceneKey="River2",active=true,checkpoints=Array.Empty<Checkpoint>()});
             if(path.EndsWith("/maps")) return Json(new MapList{maps=new[]{new GameMap{mapId="river",mapVersion="1.0.0",rulesVersion="1.0.0",sceneKey="River",active=true}}});
             if(path.EndsWith("/characters")) return Json(new CharacterList{characters=characterIds.Select(id=>new GameCharacter{characterId=id,assetKey=id,active=true,unlocked=true}).Concat(new[]{new GameCharacter{characterId="locked",active=true,unlocked=false}}).ToArray()});
             if(path.EndsWith("/items")) return Json(new ItemList{items=new[]{new GameItem{itemId="WINGS",active=true,motionRules=Array.Empty<ItemMotionRule>()}}});
@@ -66,6 +67,19 @@ static class Local4ApiChecks
         game.Finish(false);await game.SavePendingAsync();
         Check(JObject.Parse(payloads.Last())["itemUses"].Count()==0,"retry clears prior item counters");
         game.BackToSelection();Check(game.Phase==LocalPlayPhase.Selection,"back returns selection");
+        var detail=await game.RefreshMapAsync("river");
+        detail.mapVersion="tampered";
+        game.Prepare("river",characterIds);
+        Check(game.SelectedMap.mapVersion=="2.0.0" && game.SelectedSceneKey=="River2","fresh map detail selected with defensive copy");
+        var selected=game.SelectedMap;selected.rulesVersion="tampered";
+        Check(game.SelectedMap.rulesVersion=="2.0.0","game adapter cannot mutate selected rules");
+        int beforeSimulation=submissions;
+        game.Begin(true,4,true);game.RecordItem("MOCK_ONLY_ITEM");game.Finish(true);await game.SavePendingAsync();
+        Check(game.Simulated && game.Phase==LocalPlayPhase.Result && game.PendingCount==0 && submissions==beforeSimulation,"simulation never submits achievement progress");
+        game.Retry();game.Begin(true,4);game.CancelStart();
+        Check(game.Phase==LocalPlayPhase.CameraCheck && game.EventId==Guid.Empty && game.PendingCount==0,"failed game startup can retry without awarding progress");
+        game.Begin(true,4);game.Finish(true);await game.SavePendingAsync();
+        Check(!game.Simulated && submissions==beforeSimulation+1 && (string)JObject.Parse(payloads.Last())["mapVersion"]=="2.0.0","real game after simulation uses refreshed map version");
         await auth.LogoutAsync();
         try { await game.SavePendingAsync();throw new Exception("wrong identity accepted"); } catch(ApiException e) when(e.StatusCode==401) { count++; }
         Check(game.Maps==null && game.PendingCount==0,"identity change clears private cache");

@@ -25,6 +25,7 @@ namespace Noddsay.UI.Flow.Screens
         public GameObject allDoneBanner;
         public TMP_Text countdownLabel;
         public Button cameraToggle;
+        public Button backButton;
         public TMP_Text cameraToggleLabel;
 
         public Color pendingColor = new Color(.86f, .2f, .2f);
@@ -35,10 +36,11 @@ namespace Noddsay.UI.Flow.Screens
 
         protected override void OnBind()
         {
+            backButton.onClick.AddListener(Flow.ReturnToMapSelection);
             for (int i = 0; i < playerButtons.Length; i++)
             {
                 int p = i;
-                playerButtons[i].onClick.AddListener(() => MarkCircleDone(p));
+                playerButtons[i].onClick.AddListener(() => { if(Flow.IsSimulation) MarkCircleDone(p); });
             }
             cameraToggle.onClick.AddListener(() =>
             {
@@ -61,7 +63,7 @@ namespace Noddsay.UI.Flow.Screens
         /// <summary>모션 인식이 "원 그리기"를 확인하면 불러요.</summary>
         public void MarkCircleDone(int player)
         {
-            if (counting || player < 0 || player >= done.Length) return;
+            if (counting || player < 0 || player >= done.Length || (!Flow.IsSimulation && !Flow.TrackingReady)) return;
             done[player] = true;
             Refresh();
             if (System.Array.TrueForAll(done, d => d)) StartCoroutine(Countdown());
@@ -69,6 +71,16 @@ namespace Noddsay.UI.Flow.Screens
 
         private void Update()
         {
+            if(!Flow.IsSimulation)
+            {
+                if(!Flow.TrackingReady)
+                {
+                    System.Array.Clear(done,0,done.Length);
+                    if(counting) { StopAllCoroutines(); counting=false; promptGroup.SetActive(true); allDoneBanner.SetActive(false); countdownLabel.gameObject.SetActive(false); }
+                    Refresh();
+                }
+                return;
+            }
             var kb = Keyboard.current;
             if (kb == null) return;
             if (kb.digit1Key.wasPressedThisFrame) MarkCircleDone(0);
@@ -76,6 +88,8 @@ namespace Noddsay.UI.Flow.Screens
             if (kb.digit3Key.wasPressedThisFrame) MarkCircleDone(2);
             if (kb.digit4Key.wasPressedThisFrame) MarkCircleDone(3);
         }
+
+        public override void OnExit() { StopAllCoroutines(); counting=false; }
 
         private void Refresh()
         {
@@ -113,7 +127,11 @@ namespace Noddsay.UI.Flow.Screens
                 StartCoroutine(UIAnim.Pop(rect, .35f, .3f));
                 yield return new WaitForSeconds(step.Length > 1 ? .6f : .8f);
             }
-            Flow.Go(FlowScreenId.Race);
+            if(!Flow.BeginRound())
+            {
+                counting=false; System.Array.Clear(done,0,done.Length);
+                promptGroup.SetActive(true); countdownLabel.gameObject.SetActive(false); Refresh();
+            }
         }
     }
 }

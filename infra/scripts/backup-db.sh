@@ -1,5 +1,6 @@
 #!/bin/sh
 # Daily pg_dump of the production DB (noddsay-db). Keeps the last KEEP_DAYS days.
+# deploy.sh also runs it before each deploy, with DB_CONTAINER and BACKUP_DIR set for the test stack.
 set -eu
 
 backup_dir=${BACKUP_DIR:-"$HOME/backups/db"}

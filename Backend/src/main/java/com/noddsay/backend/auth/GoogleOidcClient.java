@@ -31,7 +31,7 @@ final class GoogleOidcClient implements GoogleIdentityClient {
 
     GoogleOidcClient(String clientId, String secret, RestTemplate http, JwtDecoder decoder, Clock clock, AuthInput input) {
         if (!clientId.isEmpty() && !clientId.matches("[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com")) {
-            throw new IllegalArgumentException("GOOGLE_CLIENT_ID must be a Google desktop OAuth client ID");
+            throw new IllegalArgumentException("Google OAuth client ID must end with .apps.googleusercontent.com");
         }
         this.clientId = clientId;
         this.secret = secret;
