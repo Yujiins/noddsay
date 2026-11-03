@@ -19,6 +19,8 @@ namespace Noddsay.Gameplay
         public enum StrokeDirection { Forward, Backward }
 
         [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
+        [SerializeField, Tooltip("Off when another script (split-screen race, motion input) drives TryStroke/TryEscape, so the shared keys do not move every boat.")]
+        private bool keyboardInput = true;
         [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
@@ -128,6 +130,7 @@ namespace Noddsay.Gameplay
         private const int RouteCheckpointCount = 20;
 
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
+        public bool KeyboardInput { get => keyboardInput; set => keyboardInput = value; }
         public int LeftStrokes { get; private set; }
         public int RightStrokes { get; private set; }
         /// <summary>Backward strokes per rower; they are included in the stroke totals above.</summary>
@@ -218,7 +221,7 @@ namespace Noddsay.Gameplay
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null)
+            if (keyboard != null && keyboardInput)
             {
                 if (keyboard.rKey.wasPressedThisFrame) Restart();
                 if (keyboard.eKey.wasPressedThisFrame) TryEscape();

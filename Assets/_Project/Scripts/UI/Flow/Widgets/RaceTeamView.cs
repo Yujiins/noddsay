@@ -8,6 +8,9 @@ namespace Noddsay.UI.Flow
     public sealed class RaceTeamView : MonoBehaviour
     {
         public TMP_Text rankLabel;
+        [Tooltip("2D 모드에서만 보이는 가짜 배경(물·강둑·배). 실제 맵 위에서는 꺼요.")]
+        public GameObject scenery;
+        public Graphic background;
         public RectTransform boat;
         public Image[] rowers = new Image[2];
         public RectTransform[] oars = new RectTransform[2];
@@ -41,8 +44,16 @@ namespace Noddsay.UI.Flow
         }
 
         /// <summary>속도(0~1 정도)에 맞춰 물결이 흘러가고 배가 살짝 흔들려요.</summary>
+        public void SetScenery(bool visible)
+        {
+            if (scenery) scenery.SetActive(visible);
+            if (background) background.enabled = visible;
+        }
+
         public void Animate(float speed01, float dt)
         {
+            if (callout.gameObject.activeSelf && Time.time > calloutUntil) callout.gameObject.SetActive(false);
+            if (scenery && !scenery.activeSelf) return;
             if (float.IsNaN(boatBaseY)) boatBaseY = boat.anchoredPosition.y;
             float t = Time.time;
             boat.anchoredPosition = new Vector2(boat.anchoredPosition.x, boatBaseY + Mathf.Sin(t * 2.2f) * 3f);
@@ -62,7 +73,6 @@ namespace Noddsay.UI.Flow
                 float sign = i == 0 ? 1f : -1f;
                 oars[i].localRotation = Quaternion.Euler(0f, 0f, sign * (20f - oarKick[i] * 45f));
             }
-            if (callout.gameObject.activeSelf && Time.time > calloutUntil) callout.gameObject.SetActive(false);
         }
     }
 }

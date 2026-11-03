@@ -1,4 +1,5 @@
 using System.Collections;
+using Noddsay.Gameplay;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -6,8 +7,9 @@ using UnityEngine.UI;
 namespace Noddsay.UI.Flow.Screens
 {
     /// <summary>
-    /// 07 게임 플레이 (2팀 분할 화면). 샌드박스용 간단한 레이스 계산이 들어 있어요.
-    /// 실제 3D 레이스가 붙으면 Stroke / Sos / 진행도만 실제 값으로 바꾸면 HUD는 그대로 써요.
+    /// 07 게임 플레이 (2팀 분할 화면).
+    /// RiverStage가 켜져 있으면 실제 강 맵의 뗏목 2대(KeyboardRowingBoat)를 움직이고 진행도·도착을 거기서 읽어요.
+    /// 없으면 샌드박스용 간단한 레이스 계산(2D 그림)으로 돌아가요. HUD는 두 경우 모두 같아요.
     ///
     /// 부스터 콤보: 같은 팀 두 사람이 syncWindow 안에 노를 저으면 +1, 혼자 저으면(박자 어긋남) -1.
     /// 10칸이 차면 boostSeconds 동안 무지개빛 + 빠르게.
@@ -24,7 +26,13 @@ namespace Noddsay.UI.Flow.Screens
         public GameObject photoPill;
         public Image flash;
         public TMP_Text finishBanner;
-        public Sprite[] characterSprites = new Sprite[6];
+        public Sprite[] characterSprites = new Sprite[MatchSession.CharacterCount];
+
+        [Header("실제 맵 모드")]
+        [Tooltip("부스터 MAX 동안 뗏목에 더해 주는 가속(m/s²)")]
+        public float riverBoostAcceleration = 6f;
+        [Tooltip("물대포를 맞으면 속도가 이 비율로 줄어요")]
+        [Range(0f, 1f)] public float riverCannonSlow = .35f;
 
         [Header("샌드박스 레이스 값")]
         public float syncWindow = .35f;
@@ -55,6 +63,10 @@ namespace Noddsay.UI.Flow.Screens
         private int nextPhoto;
         private bool running;
         private float firstFinishAt = -1f;
+        private RiverStage stage;
+        private bool riverActive;
+        private bool River => riverActive;
+        private bool RiverReady => stage != null && stage.IsLoaded && stage.Boats[0] && stage.Boats[1];
 
         public bool Running => running;
         public float Elapsed => elapsed;
@@ -77,10 +89,14 @@ namespace Noddsay.UI.Flow.Screens
         public override void OnEnter()
         {
             Flow.Match.EnsurePicks(); // 샌드박스에서 F8로 바로 왔을 때
+            stage = Flow.Stage;
+            riverActive = false;
+            if (stage != null && !stage.IsLoaded && !stage.IsLoading) StartCoroutine(stage.LoadRoutine());
             for (int t = 0; t < 2; t++)
             {
                 state[t] = new TeamState();
                 var view = teams[t];
+                view.SetScenery(true);
                 for (int side = 0; side < 2; side++)
                 {
                     int pick = Flow.Match.picks[t * 2 + side];
@@ -97,7 +113,17 @@ namespace Noddsay.UI.Flow.Screens
             flash.gameObject.SetActive(false);
             finishBanner.gameObject.SetActive(false);
             running = true;
+            if (RiverReady) ActivateRiver();
             UpdateHud();
+        }
+
+        /// <summary>실제 맵이 준비되면(06에서 미리 로드됐거나 F8로 바로 와서 방금 로드됐거나) 2D 그림을 끄고 뗏목을 출발선에 세워요.</summary>
+        private void ActivateRiver()
+        {
+            riverActive = true;
+            stage.ResetBoats();
+            stage.SetSplit(true);
+            foreach (var view in teams) view.SetScenery(false);
         }
 
         public override void OnExit() { running = false; StopAllCoroutines(); }
@@ -109,6 +135,11 @@ namespace Noddsay.UI.Flow.Screens
             int team = MatchSession.TeamOf(player), side = player % 2;
             var s = state[team];
             if (s.finishTime >= 0f) return;
+            if (River)
+            {
+                var oar = side == 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right;
+                if (!stage.Boats[team].TryStroke(oar)) return; // 쿨타임·기절 중이면 박자로 치지 않아요
+            }
             teams[team].KickOar(side);
             s.strokes++;
             if (s.pendingSide >= 0 && s.pendingSide != side && elapsed - s.pendingTime <= syncWindow)
@@ -131,6 +162,12 @@ namespace Noddsay.UI.Flow.Screens
         {
             if (!running) return;
             var s = state[team];
+            if (River)
+            {
+                if (stage.Boats[team].TryEscape()) teams[team].ShowCallout("SOS! 트랙으로 복귀");
+                else teams[team].ShowCallout("SOS 준비 중…", .6f);
+                return;
+            }
             s.velocity = Mathf.Max(s.velocity, syncImpulse * 2f);
             teams[team].ShowCallout("SOS! 트랙으로 복귀");
         }
@@ -138,6 +175,7 @@ namespace Noddsay.UI.Flow.Screens
         /// <summary>샌드박스: 두 팀을 결승선 바로 앞으로 옮겨요.</summary>
         public void JumpNearFinish()
         {
+            if (River) { Flow.Toast("실제 맵에서는 건너뛰기를 쓸 수 없어요 (체크포인트를 순서대로 지나야 해요)"); return; }
             foreach (var s in state) if (s.finishTime < 0f) s.progress = Mathf.Max(s.progress, .9f);
         }
 
@@ -163,13 +201,52 @@ namespace Noddsay.UI.Flow.Screens
         private void Update()
         {
             if (!running) return;
+            if (!riverActive && RiverReady) ActivateRiver();
             float dt = Time.deltaTime;
             elapsed += dt;
-            for (int t = 0; t < 2; t++) Simulate(t, dt);
+            for (int t = 0; t < 2; t++) { if (River) ReadBoat(t, dt); else Simulate(t, dt); }
             CheckPhoto();
             CheckFinish();
             UpdateHud();
             for (int t = 0; t < 2; t++) teams[t].Animate(Mathf.Clamp01(state[t].velocity / maxSpeed), dt);
+        }
+
+        /// <summary>실제 맵 모드: 뗏목에서 진행도·도착을 읽고, 박자 판정과 아이템 타이머만 우리가 돌려요.</summary>
+        private void ReadBoat(int team, float dt)
+        {
+            var s = state[team];
+            var boat = stage.Boats[team];
+            if (s.finishTime >= 0f) return;
+            if (s.pendingSide >= 0 && elapsed - s.pendingTime > syncWindow) { s.pendingSide = -1; Miss(team); }
+            if (s.boostTimer > 0f) { s.boostTimer -= dt; if (s.boostTimer <= 0f) s.combo = 0; }
+            if (s.slowTimer > 0f) s.slowTimer -= dt;
+            s.velocity = boat.Speed / 7.5f * maxSpeed; // 물결 애니메이션용 상대 속도
+            s.progress = boat.Progress;
+
+            int checkpoint = Mathf.FloorToInt(s.progress * 8f);
+            if (checkpoint >= s.nextCheckpoint && s.nextCheckpoint < 8)
+            {
+                s.nextCheckpoint = checkpoint + 1;
+                GiveItem(team);
+            }
+            if (boat.HasFinished)
+            {
+                s.finishTime = elapsed;
+                if (firstFinishAt < 0f) firstFinishAt = elapsed;
+                teams[team].ShowCallout("도착!", 3f);
+            }
+        }
+
+        private void FixedUpdate()
+        {
+            if (!running || !River) return;
+            for (int t = 0; t < 2; t++)
+            {
+                var s = state[t];
+                if (s.boostTimer <= 0f || s.finishTime >= 0f) continue;
+                var body = stage.Boats[t].Body;
+                body.AddForce(stage.Boats[t].transform.forward * riverBoostAcceleration, ForceMode.Acceleration);
+            }
         }
 
         private void Simulate(int team, float dt)
@@ -226,7 +303,11 @@ namespace Noddsay.UI.Flow.Screens
             switch (item)
             {
                 case "순풍": s.boostTimer = Mathf.Max(s.boostTimer, 1.5f); teams[team].ShowCallout("순풍! 쭉쭉"); break;
-                case "물대포": state[other].slowTimer = 1.5f; teams[other].ShowCallout("물대포 맞았어요!"); break;
+                case "물대포":
+                    state[other].slowTimer = 1.5f;
+                    if (River) stage.Boats[other].Body.linearVelocity *= riverCannonSlow;
+                    teams[other].ShowCallout("물대포 맞았어요!");
+                    break;
                 default: AddCombo(other, -3); teams[other].ShowCallout("소용돌이! 콤보 -3"); break;
             }
         }

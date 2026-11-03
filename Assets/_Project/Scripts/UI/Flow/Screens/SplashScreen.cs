@@ -12,24 +12,48 @@ namespace Noddsay.UI.Flow.Screens
 
         public Image loadingFill;
         public TMP_Text loadingLabel;
-        [Tooltip("샌드박스용 가짜 로딩 시간. 실제로는 리소스·모션 모델 로딩이 끝날 때 넘어가요.")]
+        [Min(.1f)]
+        [Tooltip("로고를 보여주는 최소 시간. 로그인 유지 상태 확인이 끝나야 타이틀로 넘어가요.")]
         public float seconds = 2.2f;
 
-        public override void OnEnter() { StartCoroutine(Load()); }
+        private Coroutine loading;
+
+        public override void OnEnter()
+        {
+            if (loading != null) StopCoroutine(loading);
+            SetProgress(0);
+            loading = StartCoroutine(Load());
+        }
+
+        public override void OnExit()
+        {
+            if (loading != null) StopCoroutine(loading);
+            loading = null;
+        }
 
         private IEnumerator Load()
         {
-            for (float t = 0f; t < seconds; t += Time.deltaTime)
+            var restore = Flow.RestoreLoginAsync();
+            float elapsed = 0, shown = 0;
+            float duration = Mathf.Max(.1f, seconds);
+            while (elapsed < duration || !restore.IsCompleted || shown < 1f)
             {
-                float k = Mathf.SmoothStep(0f, 1f, t / seconds);
-                loadingFill.fillAmount = k;
-                loadingLabel.text = "불러오는 중… " + Mathf.RoundToInt(k * 100f) + "%";
+                elapsed += Time.unscaledDeltaTime;
+                float target = Mathf.Min(elapsed / duration, restore.IsCompleted ? 1f : .9f);
+                shown = Mathf.MoveTowards(shown, target, Time.unscaledDeltaTime);
+                SetProgress(shown);
                 yield return null;
             }
-            loadingFill.fillAmount = 1f;
-            loadingLabel.text = "불러오는 중… 100%";
-            yield return new WaitForSeconds(.25f);
+            SetProgress(1f);
+            yield return new WaitForSecondsRealtime(.25f);
+            loading = null;
             Flow.Go(FlowScreenId.Title);
+        }
+
+        private void SetProgress(float progress)
+        {
+            if (loadingFill) loadingFill.fillAmount = Mathf.Clamp01(progress);
+            if (loadingLabel) loadingLabel.text = "불러오는 중… " + Mathf.FloorToInt(progress * 100f) + "%";
         }
     }
 }

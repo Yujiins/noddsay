@@ -17,9 +17,9 @@ namespace Noddsay.UI.Flow
     {
         public const int PlayerCount = 4;
         public const int TeamCount = 2;
-        public const int CharacterCount = 6;
+        public const int CharacterCount = 8;
 
-        /// <summary>플레이어(0=1P … 3=4P)가 고른 캐릭터 번호(0~5). -1이면 아직 안 고름.</summary>
+        /// <summary>플레이어(0=1P … 3=4P)가 고른 캐릭터 번호(0~7). -1이면 아직 안 고름.</summary>
         public readonly int[] picks = { -1, -1, -1, -1 };
         public string mapId = "river";
         public string mapName = "강";

@@ -1,6 +1,9 @@
+using System;
+using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 
 namespace Noddsay.UI.Flow.Screens
 {
@@ -22,6 +25,7 @@ namespace Noddsay.UI.Flow.Screens
         public TMP_Text message;
 
         private bool busy;
+        private int requestVersion;
 
         protected override void OnBind()
         {
@@ -37,26 +41,47 @@ namespace Noddsay.UI.Flow.Screens
 
         public override void OnEnter()
         {
+            requestVersion++;
             passwordInput.text = "";
             message.text = "";
             SetBusy(false);
             idInput.Select();
         }
 
+        public override void OnExit()
+        {
+            requestVersion++;
+            passwordInput.text = "";
+        }
+
+        private void Update()
+        {
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+                Flow.Go(FlowScreenId.Title);
+        }
+
         private async void Login()
         {
             if (busy) return;
-            SetBusy(true);
-            var result = await Flow.Auth.LoginAsync(idInput.text, passwordInput.text, keepToggle.isOn);
-            SetBusy(false);
-            Done(result);
+            if (string.IsNullOrWhiteSpace(idInput.text)) { message.text = "아이디를 입력해 주세요."; idInput.Select(); return; }
+            if (string.IsNullOrEmpty(passwordInput.text)) { message.text = "비밀번호를 입력해 주세요."; passwordInput.Select(); return; }
+            await Authenticate(() => Flow.Auth.LoginAsync(idInput.text.Trim(), passwordInput.text, keepToggle.isOn));
         }
 
         private async void Social(string provider)
         {
             if (busy) return;
+            await Authenticate(() => Flow.Auth.SocialLoginAsync(provider));
+        }
+
+        private async Task Authenticate(Func<Task<Services.AuthResult>> request)
+        {
+            int version = ++requestVersion;
             SetBusy(true);
-            var result = await Flow.Auth.SocialLoginAsync(provider);
+            Services.AuthResult result;
+            try { result = await request(); }
+            catch (Exception) { result = Services.AuthResult.Fail("연결하지 못했어요. 잠시 후 다시 시도해 주세요."); }
+            if (!this || !isActiveAndEnabled || version != requestVersion) return;
             SetBusy(false);
             Done(result);
         }
@@ -75,6 +100,7 @@ namespace Noddsay.UI.Flow.Screens
         {
             busy = value;
             loginButton.interactable = googleButton.interactable = kakaoButton.interactable = ssafyButton.interactable = !value;
+            idInput.interactable = passwordInput.interactable = keepToggle.interactable = signupButton.interactable = findButton.interactable = !value;
             if (value) message.text = "확인하는 중…";
         }
     }

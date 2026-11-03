@@ -26,6 +26,8 @@ namespace Noddsay.UI.Flow.Screens
         public TMP_Text countdownLabel;
         public Button cameraToggle;
         public TMP_Text cameraToggleLabel;
+        [Tooltip("2D 모드에서만 보이는 가짜 배경. 실제 맵이 로드되면 꺼요.")]
+        public GameObject scenery;
 
         public Color pendingColor = new Color(.86f, .2f, .2f);
         public Color doneColor = new Color(.15f, .62f, .33f);
@@ -49,6 +51,10 @@ namespace Noddsay.UI.Flow.Screens
 
         public override void OnEnter()
         {
+            var stage = Flow.Stage;
+            if (stage != null && !stage.IsLoaded && !stage.IsLoading) StartCoroutine(LoadStage(stage));
+            else if (stage != null && stage.IsLoaded) { stage.ResetBoats(); stage.SetSplit(true); }
+            if (scenery) scenery.SetActive(stage == null || !stage.IsLoaded);
             for (int i = 0; i < done.Length; i++) done[i] = false;
             counting = false;
             promptGroup.SetActive(true);
@@ -56,6 +62,12 @@ namespace Noddsay.UI.Flow.Screens
             countdownLabel.gameObject.SetActive(false);
             Refresh();
             RefreshCamera();
+        }
+
+        private IEnumerator LoadStage(RiverStage stage)
+        {
+            yield return stage.LoadRoutine();
+            if (scenery) scenery.SetActive(!stage.IsLoaded);
         }
 
         /// <summary>모션 인식이 "원 그리기"를 확인하면 불러요.</summary>
