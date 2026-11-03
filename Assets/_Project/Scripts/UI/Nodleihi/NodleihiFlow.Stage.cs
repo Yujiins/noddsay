@@ -35,13 +35,15 @@ namespace Noddsay.Nodleihi
             river.Stage = SelectedStage;
             stageReady = false; stageLoadError = null;
             if (stageLoad != null) StopCoroutine(stageLoad);
-            stageLoad = StartCoroutine(LoadStage(pageVersion));
+            stageLoad = StartCoroutine(LoadStage());
         }
-        private IEnumerator LoadStage(int version)
+        private IEnumerator LoadStage()
         {
             yield return river.LoadRoutine();
             stageLoad = null;
-            if (!this || !IsCurrent(version)) yield break;
+            // The stage belongs to the preparation, which can span several tutorial pages.
+            // Leaving preparation cancels this coroutine in ReleaseStage().
+            if (!this) yield break;
             if (!river.IsLoaded || river.Root == null)
             {
                 stageLoadError = river.Error ?? "맵을 불러오지 못했어요.";
@@ -177,6 +179,7 @@ namespace Noddsay.Nodleihi
         private void ToggleInputMode()
         {
             if (!RaceStageRoot.KeyboardInputAllowed) { Notify("입력 전환은 에디터·개발 빌드에서만 가능해요."); return; }
+            if (RaceRunning) { Notify("입력 방식은 경기를 마친 후 변경해 주세요."); return; }
             var next = DesiredInputMode == MotionInputMode.Keyboard ? MotionInputMode.Camera : MotionInputMode.Keyboard;
             if (AppBootstrap.Instance) AppBootstrap.Instance.InputMode = next; else editorInputMode = next;
             ApplyInputMode();
@@ -351,6 +354,8 @@ namespace Noddsay.Nodleihi
         }
         private bool BeginRace()
         {
+            // Development input exercises the real game but must never create achievement progress.
+            Service.SimulateGameplay = KeyboardInput;
             try { Service.BeginRound(AllTracked); }
             catch (Exception e) { Notify(MatchService.Describe(e)); return false; }
             CancelPageRequests();

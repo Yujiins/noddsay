@@ -88,7 +88,7 @@ namespace Noddsay.UI.Flow
         /// <summary>Stores the result of the current round and closes the play on the server (Playing → Result).</summary>
         public bool RecordFinish(bool completed, int winner, float[] finishTimes, float[] syncRates)
         {
-            if (winner < RaceSessionLimits.NoWinner || winner > 1 || finishTimes?.Length != 2 || syncRates?.Length != 2) return false;
+            if (winner < Noddsay.Gameplay.RaceOutcome.NoWinner || winner > 1 || finishTimes?.Length != 2 || syncRates?.Length != 2) return false;
             if (finishTimes.Any(t => float.IsNaN(t) || float.IsInfinity(t) || t < -1f) || syncRates.Any(r => float.IsNaN(r) || float.IsInfinity(r) || r < 0f || r > 1f)) return false;
             Match.winnerTeam = winner;
             Array.Copy(finishTimes, Match.finishTimes, 2);
@@ -140,5 +140,4 @@ namespace Noddsay.UI.Flow
         public static string Describe(Exception e) => ServerAuthService.Describe(e);
     }
 
-    internal static class RaceSessionLimits { public const int NoWinner = -1; }
 }

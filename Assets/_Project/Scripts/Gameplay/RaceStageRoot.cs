@@ -85,7 +85,7 @@ namespace Noddsay.Gameplay
 
         /// <summary>
         /// Binds the router to the webcam module or to the keyboard fake. Returns the mode actually applied:
-        /// a release build never switches to keyboard input, and a stage without the camera module keeps the keyboard.
+        /// a release build never switches to keyboard input. Missing input fails closed.
         /// </summary>
         public bool SelectInputSource(bool keyboard)
         {
@@ -93,8 +93,7 @@ namespace Noddsay.Gameplay
             bool wantKeyboard = keyboard && KeyboardInputAllowed && keyboardSource != null;
             if (!wantKeyboard && cameraSource == null)
             {
-                Debug.LogWarning("[Stage] CameraMotionSource is missing on this stage; keeping the keyboard source.", this);
-                wantKeyboard = keyboardSource != null;
+                Debug.LogError("[Stage] CameraMotionSource is missing on this stage; input is unavailable.", this);
             }
             if (cameraSource != null) cameraSource.enabled = !wantKeyboard;
             if (keyboardSource != null) keyboardSource.enabled = wantKeyboard;

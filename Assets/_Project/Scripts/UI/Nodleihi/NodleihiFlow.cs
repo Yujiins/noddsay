@@ -372,7 +372,7 @@ namespace Noddsay.Nodleihi
             }
             catch (OperationCanceledException) { }
             catch (Exception e) { if (IsCurrent(version)) contentError = MatchService.Describe(e); }
-            finally { if (IsCurrent(version)) { contentLoading = false; RefreshCharacters(); } }
+            finally { if (this) { contentLoading = false; if (IsCurrent(version)) RefreshCharacters(); } }
         }
         private string CharacterIdOf(int c)
         {

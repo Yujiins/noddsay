@@ -26,6 +26,7 @@ namespace Noddsay.Gameplay
         private readonly int[] escapeRequests = new int[VisionPlayerState.TeamCount];
         private readonly int[] lastStrokeTotals = new int[VisionPlayerState.TeamCount];
         private readonly float[] lastStrokeAt = new float[VisionPlayerState.TeamCount], escapeRetryAt = new float[VisionPlayerState.TeamCount];
+        private readonly float[] stuckSince = { -1f, -1f };
         private float startedAt = -1f, frozenElapsed;
         private bool subscribed;
 
@@ -102,11 +103,12 @@ namespace Noddsay.Gameplay
             for (int team = 0; team < VisionPlayerState.TeamCount; team++)
             {
                 var boat = stage.Boat(team);
-                boat.Restart();
                 SetHeld(boat, false);
+                boat.Restart();
                 rowingSeconds[team] = togetherSeconds[team] = 0f;
                 lastStrokeTotals[team] = boat.LeftStrokes + boat.RightStrokes;
                 lastStrokeAt[team] = -100f; escapeRetryAt[team] = 0f;
+                stuckSince[team] = -1f;
             }
             finishTimes[0] = finishTimes[1] = -1f;
             if (Router != null) Router.SetRound(RoundState.Start);
@@ -193,9 +195,11 @@ namespace Noddsay.Gameplay
             bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
             bool wedged = finishTimes[team] < 0f && boat.IsAfloat && !boat.IsAirborne && !boat.IsStunned && !passing
                 && boat.EscapeCooldownRemaining <= 0f && boat.Speed < stuckSpeed
-                && Time.time - lastStrokeAt[team] <= promptAfter && Time.time - lastStrokeAt[team] >= Mathf.Min(1f, promptAfter * .4f);
+                && Time.time - lastStrokeAt[team] <= promptAfter;
+            if (!wedged) stuckSince[team] = -1f;
+            else if (stuckSince[team] < 0f) stuckSince[team] = Time.time;
             if (escapeRequests[team] > 0) return; // waiting for the gesture or the window to expire
-            if (!wedged || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
+            if (!wedged || Time.time - stuckSince[team] < promptAfter || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
             int id = router.AllocateRequestId();
             int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 4f) * 1000f);
             bool accepted = router.Request(new MotionRequest { requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { MotionCode.EscapeX }, windowMs = window });
