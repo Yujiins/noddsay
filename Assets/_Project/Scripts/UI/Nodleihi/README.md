@@ -71,6 +71,35 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 
 캐릭터 선택 촬영 공간·우승 연출 RenderTexture 카메라는 각 컴포넌트(`NodleihiCharacterPreview`, `NodleihiVictoryStage`)가 수명을 관리하며 화면 비활성화 시 해제한다. 결과 사진은 메모리 이미지이며 다운로드 버튼을 누를 때만 `Application.persistentDataPath/NodleihiPhotos`에 PNG로 쓴다.
 
+## 경기 순위 HUD 편집
+
+`Screens/06_Race.prefab`의 `Rank0`, `Rank1`은 배경 없이 숫자와 작은 영문 접미사만 표시한다.
+왼쪽 팀은 왼쪽, 오른쪽 팀은 오른쪽 정렬을 유지한다. 기존 경기 진행도·완주 판정으로
+계산한 순위를 `NodleihiFlow`가 직렬화된 `RaceRankView` 참조에 전달하며, 위젯은 판정하지 않는다.
+1위만 무지갯빛 금색 그라데이션을 갱신하고 2위는 고정 금색 그라데이션을 사용한다.
+2위 숫자는 기본적으로 1위의 90%이며, 영문은 두 순위 모두 같은 절대 크기를 쓴다.
+크기가 바뀌어도 글리프 하단과 화면 픽셀 기준 외곽선 두께를 유지한다.
+1위 외곽의 작은 반짝임은 같은 HUD의 uGUI 도형으로 표시하며 순위가 바뀌거나 화면이 숨겨지면 꺼진다.
+
+기본 표시 정책은 경기 시작 직후 양쪽 순위·아이템 슬롯 숨김 → 어느 팀이든 첫 스트로크가 실제 보트에
+적용되면 양쪽 순위·아이템 슬롯을 함께 표시하는 방식이다. 인식·준비 신호나 수동 입력 요청은 출발로
+세지 않는다. `RaceSession.HasAppliedStroke`가 한 경기의 상태를 소유하며 Hold/Begin에서 초기화한다.
+
+- 크기·접미사 비율/간격·색·반짝임 폭/속도: `Assets/_Project/Settings/UI/RaceRank.asset`.
+  숫자와 영문 하단은 폰트의 실제 글리프 높이로 맞춘다.
+  `Second Place Number Scale`, `Bottom Inset`과
+  `First Place Outer Sparkles`의 활성화·개수·크기·강도·주기·노출 비율을 같은 에셋에서 조절한다.
+- 출발 전 순위·아이템 슬롯 표시 정책: `NodleihiUIRoot.prefab`의 `NodleihiFlow > Reveal Hud After First Stroke`.
+  슬롯과 순위는 직렬화된 참조를 사용하며 같은 경기 상태로 함께 켜고 끈다.
+- 외곽선·글자 두께: `Assets/_Project/Art/UI/Nodleihi/Fonts/RaceRank.mat` 전용 TMP 프리셋.
+  `Outline Width (screen pixels)`는 숫자·접미사 크기와 관계없이 같은 화면 픽셀 두께다.
+  안쪽 Bevel과 Depth Offset으로 얕은 입체감을 조절한다. 공용 폰트 재질을 수정하지 않는다.
+- 위치·여백: `06_Race.prefab`의 각 Rank/Value RectTransform. 맵에 HUD를 복사하지 않는다.
+- 기존 프리팹의 순위 영역만 다시 구성할 때는 `noddsay > Nodleihi > Update Race Rank Presentation`.
+  이 메뉴는 순위 영역의 자식·레이아웃을 초기 구성으로 갱신하므로 수작업 조정 전에 범위를 확인한다.
+
+등록된 맵의 기본 Play로 확인한다. 순위가 바뀌면 해당 팀의 텍스트와 1위 효과가 함께 바뀐다.
+
 ## 에디터 도구와 검증
 
 - `noddsay > Product > Wire Stage Root (open stage scene)`: 저장된 입력 rig·뗏목·카메라로 `RaceStageRoot`/`RaceSession` 참조를 갱신한다(`Setup Vision Race`도 호출). `Bake Frontend Controls`: 로그인·설정 컨트롤을 프리팹에 저장. `Set Build Scenes`: Bootstrap·Frontend·Stage01_River.
@@ -80,6 +109,12 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 - 파일 자동화 명령(`Builds/Automation/request.txt`, 메뉴에서 세션별 활성화): `refresh` → `promote-scenes` → `flow-smoke` → `flow-report`.
 
 ## 남은 사항
+
+2026-11-04 순위 HUD 후속: 2위 숫자 90%·동일 영문 크기/하단/픽셀 외곽선,
+1위 전용 미세 반짝임, 실제 첫 스트로크 후 순위·아이템 슬롯 동시 표시를 적용했다.
+Editor 키보드 집중 검사와 Bootstrap → 경기 → 결과 → 다시하기 3회 검사 247개,
+MotionSignal 검사 78개가 통과했다. 자동 주행 검사의 경기 제한은 게임 시간으로 계산하며,
+실행 중 보고서에 게임/Editor 시간과 주행 진행도를 남긴다.
 
 2026-11-03 통합 리뷰: 로딩 중 튜토리얼 이동 뒤에도 준비 완료 처리를 이어가도록 수정했고,
 취소된 콘텐츠 조회의 재시도, 카메라 누락 시 입력 차단, 키보드 경기의 업적 전송 차단과

@@ -87,6 +87,12 @@ Play 종료 시 원래 설정을 복구한다.
 실카메라 모드에서는 `CameraMotionSource` 하나가 웹캠을 소유하고 UI는 같은 미리보기 텍스처를 사용한다.
 HUD를 위해 별도 웹캠을 열거나 두 번째 입력 처리 경로를 만들지 않는다.
 
+경기 시작 직후 순위와 아이템 슬롯은 기본적으로 숨긴다. 어느 팀이든 첫 스트로크가 보트에
+실제로 적용되면 양쪽 HUD를 함께 표시하며, 다시하기에서 초기화한다. 이 표시 정책은
+`NodleihiUIRoot.prefab`의 `NodleihiFlow > Reveal Hud After First Stroke`로 조절한다.
+순위 글꼴·2위 숫자 비율·반짝임은 `Settings/UI/RaceRank.asset`, 외곽선·입체감은 전용
+`Art/UI/Nodleihi/Fonts/RaceRank.mat`를 편집한다. 맵별 HUD를 만들지 않는다.
+
 ## Scene 폴더 저장·이름 규격
 
 ```text
@@ -180,5 +186,7 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 - Bootstrap의 기본 Play는 맵 없이 원래 타이틀에서 시작.
 - 미등록 `MotionReceiver102`의 기본 Play는 단독 씬 실행 유지.
 - 기존 `VisionRaceReview` 단독 검사 68개 통과 후, 다음 맵 기본 Play는 다시 HUD 자동 진입.
+- 순위·아이템 슬롯은 첫 스트로크 전 숨김, 적용 후 동시 표시, 다시하기에서 다시 숨김.
+- 순위 HUD 후속을 포함한 Bootstrap → 결과 → 다시하기 3회 검사 247개와 MotionSignal 78개 통과.
 
 이 결과는 가짜 입력 기반의 Editor 검사다. 실제 웹캠과 Windows 플레이어 실행 결과로 간주하지 않는다.
