@@ -1,0 +1,209 @@
+// 카메라 한 장면에서 4명(화면 4자리, 자리마다 한 명)의 몸 관절을 찾는다 — B 방식(Unity 안 MediaPipe)의 핵심.
+// 모델 · 계산은 Unity 공식 예제(inference-engine-samples/BlazeDetectionSample/Pose)와 같고, 예제에 없는 것을 MediaPipe처럼 더했다:
+//   ① 4자리 칸마다 그림을 잘라 따로 찾기(옆 사람이 안 섞임, people.mjs TILES.seats4와 같은 칸 · 몫)
+//   ② 따라가기: 직전 장면 관절의 보조점(33 · 34)으로 다음 장면 관절 상자를 잡고, 사람이 없거나 칸 몫 밖이면 다음 장면에 사람 찾기를 다시
+//   ③ 떨림 줄이기: MediaPipe pose_landmark_filtering.pbtxt와 같은 필터
+// 같은 계산의 파이썬 판(onnxruntime)과 녹화 630장면으로 비교해 같은 결과를 확인했다(2026-11-03, 관절 위치 차이 어깨너비 0.01~0.02, 3D 손목 8 mm).
+// 결과를 기다려 받는다(장면마다 GPU → CPU, RTX 4070 노트북 4자리 약 18 ms).
+using System;
+using Unity.InferenceEngine;
+using Unity.Mathematics;
+using UnityEngine;
+
+namespace Noddsay.Motion
+{
+    // 결과 자료(PoseLandmark · Joint3 · SeatPose)는 PoseTypes.cs. Seats[i] = 원본 영상 왼쪽부터 i번째 칸(화면 거울로는 4 - i번 자리).
+    public sealed class PoseTracker4 : IDisposable
+    {
+        const int k_NumAnchors = 2254, k_DetectorSize = 224, k_LandmarkerSize = 256, k_Points = 39;
+        const float k_ScoreThreshold = 0.3f, k_PresenceThreshold = 0.3f; // 녹화 도구 · 4명 시험과 같은 기준
+
+        // 화면 4자리(원본 영상 왼쪽부터): x0, x1, 몫 [이상, 미만)
+        static readonly float[][] k_Tiles =
+        {
+            new[] { 0f, 0.315f, -1e9f, 0.25f }, new[] { 0.185f, 0.565f, 0.25f, 0.5f },
+            new[] { 0.435f, 0.815f, 0.5f, 0.75f }, new[] { 0.685f, 1f, 0.75f, 1e9f },
+        };
+
+        sealed class SeatState
+        {
+            public float2? kp1, kp2; // 다음 장면 관절 상자를 잡을 두 점(칸 그림 픽셀, 아래가 0)
+            public LowPassArray visibility;
+            public OneEuroArray landmarks, world, aux;
+            public RenderTexture image;
+
+            public void Lose()
+            {
+                kp1 = kp2 = null;
+                visibility = null; // 놓치면 필터도 처음부터(MediaPipe와 같음)
+            }
+        }
+
+        readonly float[,] m_Anchors;
+        readonly Worker m_Detector, m_Landmarker;
+        readonly Tensor<float> m_DetectorInput, m_LandmarkerInput;
+        readonly SeatState[] m_State = new SeatState[4];
+        readonly bool m_Smooth;
+
+        public SeatPose[] Seats { get; } = { new(), new(), new(), new() };
+        public int DetectorCalls { get; private set; }
+
+        public PoseTracker4(ModelAsset detector, ModelAsset landmarker, TextAsset anchorsCsv, bool smooth = true)
+        {
+            m_Smooth = smooth;
+            m_Anchors = BlazeUtils.LoadAnchors(anchorsCsv.text, k_NumAnchors);
+            // 예제와 같이: 사람 찾기 결과 중 가장 확실한 한 명만 고르는 처리를 모델 뒤에 붙인다
+            var model = ModelLoader.Load(detector);
+            var graph = new FunctionalGraph();
+            var outputs = Functional.Forward(model, graph.AddInput(model, 0));
+            var best = BlazeUtils.ArgMaxFiltering(outputs[0], outputs[1]);
+            m_Detector = new Worker(graph.Compile(best.Item1, best.Item2, best.Item3), BackendType.GPUCompute);
+            m_Landmarker = new Worker(ModelLoader.Load(landmarker), BackendType.GPUCompute);
+            m_DetectorInput = new Tensor<float>(new TensorShape(1, k_DetectorSize, k_DetectorSize, 3));
+            m_LandmarkerInput = new Tensor<float>(new TensorShape(1, k_LandmarkerSize, k_LandmarkerSize, 3));
+            for (var i = 0; i < 4; i++) m_State[i] = new SeatState();
+        }
+
+        // 한 장면 처리. frame = 카메라 원본(거울 아님), timeMs = 그 장면을 받은 시각(필터가 씀), flipY = 웹캠 그림이 위아래로 뒤집혀 오면 true.
+        public void Process(Texture frame, double timeMs, bool flipY = false)
+        {
+            for (var i = 0; i < 4; i++)
+                Seats[i].present = Track(i, frame, timeMs / 1000.0, flipY);
+        }
+
+        bool Track(int i, Texture frame, double timeSec, bool flipY)
+        {
+            var st = m_State[i];
+            float W = frame.width, H = frame.height;
+            var tile = k_Tiles[i];
+            var x0 = Mathf.RoundToInt(tile[0] * W);
+            var tw = Mathf.RoundToInt(tile[1] * W) - x0;
+            if (st.image == null || st.image.width != tw || st.image.height != (int)H)
+            {
+                if (st.image != null) st.image.Release();
+                st.image = new RenderTexture(tw, (int)H, 0);
+            }
+            Graphics.Blit(frame, st.image, new Vector2(tw / W, flipY ? -1f : 1f), new Vector2(x0 / W, flipY ? 1f : 0f));
+            var img = st.image;
+
+            if (st.kp1 == null)
+            {
+                DetectorCalls++;
+                if (!Detect(img, out var a, out var b))
+                    return false;
+                st.kp1 = a;
+                st.kp2 = b;
+            }
+
+            Landmarks(img, st.kp1.Value, st.kp2.Value, out var pts, out var vis, out var world, out var presence);
+            if (presence < k_PresenceThreshold)
+            {
+                st.Lose();
+                return false;
+            }
+            var cx = (x0 + 0.5f * (pts[2 * 11] + pts[2 * 12])) / W;
+            if (cx < tile[2] || cx >= tile[3])
+            {
+                st.Lose(); // 칸 몫 밖(옆 사람을 잡음) → 다음 장면에 다시 찾기
+                return false;
+            }
+
+            if (m_Smooth)
+            {
+                if (st.visibility == null)
+                {
+                    st.visibility = new LowPassArray();
+                    st.landmarks = new OneEuroArray(0.05, 80, 1);
+                    st.world = new OneEuroArray(0.1, 40, 1);
+                    st.aux = new OneEuroArray(0.01, 10, 1);
+                }
+                // 값 크기 = 1 ÷ 보조점으로 잡은 상자 크기(MediaPipe OBJECT_SCALE_ROI)
+                var scale = 1f / Mathf.Max(1e-6f, 2f * math.distance(new float2(pts[66], pts[67]), new float2(pts[68], pts[69])));
+                var aux = st.aux.Apply(timeSec, new[] { pts[66], pts[67], pts[68], pts[69] }, scale);
+                vis = st.visibility.Apply(vis, 0.1f);
+                var body = new float[66];
+                Array.Copy(pts, body, 66);
+                body = st.landmarks.Apply(timeSec, body, scale);
+                Array.Copy(body, pts, 66);
+                Array.Copy(aux, 0, pts, 66, 4);
+                world = st.world.Apply(timeSec, world);
+            }
+            st.kp1 = new float2(pts[66], pts[67]); // 다음 장면은 보조점으로 따라가기
+            st.kp2 = new float2(pts[68], pts[69]);
+
+            var seat = Seats[i];
+            for (var k = 0; k < 33; k++)
+            {
+                seat.landmarks[k] = new PoseLandmark { x = (x0 + pts[2 * k]) / W, y = 1f - pts[2 * k + 1] / H, visibility = vis[k] };
+                seat.world[k] = new Joint3(world[3 * k], world[3 * k + 1], world[3 * k + 2]);
+            }
+            return true;
+        }
+
+        // 칸 그림을 정사각형으로 맞춰(남는 곳은 0) 사람 찾기 — 예제와 같은 계산. kp1 = 엉덩이 가운데, kp2 = 몸 크기 · 기울기 점.
+        bool Detect(Texture img, out float2 kp1, out float2 kp2)
+        {
+            kp1 = kp2 = default;
+            var size = Mathf.Max(img.width, img.height);
+            var scale = size / (float)k_DetectorSize;
+            var M = BlazeUtils.mul(BlazeUtils.TranslationMatrix(0.5f * (new float2(img.width, img.height) + new float2(-size, size))), BlazeUtils.ScaleMatrix(new float2(scale, -scale)));
+            BlazeUtils.SampleImageAffine(img, m_DetectorInput, M);
+            m_Detector.Schedule(m_DetectorInput);
+            using var idx = (m_Detector.PeekOutput(0) as Tensor<int>).ReadbackAndClone();
+            using var score = (m_Detector.PeekOutput(1) as Tensor<float>).ReadbackAndClone();
+            using var box = (m_Detector.PeekOutput(2) as Tensor<float>).ReadbackAndClone();
+            if (score[0] < k_ScoreThreshold)
+                return false;
+            var anchor = k_DetectorSize * new float2(m_Anchors[idx[0], 0], m_Anchors[idx[0], 1]);
+            kp1 = BlazeUtils.mul(M, anchor + new float2(box[0, 0, 4], box[0, 0, 5]));
+            kp2 = BlazeUtils.mul(M, anchor + new float2(box[0, 0, 6], box[0, 0, 7]));
+            return true;
+        }
+
+        // 관절: 가운데 kp1, 반지름 1.25 × |kp2 − kp1|, 몸이 똑바로 서게 돌린 256 그림 → 39점(칸 그림 픽셀) · 보임 · 3D 관절(돌린 만큼 되돌림) · 사람 있음.
+        void Landmarks(Texture img, float2 kp1, float2 kp2, out float[] pts, out float[] vis, out float[] world, out float presence)
+        {
+            var delta = kp2 - kp1;
+            var radius = 1.25f * math.length(delta);
+            var theta = math.atan2(delta.y, delta.x);
+            var origin = new float2(0.5f * k_LandmarkerSize, 0.5f * k_LandmarkerSize);
+            var s = radius / (0.5f * k_LandmarkerSize);
+            var M2 = BlazeUtils.mul(BlazeUtils.mul(BlazeUtils.mul(BlazeUtils.TranslationMatrix(kp1), BlazeUtils.ScaleMatrix(new float2(s, -s))), BlazeUtils.RotationMatrix(0.5f * Mathf.PI - theta)), BlazeUtils.TranslationMatrix(-origin));
+            BlazeUtils.SampleImageAffine(img, m_LandmarkerInput, M2);
+            m_Landmarker.Schedule(m_LandmarkerInput);
+            using var raw = (m_Landmarker.PeekOutput("Identity") as Tensor<float>).ReadbackAndClone();     // (1, 195) = 39 × (x, y, z, 보임, 있음)
+            using var pres = (m_Landmarker.PeekOutput("Identity_1") as Tensor<float>).ReadbackAndClone();  // (1, 1)
+            using var wraw = (m_Landmarker.PeekOutput("Identity_4") as Tensor<float>).ReadbackAndClone();  // (1, 117) = 39 × 3D
+
+            pts = new float[2 * k_Points];
+            vis = new float[k_Points];
+            world = new float[3 * k_Points];
+            var phi = 0.5f * Mathf.PI - theta;
+            float c = Mathf.Cos(phi), n = Mathf.Sin(phi);
+            for (var k = 0; k < k_Points; k++)
+            {
+                var p = BlazeUtils.mul(M2, new float2(raw[5 * k], raw[5 * k + 1]));
+                pts[2 * k] = p.x;
+                pts[2 * k + 1] = p.y;
+                vis[k] = Sigmoid(raw[5 * k + 3]);
+                float wx = wraw[3 * k], wy = wraw[3 * k + 1];
+                world[3 * k] = c * wx - n * wy; // MediaPipe처럼 관절 상자를 돌린 만큼 3D 관절을 되돌린다
+                world[3 * k + 1] = n * wx + c * wy;
+                world[3 * k + 2] = wraw[3 * k + 2];
+            }
+            presence = Sigmoid(pres[0]);
+        }
+
+        static float Sigmoid(float v) => 1f / (1f + Mathf.Exp(-Mathf.Clamp(v, -100f, 100f)));
+
+        public void Dispose()
+        {
+            m_Detector?.Dispose();
+            m_Landmarker?.Dispose();
+            m_DetectorInput?.Dispose();
+            m_LandmarkerInput?.Dispose();
+            foreach (var st in m_State)
+                if (st?.image != null) st.image.Release();
+        }
+    }
+}
