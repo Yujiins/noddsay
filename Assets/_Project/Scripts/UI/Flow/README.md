@@ -45,6 +45,6 @@
 카메라 입력 테스트 도구와 실제 게임 연결 범위는 [비전 입력 안내](../../../../../docs/development/vision-boat-control.md)를 참고한다. UI Flow의 RaceScreen은 모의 경기 전용이다. 실제 3D 경기는 별도 게임 연결과 결과 콜백을 사용한다.
 
 
-## 노들레이히 시각 샌드박스
+## 제품 Frontend와의 관계
 
-완성 디자인 기반의 별도 씬은 `Sandbox_Nodleihi`입니다. 실행·조작·외부 연결 범위는 [Nodleihi README](../Nodleihi/README.md)를 참고하세요. 기존 UIFlow에는 RiverStage 기반 강 미리보기와 화면 전환 보정이 추가되어 있습니다.
+제품 화면은 `Scenes/Frontend.unity`(`NodleihiFlow`)이며 이 샌드박스는 API/UI 회귀 검증용으로 보존하고 빌드에는 넣지 않습니다. 계정·콘텐츠·한 판 상태 처리는 두 UI가 같은 `MatchService`(`Flow/Core/MatchService.cs`)를 쓰고, `RiverStage`는 `StageDefinition`으로 `Stage01_River`를 추가 로드해 그 씬의 `RaceStageRoot`에만 연결합니다(보트 생성·카메라 복제 없음). 실행·조작·검증은 [Frontend 안내](../Nodleihi/README.md)를 참고하세요.

@@ -1,26 +1,24 @@
 using System.Linq;
+using Noddsay.Motion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Noddsay.Nodleihi
 {
+    /// <summary>Camera cards: the stage's shared preview texture (IMotionPreviewSource) cropped per team/player; no webcam is opened here.</summary>
     public sealed partial class NodleihiFlow
     {
         public bool CameraDocked { get; private set; }
         public float CameraDockProgress { get; private set; }
         private float cameraDockTime;
-        private readonly Texture[] teamCameraFeeds = new Texture[2];
-        private readonly bool[] teamCameraMirror = new bool[2];
+        private readonly System.Collections.Generic.Dictionary<NodleihiPage, RawImage[]> feedCache = new System.Collections.Generic.Dictionary<NodleihiPage, RawImage[]>();
 
-        /// <summary>Main-thread hook for the camera bridge. Team is 1 or 2, texture is provider-owned.
-        /// Each supplied texture contains that team's two players. Pass null to disconnect.</summary>
-        public void SetTeamCameraFeed(int team, Texture texture, bool mirrorHorizontally = false)
+        private RawImage[] Feeds(NodleihiPage page)
         {
-            if (team < 1 || team > 2) return;
-            teamCameraFeeds[team - 1] = texture;
-            teamCameraMirror[team - 1] = mirrorHorizontally;
-            UpdateLiveCameraViews();
+            if (!feedCache.TryGetValue(page, out var feeds) || feeds.Any(f => !f))
+                feedCache[page] = feeds = pages[(int)page].GetComponentsInChildren<RawImage>(true).Where(r => r.name == "Feed").ToArray();
+            return feeds;
         }
 
         private void UpdateCameraDock()
@@ -74,34 +72,40 @@ namespace Noddsay.Nodleihi
             Find<RectTransform>(NodleihiPage.Camera, "Back").anchoredPosition = Vector2.Lerp(new Vector2(25, -654), new Vector2(545, -640), t);
         }
 
+        private void RefreshCameraFeeds()
+        {
+            foreach (var page in new[] { NodleihiPage.Tutorial, NodleihiPage.Camera, NodleihiPage.Race })
+                foreach (var raw in Feeds(page)) ApplyCameraFeed(raw, page);
+        }
+
         private void UpdateLiveCameraViews()
         {
             if (Current != NodleihiPage.Camera && Current != NodleihiPage.Race && Current != NodleihiPage.Tutorial) return;
-            foreach (var raw in pages[(int)Current].GetComponentsInChildren<RawImage>(true).Where(r => r.name == "Feed"))
-                ApplyCameraFeed(raw, Current, true);
+            foreach (var raw in Feeds(Current)) ApplyCameraFeed(raw, Current);
         }
 
-        private void ApplyCameraFeed(RawImage raw, NodleihiPage page, bool needed)
+        /// <summary>Practice{p} cards show one player, TeamCamera{t}/RaceCamera{t} cards show a team pair of the shared preview.</summary>
+        private void ApplyCameraFeed(RawImage raw, NodleihiPage page)
         {
             string parent = raw.transform.parent.name;
             int first = page == NodleihiPage.Tutorial ? int.Parse(parent.Substring(parent.Length - 1)) : parent.EndsWith("1") ? 2 : 0;
             int team = first / 2;
-            Texture source = teamCameraFeeds[team];
-            bool external = source;
-            if (!source && webcamEnabled && webcam && webcam.isPlaying && webcam.width > 16) source = webcam;
-            bool live = needed && source;
+            var feed = Stage ? Stage.Feed : null;
+            var router = Router;
+            Texture source = stageReady && feed != null ? feed.Current : null;
+            bool live = source != null && router != null;
             raw.gameObject.SetActive(live); raw.texture = live ? source : null;
             foreach (var pose in raw.transform.parent.GetComponentsInChildren<UI.NodleihiPoseGraphic>(true))
                 pose.gameObject.SetActive(!live);
             if (!live) return;
-            // Team textures show the whole pair; a shared four-player webcam is cropped per team.
-            int columns = external ? 2 : 4;
-            int start = external ? first % 2 : first;
-            int count = page == NodleihiPage.Tutorial ? 1 : 2;
-            bool mirror = external ? teamCameraMirror[team] : true;
-            float width = count / (float)columns, x = start / (float)columns;
-            bool flipY = source is WebCamTexture cam && cam.videoVerticallyMirrored;
-            raw.uvRect = new Rect(mirror ? 1 - x : x, flipY ? 1 : 0, mirror ? -width : width, flipY ? -1 : 1);
+            Rect teamRegion = router.TeamRegionMirrorView(team);
+            Rect region = teamRegion;
+            if (page == NodleihiPage.Tutorial)
+            {
+                var own = router.PlayerRegionMirrorView(first);
+                region = own ?? new Rect(teamRegion.x + (first % 2) * teamRegion.width * .5f, teamRegion.y, teamRegion.width * .5f, teamRegion.height);
+            }
+            raw.uvRect = VisionCameraFeed.ToUv(region, feed.IsMirrored);
             raw.color = Color.white;
         }
     }

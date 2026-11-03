@@ -48,6 +48,12 @@ namespace Noddsay.Gameplay
         [Header("개발용 키보드와의 중복 방지")]
         [SerializeField] private DevKeyboardPolicy keyboardPolicy = DevKeyboardPolicy.DisableWhileMotionSourceActive;
 
+        [Header("경기 흐름 게이트")]
+        [SerializeField, Tooltip("끄면 입력 이벤트는 계속 받지만 보트에 스트로크를 넣지 않아요(튜토리얼·카메라 확인·카운트다운 동안). 거부된 입력은 '입력 없음'으로 표시돼요.")]
+        private bool strokesEnabled = true;
+        /// <summary>Race-flow gate: requests and tracking keep working, but no stroke reaches a boat while false.</summary>
+        public bool StrokesEnabled { get => strokesEnabled; set => strokesEnabled = value; }
+
         private readonly HeldRowRepeater repeater = new HeldRowRepeater(0.8f);
         private bool[] keyboardWasOn = new bool[VisionPlayerState.TeamCount];
         private bool keyboardSuppressed;
@@ -99,7 +105,7 @@ namespace Noddsay.Gameplay
         private void OnStroke(VisionPlayerState p, StrokeEvent e)
         {
             var boat = BoatOf(p.Team);
-            if (boat == null || (passage != null && passage.Blocks(boat))) return;
+            if (!strokesEnabled || boat == null || (passage != null && passage.Blocks(boat))) return;
             if (e.direction == StrokeDirection.Backward && !applyBackwardStrokes) return;
             if (boat.TryStroke(ToBoat(p.Side), ToBoat(e.direction)))
                 router.ReportApplied(p.Player, VisionPlayerState.ToApplied(e.direction), false);
@@ -127,7 +133,7 @@ namespace Noddsay.Gameplay
         private bool TryStrokeBoat(VisionPlayerState p, StrokeDirection direction)
         {
             var boat = BoatOf(p.Team);
-            return boat != null && (passage == null || !passage.Blocks(boat)) && boat.TryStroke(ToBoat(p.Side), ToBoat(direction));
+            return strokesEnabled && boat != null && (passage == null || !passage.Blocks(boat)) && boat.TryStroke(ToBoat(p.Side), ToBoat(direction));
         }
 
         private void ReportApplied(VisionPlayerState p, AppliedInput input, bool held) => router.ReportApplied(p.Player, input, held);

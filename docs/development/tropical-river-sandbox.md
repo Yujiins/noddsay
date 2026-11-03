@@ -7,7 +7,7 @@
 ## 열기와 둘러보기
 
 1. Unity **6000.6.7f1**에서 프로젝트를 연다.
-2. `noddsay > Sandbox > Open Tropical River`를 선택하거나 `Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity`를 연다.
+2. `noddsay > Sandbox > Open Tropical River`를 선택하거나 `Assets/_Project/Scenes/Stage01_River.unity`를 연다.
 3. Play를 누르고 Game 창을 클릭한다. 키를 한 번 누를 때마다 한 번 젓고, 키를 계속 누르고 있어도 자동 반복하지 않는다.
 
 | 조작 | 동작 |
@@ -41,7 +41,7 @@
 | `Assets/Synty/PNB_Core/` | 원본 공통 셰이더·스카이돔·날씨 구성 |
 | `Assets/Low Poly Boats & Raft/` | 원본 뗏목·노 젓는 배 팩(PixelDevZ, 무료). 수정하지 않는다 |
 | `Assets/PolyOne/Free Stickman/` | 노잡이 캐릭터 팩(PolyOne Studio, 무료): 휴머노이드 스틱맨 프리팹·Sitting 등 애니메이션. 수정하지 않는다 |
-| `Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity` | 기존 경로와 GUID를 유지하는 환경 씬 |
+| `Assets/_Project/Scenes/Stage01_River.unity` | 기존 경로와 GUID를 유지하는 환경 씬 |
 | `Assets/_Project/Art/Maps/JungleRiver/Meshes/` | 강 수면·강바닥·강둑·개방 수로 하부 메시, 급수부를 잘라낸 폭포 커튼 `PlungeCurtain` |
 | `Assets/_Project/Art/Maps/JungleRiver/Materials/` | 원본을 복제한 `River_Synty`, `Waterfall_Synty`, `JungleBank_Synty`, `SandBank_Synty` 재질 |
 | `Assets/_Project/Prefabs/Environment/JungleRiver/` | 원본 프리팹을 조합한 `Waterfall_Sunlit`, `Waterfall_JungleReturn` 폭포 묶음 |
@@ -109,7 +109,7 @@
 
 이 메뉴는 변경한 씬과 전용 식생 재질을 저장하며, 위치·회전·크기와 Renderer 재질 연결은 Editor Undo로 복구할 수 있다. 보정 전 식생 Transform 기록과 전후 진단은 Git에서 제외되는 `Builds/JunglePolish/`에 저장한다. `Validate Jungle Vegetation Placement`는 배치를 변경하지 않고 동일 검사를 실행한다. 진단은 정적 줄기 메시 샘플과 바위 Collider의 간격 검사이며, 모든 잎의 애니메이션을 연속적으로 검사하는 물리 검증은 아니다.
 
-이전 자체 제작 `TropicalRiverSandbox`의 모델·재질·셰이더·텍스처·프리팹·설정 폴더 6개와 `TropicalJungleMeshes.cs` 및 해당 `.meta`는 정리했다. 삭제한 실험 에셋 GUID 72개를 새 씬과 파생 에셋에서 검색해 남은 참조가 없음을 확인했다. 코스와 낙하 복귀를 담당하는 런타임 스크립트 3개는 계속 사용한다.
+이전 자체 제작 `Stage01_River`(구 TropicalRiverSandbox)의 모델·재질·셰이더·텍스처·프리팹·설정 폴더 6개와 `TropicalJungleMeshes.cs` 및 해당 `.meta`는 정리했다. 삭제한 실험 에셋 GUID 72개를 새 씬과 파생 에셋에서 검색해 남은 참조가 없음을 확인했다. 코스와 낙하 복귀를 담당하는 런타임 스크립트 3개는 계속 사용한다.
 
 ## 캡처와 검증
 

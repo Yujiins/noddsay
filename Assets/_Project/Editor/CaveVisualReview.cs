@@ -43,7 +43,7 @@ namespace Noddsay.Editor
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Stop Play mode before reviewing the cave.");
             if (SceneManager.GetActiveScene().path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+                throw new InvalidOperationException("Open Stage01_River first.");
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Cave visual review: real Play-mode atmosphere and animation. No runtime changes are saved.\n");
             SessionState.SetBool(Flag, true);

@@ -39,7 +39,7 @@ namespace Noddsay.Editor
                 throw new InvalidOperationException("Stop Play mode before rebuilding item boxes.");
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open the TropicalRiverSandbox scene first.");
+                throw new InvalidOperationException("Open the Stage01_River scene first.");
             Transform markers = FindMarkers(scene);
             if (markers == null) throw new InvalidOperationException("No course marker group exists; rebuild the tropical river first.");
             BuildRouteItemBoxes(markers);

@@ -29,7 +29,7 @@
 
 ## 실제 컴포넌트 연결
 
-1. 179 변경이 포함된 커밋에서 `Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity`를 연다. 이 씬에는 두 배와 네 캐릭터, 두 게임 카메라가 저장되어 있다.
+1. 179 변경이 포함된 커밋에서 `Assets/_Project/Scenes/Stage01_River.unity`를 연다. 이 씬에는 두 배와 네 캐릭터, 두 게임 카메라가 저장되어 있다.
 2. `Assets/_Project/Scripts/Motion/IMotionSource.cs`를 구현하는 MonoBehaviour를 만든다. 같은 폴더의 DTO·enum을 그대로 쓰고 같은 이름의 타입을 새로 선언하지 않는다.
 3. Play를 끈 상태에서 활성 `Vision Input` 오브젝트의 `VisionInputRouter.MotionSourceComponent`에 실제 컴포넌트를 지정하고 FakeMotionSource를 비활성화한다. 다른 오브젝트에 컴포넌트를 둬도 명시적 참조로 연결한다.
 4. 비전 모듈이 웹캠을 소유한다. 게임의 두 추적 카메라는 팀별 3D 화면이며 웹캠 두 대를 뜻하지 않는다. UI Flow를 함께 사용할 때는 `UIFlow.useWebcam=false`로 두어 별도 웹캠 획득을 방지한다.

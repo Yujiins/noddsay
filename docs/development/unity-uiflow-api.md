@@ -84,6 +84,8 @@ API 준비와 카메라 확인 후 `BeginRound()`가 실행된다. 시작 이벤
 
 ## 남은 통합 작업
 
+> 2026-11-03 (S15P31A206-195): 제품 진입 경로는 `Bootstrap → Frontend → Stage01_River`로 확정했다. 이 문서의 UIFlow 샌드박스는 회귀 검증용으로 보존하며, 계정·콘텐츠·한 판 상태는 `MatchService`로 분리해 Frontend와 공유한다. 세부는 [Frontend 안내](../../Assets/_Project/Scripts/UI/Nodleihi/README.md).
+
 ### 2026-11-03 develop 점검 및 리뷰 수정 검증
 
 - 원격 develop `b2894f2`와 이 브랜치의 Backend 차이는 없다. 기존 API 17개를 제공한다. 새 UI의 인증 어댑터 일부는 develop에 있지만 캐릭터/맵/업적 전체 연결과 이번 리뷰 수정은 MR !65 병합 전이다.

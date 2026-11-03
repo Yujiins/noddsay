@@ -1,0 +1,243 @@
+using System;
+using Noddsay.Core;
+using Noddsay.Motion;
+using UnityEngine;
+
+namespace Noddsay.Gameplay
+{
+    public enum RaceState { Idle, Holding, Racing, Finished }
+
+    /// <summary>
+    /// Owns one race on a stage: the common start clock, hold/release of both rafts, the finish rule
+    /// (<see cref="RaceOutcome"/>), the stuck-boat SOS motion request and the "rowing together" measure.
+    /// It composes the authored boats, input rig and obstacles; it never duplicates their physics.
+    /// </summary>
+    [DisallowMultipleComponent, DefaultExecutionOrder(-120)]
+    public sealed class RaceSession : MonoBehaviour
+    {
+        [SerializeField] private RaceStageRoot stage;
+        [SerializeField, Tooltip("Shared rules asset: second-team grace, time limit and SOS prompt timing.")]
+        private GameRules rules;
+        [SerializeField, Min(0f), Tooltip("Planar speed under which a rowing boat counts as wedged.")]
+        private float stuckSpeed = .3f;
+
+        private readonly float[] finishTimes = { -1f, -1f };
+        private readonly float[] rowingSeconds = new float[VisionPlayerState.TeamCount], togetherSeconds = new float[VisionPlayerState.TeamCount];
+        private readonly int[] escapeRequests = new int[VisionPlayerState.TeamCount];
+        private readonly int[] lastStrokeTotals = new int[VisionPlayerState.TeamCount];
+        private readonly float[] lastStrokeAt = new float[VisionPlayerState.TeamCount], escapeRetryAt = new float[VisionPlayerState.TeamCount];
+        private float startedAt = -1f, frozenElapsed;
+        private bool subscribed;
+
+        public RaceState State { get; private set; } = RaceState.Idle;
+        public RaceStageRoot Stage => stage;
+        public bool IsRacing => State == RaceState.Racing;
+        /// <summary>Race clock shared by both teams: 0 before the start, frozen once the race is over.</summary>
+        public float Elapsed => State == RaceState.Racing ? Time.time - startedAt : frozenElapsed;
+        public float FinishTime(int team) => team >= 0 && team < finishTimes.Length ? finishTimes[team] : -1f;
+        public float[] FinishTimesCopy() => (float[])finishTimes.Clone();
+        public int Winner => RaceOutcome.Winner(finishTimes);
+        public float SecondTeamGraceSeconds => rules != null ? rules.SecondTeamGraceSeconds : 15f;
+        public float TimeLimitSeconds => rules != null ? rules.RaceTimeLimitSeconds : 0f;
+        public float GraceRemaining => State == RaceState.Racing ? RaceOutcome.GraceRemaining(finishTimes, Elapsed, SecondTeamGraceSeconds) : 0f;
+        /// <summary>Fraction of a team's rowing time during which both rowers had an applied input at once (0..1).</summary>
+        public float TogetherRatio(int team) => team >= 0 && team < rowingSeconds.Length && rowingSeconds[team] > 0f ? Mathf.Clamp01(togetherSeconds[team] / rowingSeconds[team]) : 0f;
+        public bool IsEscapePromptActive(int team) => team >= 0 && team < escapeRequests.Length && escapeRequests[team] > 0;
+
+        /// <summary>Raised once when the race is over (both finished, grace elapsed or time limit).</summary>
+        public event Action<RaceSession> Finished;
+        /// <summary>Short HUD notices: team index and text (SOS results, finish).</summary>
+        public event Action<int, string> Notice;
+
+        private VisionInputRouter Router => stage != null ? stage.Router : null;
+
+        private void Awake()
+        {
+            if (stage == null) stage = GetComponent<RaceStageRoot>();
+        }
+
+        private void OnEnable() => Subscribe();
+        private void OnDisable() { Unsubscribe(); CancelEscapePrompts(); }
+
+        private void Subscribe()
+        {
+            if (subscribed || Router == null) return;
+            Router.GestureReceived += OnGesture;
+            Router.RequestExpired += OnRequestExpired;
+            subscribed = true;
+        }
+
+        private void Unsubscribe()
+        {
+            if (!subscribed) return;
+            if (Router != null) { Router.GestureReceived -= OnGesture; Router.RequestExpired -= OnRequestExpired; }
+            subscribed = false;
+        }
+
+        /// <summary>Preparation: rafts parked at the start line, motion requests allowed, no stroke reaches a boat.</summary>
+        public void Hold()
+        {
+            Subscribe();
+            CancelEscapePrompts();
+            State = RaceState.Holding;
+            frozenElapsed = 0f; startedAt = -1f;
+            finishTimes[0] = finishTimes[1] = -1f;
+            for (int team = 0; team < VisionPlayerState.TeamCount; team++)
+            {
+                var boat = stage.Boat(team);
+                if (boat == null) continue;
+                boat.Restart();
+                SetHeld(boat, true);
+            }
+            if (stage.Driver != null) stage.Driver.StrokesEnabled = false;
+            // Gesture requests (ready pose, tutorial) only work while the round is Start; the driver gate keeps the boats still.
+            if (Router != null) Router.SetRound(RoundState.Start);
+        }
+
+        /// <summary>Countdown reached "go": both rafts are released on the same frame and the shared clock starts.</summary>
+        public bool Begin()
+        {
+            if (State != RaceState.Holding || stage == null || !stage.IsComplete) return false;
+            Subscribe();
+            for (int team = 0; team < VisionPlayerState.TeamCount; team++)
+            {
+                var boat = stage.Boat(team);
+                boat.Restart();
+                SetHeld(boat, false);
+                rowingSeconds[team] = togetherSeconds[team] = 0f;
+                lastStrokeTotals[team] = boat.LeftStrokes + boat.RightStrokes;
+                lastStrokeAt[team] = -100f; escapeRetryAt[team] = 0f;
+            }
+            finishTimes[0] = finishTimes[1] = -1f;
+            if (Router != null) Router.SetRound(RoundState.Start);
+            if (stage.Driver != null) stage.Driver.StrokesEnabled = true;
+            startedAt = Time.time;
+            State = RaceState.Racing;
+            return true;
+        }
+
+        /// <summary>Back out of a race or a preparation: rafts held, requests cancelled, no result.</summary>
+        public void Abort()
+        {
+            if (State == RaceState.Idle) return;
+            frozenElapsed = State == RaceState.Racing ? Time.time - startedAt : 0f;
+            Hold();
+        }
+
+        /// <summary>User intent from the HUD SOS button: the boat decides whether an escape is possible right now.</summary>
+        public bool RequestEscape(int team)
+        {
+            var boat = stage != null ? stage.Boat(team) : null;
+            if (State != RaceState.Racing || boat == null) return false;
+            CancelEscapePrompt(team);
+            bool ok = boat.TryEscape();
+            Notice?.Invoke(team, ok ? "SOS · 트랙으로 복귀!" : boat.EscapeCooldownRemaining > 0f ? "SOS 준비 중… " + Mathf.CeilToInt(boat.EscapeCooldownRemaining) + "초" : "지금은 탈출할 수 없어요");
+            return ok;
+        }
+
+        private void Update()
+        {
+            if (State != RaceState.Racing || stage == null) return;
+            float elapsed = Elapsed;
+            for (int team = 0; team < VisionPlayerState.TeamCount; team++)
+            {
+                var boat = stage.Boat(team);
+                if (boat == null) continue;
+                if (finishTimes[team] < 0f && boat.HasFinished)
+                {
+                    finishTimes[team] = elapsed;
+                    CancelEscapePrompt(team);
+                    Notice?.Invoke(team, "도착!");
+                }
+                MeasureTogether(team);
+                UpdateEscapePrompt(team, boat);
+            }
+            if (RaceOutcome.IsOver(finishTimes, elapsed, SecondTeamGraceSeconds, TimeLimitSeconds)) End(elapsed);
+        }
+
+        private void End(float elapsed)
+        {
+            frozenElapsed = elapsed;
+            State = RaceState.Finished;
+            CancelEscapePrompts();
+            if (stage.Driver != null) stage.Driver.StrokesEnabled = false;
+            for (int team = 0; team < VisionPlayerState.TeamCount; team++)
+            {
+                var boat = stage.Boat(team);
+                if (boat != null) SetHeld(boat, true);
+            }
+            Finished?.Invoke(this);
+        }
+
+        private void MeasureTogether(int team)
+        {
+            var router = Router;
+            if (router == null || finishTimes[team] >= 0f) return;
+            bool left = router.DisplayedInput(router.Player(team * 2)) != AppliedInput.None;
+            bool right = router.DisplayedInput(router.Player(team * 2 + 1)) != AppliedInput.None;
+            if (left || right) rowingSeconds[team] += Time.deltaTime;
+            if (left && right) togetherSeconds[team] += Time.deltaTime;
+        }
+
+        /// <summary>
+        /// A team that keeps rowing without moving is wedged: ask both rowers for the escape X. Rowing is suppressed
+        /// only while the short request window runs, so a resting team is never blocked.
+        /// </summary>
+        private void UpdateEscapePrompt(int team, KeyboardRowingBoat boat)
+        {
+            var router = Router;
+            if (router == null || !router.HasSource) return;
+            int strokes = boat.LeftStrokes + boat.RightStrokes;
+            if (strokes != lastStrokeTotals[team]) { lastStrokeTotals[team] = strokes; lastStrokeAt[team] = Time.time; }
+            float promptAfter = rules != null ? rules.StuckSecondsBeforeEscapePrompt : 2.5f;
+            bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
+            bool wedged = finishTimes[team] < 0f && boat.IsAfloat && !boat.IsAirborne && !boat.IsStunned && !passing
+                && boat.EscapeCooldownRemaining <= 0f && boat.Speed < stuckSpeed
+                && Time.time - lastStrokeAt[team] <= promptAfter && Time.time - lastStrokeAt[team] >= Mathf.Min(1f, promptAfter * .4f);
+            if (escapeRequests[team] > 0) return; // waiting for the gesture or the window to expire
+            if (!wedged || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
+            int id = router.AllocateRequestId();
+            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 4f) * 1000f);
+            bool accepted = router.Request(new MotionRequest { requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { MotionCode.EscapeX }, windowMs = window });
+            if (accepted) { escapeRequests[team] = id; Notice?.Invoke(team, "배가 걸렸어요 · 둘이 함께 X!"); }
+            else escapeRetryAt[team] = Time.time + 1f;
+        }
+
+        private void OnGesture(GestureEvent e)
+        {
+            if (e == null || e.motionCode != MotionCode.EscapeX) return;
+            for (int team = 0; team < escapeRequests.Length; team++)
+            {
+                if (escapeRequests[team] != e.requestId) continue;
+                escapeRequests[team] = 0;
+                var boat = stage.Boat(team);
+                bool ok = State == RaceState.Racing && boat != null && boat.TryEscape();
+                Notice?.Invoke(team, ok ? "SOS · 트랙으로 복귀!" : "SOS 준비 중…");
+                escapeRetryAt[team] = Time.time + 2f;
+            }
+        }
+
+        private void OnRequestExpired(int requestId)
+        {
+            for (int team = 0; team < escapeRequests.Length; team++)
+                if (escapeRequests[team] == requestId) { escapeRequests[team] = 0; escapeRetryAt[team] = Time.time + 3f; }
+        }
+
+        private void CancelEscapePrompt(int team)
+        {
+            if (team < 0 || team >= escapeRequests.Length || escapeRequests[team] <= 0) return;
+            if (Router != null) Router.Cancel(escapeRequests[team]);
+            escapeRequests[team] = 0;
+        }
+
+        private void CancelEscapePrompts() { for (int team = 0; team < escapeRequests.Length; team++) CancelEscapePrompt(team); }
+
+        private static void SetHeld(KeyboardRowingBoat boat, bool held)
+        {
+            var body = boat.Body;
+            if (held && !body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+            body.isKinematic = held;
+            boat.enabled = !held;
+        }
+    }
+}

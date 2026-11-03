@@ -1,6 +1,6 @@
 # 수면 부스터 가로 배치 (S15P31A206-152)
 
-`TropicalRiverSandbox`에는 사용자가 놓은 위치를 기준으로 7개 영역, 20칸을 배치한다. 나란히 놓인 3열+4열은 7칸 한 행으로 정리하고, 따로 놓은 세 타일은 노랑 한 칸씩 유지한다. 영역별 칸 수는 루트 순서대로 **7 / 1 / 1 / 1 / 4 / 3 / 3**이다. 각 칸의 색과 효과는 고정이다.
+`Stage01_River`(구 TropicalRiverSandbox)에는 사용자가 놓은 위치를 기준으로 7개 영역, 20칸을 배치한다. 나란히 놓인 3열+4열은 7칸 한 행으로 정리하고, 따로 놓은 세 타일은 노랑 한 칸씩 유지한다. 영역별 칸 수는 루트 순서대로 **7 / 1 / 1 / 1 / 4 / 3 / 3**이다. 각 칸의 색과 효과는 고정이다.
 
 - 각 칸은 3.2m × 3.2m 정사각형이며, 칸 사이는 0.35m다. 전체 폭은 3열 10.3m, 4열 13.85m다. 4열은 강폭이 13.85m보다 넓은 구간에 배치한다.
 - 행의 피벗은 전체 배열의 중앙이다. 3열의 로컬 X는 -3.55 / 0 / 3.55m, 4열은 -5.325 / -1.775 / 1.775 / 5.325m다. 자식 이름은 `Lane_01_Yellow_Forward`, `Lane_02_Red_Reverse`처럼 통일한다.
@@ -15,7 +15,7 @@
 
 ## 확인 및 재배치
 
-1. Unity 6000.6.7f1에서 `Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity`를 연다.
+1. Unity 6000.6.7f1에서 `Assets/_Project/Scenes/Stage01_River.unity`를 연다.
 2. `Assets/_Project/Prefabs/Environment/RiverBoost/`에서 다음 행 프리팹을 씬으로 끌어다 놓는다. 이름의 Y는 노랑, R은 빨강이며 로컬 X의 왼쪽부터 읽는다.
    - `RiverBoostRow_4_YRYR.prefab`: 노빨노빨
    - `RiverBoostRow_4_RYRY.prefab`: 빨노빨노

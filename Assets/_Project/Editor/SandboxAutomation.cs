@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using Noddsay.EnvironmentSandbox;
 using Noddsay.Gameplay;
+using Noddsay.Nodleihi.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -87,6 +88,9 @@ namespace Noddsay.Editor
                 case "disable-automation": SetEnabled(false); return "session file automation disabled";
                 case "prepare-rowers": RowerCatalogBuilder.Prepare(); return "rower catalog prepared; Artifacts/Vision179/characters.txt";
                 case "setup-vision-race": VisionRaceSetup.SetupRiverSandbox(); return State();
+                case "promote-scenes": return StagePromotion.All();
+                case "flow-smoke": FrontendFlowSmoke.Run(); return "play mode started from Bootstrap; report in " + FrontendFlowSmoke.Report;
+                case "flow-report": return File.Exists(FrontendFlowSmoke.Report) ? File.ReadAllText(FrontendFlowSmoke.Report) : "no report yet";
                 case "review-vision-race": VisionRaceReview.Run(); return "review started; Artifacts/Vision179/review.txt";
                 case "vision-report": return VisionRaceReview.Describe();
                 case "check-live-keyboard": VisionLiveKeyboardCheck.Run(); return "checking loaded-scene keyboard; Artifacts/Vision179/loaded-scene-keyboard.txt";
@@ -308,7 +312,7 @@ namespace Noddsay.Editor
         {
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play mode first.");
             if (SceneManager.GetActiveScene().path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open TropicalRiverSandbox first.");
+                throw new InvalidOperationException("Open Stage01_River first.");
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Course screenshot tour (test-only steering, 0.30 s cadence, ducks under logs)\n");
             SessionState.SetBool(Flag, true);

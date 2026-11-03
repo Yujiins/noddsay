@@ -1,3 +1,4 @@
+using Noddsay.Core;
 using Noddsay.Nodleihi.Characters;
 using Noddsay.Nodleihi.UI;
 using TMPro;
@@ -15,6 +16,8 @@ namespace Noddsay.Nodleihi
         public Sprite soundOnIcon, soundOffIcon, settingsIcon;
         public NodleihiCharacter[] characters;
         public GameObject sharedVictoryTrophy;
+        [Tooltip("Race raft prefab whose hull and paddles the title/result presentations copy (no physics). The stage scene owns the real rafts.")]
+        public GameObject celebrationRaftPrefab;
         public VideoClip[] tutorialVideos = new VideoClip[4];
         public VideoClip titleVideoClip;
         public Texture2D titleVideoPoster;
@@ -60,7 +63,7 @@ namespace Noddsay.Nodleihi
         private void BuildTitle()
         {
             var p = Page(NodleihiPage.Title);
-            if (!titleVideoClip) EnsureAnimatedTitle(p.gameObject, characters, river.raftPrefab, menuBackground, Shader.Find("Noddsay/Nodleihi/TitleWater"));
+            if (!titleVideoClip) EnsureAnimatedTitle(p.gameObject, characters, celebrationRaftPrefab, menuBackground, Shader.Find("Noddsay/Nodleihi/TitleWater"));
             Image(p, "GameLogo", gameLogo, 400, 20, 480, 240);
             Button(p, "Start", "게임 시작", 440, 535, 400, 75, true);
             Button(p, "Ranking", "랭킹 보기", 465, 620, 350, 60);
@@ -412,7 +415,7 @@ namespace Noddsay.Nodleihi
             viewport.color = Color.clear;
             var celebration = p.GetComponent<NodleihiVictoryStage>();
             if (!celebration) celebration = p.gameObject.AddComponent<NodleihiVictoryStage>();
-            celebration.viewport = viewport; celebration.raftPrefab = river.raftPrefab; celebration.characters = characters;
+            celebration.viewport = viewport; celebration.raftPrefab = celebrationRaftPrefab; celebration.characters = characters;
             celebration.trophyPrefab = sharedVictoryTrophy;
             celebration.stageShader = Shader.Find("Universal Render Pipeline/Unlit");
             Text(p, "VictoryPlayers", "", 530, 579, 660, 36, 23, Cream, true);
@@ -440,10 +443,83 @@ namespace Noddsay.Nodleihi
             var board = Board(root, "Panel", 380, 170, 520, 390);
             Text(board, "Title", "설정", 20, 24, 480, 55, 34, null, true);
             Button(board, "Mute", "소리 켜기 / 끄기", 60, 100, 400, 62);
-            Button(board, "Practice", "입력 모드 전환", 60, 175, 400, 62);
-            Button(board, "Camera", "카메라 켜기 / 끄기", 60, 250, 400, 62);
+            Button(board, "Practice", "입력 전환", 60, 175, 400, 62);
+            Button(board, "Logout", "로그아웃", 60, 250, 400, 62);
             Button(board, "Close", "닫기", 180, 320, 160, 52, true);
             optionsPanel = root.gameObject;
+        }
+
+        // ------------------------------------------------------------ account controls (login prefab additions)
+        private bool consent;
+        private bool KeepLogin => !IsOffline && AppSession.KeepLogin;
+
+        /// <summary>Adds Google login, keep-login, sign-up fields and the offline button to the authored login panel when missing. Idempotent; also used by the editor installer to bake them into the prefab.</summary>
+        public void EnsureAccountControls(GameObject page)
+        {
+            var panel = page.transform.Find("AuthPanel");
+            if (!panel || panel.Find("GoogleLogin")) return;
+            NodleihiUi.Font = bodyFont; NodleihiUi.Heading = titleFont;
+            var login = panel.Find("LoginSubmit") as RectTransform; if (login) { login.anchoredPosition = new Vector2(45, -296); }
+            var practice = panel.Find("PracticeLogin") as RectTransform;
+            if (practice) { practice.anchoredPosition = new Vector2(45, -360); practice.localScale = new Vector3(215f / 450f, 46f / 56f, 1); var l = practice.Find("Label"); if (l) l.GetComponent<TMP_Text>().text = "오프라인 연습"; }
+            Button(panel, "KeepLogin", "로그인 유지: 끔", 45, 252, 215, 40);
+            Button(panel, "GoogleLogin", "Google 로그인", 280, 252, 215, 40);
+            Button(panel, "SignupMode", "회원가입", 280, 360, 215, 46);
+            Input(panel, "Nickname", "표시 이름 (2~40자)", 45, 100, 450).gameObject.SetActive(false);
+            Input(panel, "PasswordConfirm", "비밀번호 확인", 45, 256, 450, true).gameObject.SetActive(false);
+            Button(panel, "Consent", "이용약관·개인정보 처리 동의: 아니오", 45, 310, 450, 40).gameObject.SetActive(false);
+            Button(panel, "SignupSubmit", "가입하고 시작하기", 45, 358, 450, 50, true).gameObject.SetActive(false);
+        }
+
+        /// <summary>The options panel's third button becomes "로그아웃"; the second toggles the development input source.</summary>
+        public static void EnsureOptionsControls(GameObject options)
+        {
+            if (!options) return;
+            foreach (var button in options.GetComponentsInChildren<Button>(true))
+            {
+                if (button.name == "Camera") { button.name = "Logout"; var label = button.transform.Find("Label"); if (label) label.GetComponent<TMP_Text>().text = "로그아웃"; }
+            }
+        }
+
+        private void SetKeepLogin(bool keep)
+        {
+            if (!IsOffline) AppSession.KeepLogin = keep;
+            RefreshAccountControls();
+        }
+        private void SetConsent(bool value) { consent = value; RefreshAccountControls(); }
+        private void SetSignupMode(bool signup) { signupMode = signup; consent = false; RefreshAccountControls(); }
+
+        private void RefreshAccountControls()
+        {
+            var panel = pages[(int)NodleihiPage.Login].transform.Find("AuthPanel");
+            if (!panel || !panel.Find("GoogleLogin")) return;
+            bool google = !IsOffline && Service.Auth.GoogleRegistrationRequired;
+            void Show(string name, bool on, float? y = null, string label = null)
+            {
+                var node = panel.Find(name) as RectTransform; if (!node) return;
+                node.gameObject.SetActive(on);
+                if (y.HasValue) node.anchoredPosition = new Vector2(node.anchoredPosition.x, -y.Value);
+                if (label != null) { var l = node.Find("Label"); if (l) l.GetComponent<TMP_Text>().text = label; }
+            }
+            var heading = panel.Find("Heading"); if (heading) heading.GetComponent<TMP_Text>().text = signupMode ? "회원가입" : "로그인";
+            var note = panel.Find("Note"); if (note) note.gameObject.SetActive(!signupMode);
+            if (note) note.GetComponent<TMP_Text>().text = "이메일로 로그인하거나 Google 계정으로 시작하세요";
+            Show("Nickname", signupMode, 100);
+            Show("Email", true, signupMode ? 152 : 148);
+            Show("Password", !(signupMode && google), signupMode ? 204 : 212);
+            Show("PasswordConfirm", signupMode && !google, 256);
+            Show("Consent", signupMode, 310, "이용약관·개인정보 처리 동의: " + (consent ? "예" : "아니오"));
+            Show("SignupSubmit", signupMode, 358, google ? "Google 계정으로 가입" : "가입하고 시작하기");
+            Show("KeepLogin", !signupMode, 252, "로그인 유지: " + (KeepLogin ? "켬" : "끔"));
+            Show("GoogleLogin", !signupMode, 252);
+            Show("LoginSubmit", !signupMode, 296);
+            Show("PracticeLogin", !signupMode, 360);
+            Show("SignupMode", true, signupMode ? 418 : 360, signupMode ? "로그인으로" : "회원가입");
+            var mode = panel.Find("SignupMode") as RectTransform; if (mode) mode.anchoredPosition = new Vector2(signupMode ? 200 : 280, mode.anchoredPosition.y);
+            if (mode) mode.localScale = signupMode ? new Vector3(140f / 215f, 40f / 46f, 1) : Vector3.one;
+            Show("AuthBack", !signupMode);
+            var email = panel.Find("Email"); if (email && google) email.GetComponent<TMP_InputField>().text = Service.Auth.GoogleEmail ?? "";
+            if (email) email.GetComponent<TMP_InputField>().interactable = !(signupMode && google);
         }
     }
 }

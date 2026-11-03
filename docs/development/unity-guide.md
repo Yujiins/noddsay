@@ -21,7 +21,7 @@
 3. **6000.6.7f1**로 연다. 첫 실행에는 패키지 설치와 에셋 임포트 시간이 필요하다.
 4. `Assets/_Project/Scenes/Bootstrap.unity`를 열고 Play를 누른다.
 
-현재 씬은 카메라·조명과 `GameSystems`, `World`, `UI` 작업 공간을 갖춘 빈 시작 씬이다. 실제 게임 화면, 노트북 2인 카메라 인식, 기록·랭킹 서버 연결은 후속 이슈에서 구현한다.
+제품 실행 경로는 세 씬이다. `Bootstrap`(첫 진입, `AppBootstrap`이 계정·콘텐츠 세션을 설정하고 Frontend를 추가 로드) → `Frontend`(타이틀·계정·캐릭터/맵 선택·튜토리얼·카메라 확인·경기 HUD·결과, `NodleihiFlow`) → 준비 단계에서 `Stage01_River`(실제 강 경기: 두 팀 뗏목·카메라·입력 rig·`RaceSession`)를 추가 로드한다. 맵 씬 이름은 `Stage{두 자리}_{영문 이름}` 규칙이며 번호는 정렬용이다. 다음 맵·서버 sceneKey 연결은 `Settings/Stages/*.asset`(`StageDefinition`·`StageCatalog`) 데이터로 관리한다. 흐름·입력·검증은 [Frontend 안내](../../Assets/_Project/Scripts/UI/Nodleihi/README.md)를 참고한다.
 
 ## 폴더별 책임
 
@@ -54,7 +54,9 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 
 | 파일 | 역할과 사용 방법 |
 | --- | --- |
-| `Scenes/Bootstrap.unity` | Unity에서 열어 Play로 확인하는 빈 시작 씬이다. GameSystems·World·UI 아래에 후속 시스템과 화면을 구성한다. |
+| `Scenes/Bootstrap.unity` | Build Settings의 첫 씬. `GameSystems`의 `AppBootstrap`이 API 주소(`Resources/noddsay-api.json`)로 `AppSession`을 설정하고 `Frontend`를 추가 로드한다. 카메라·EventSystem은 Frontend가 소유한다. |
+| `Scenes/Frontend.unity`, `Scenes/Stage01_River.unity` | 제품 화면 씬과 강 경기 씬. 경기 씬은 `Race | stage root`(`RaceStageRoot`·`RaceSession`)로 뗏목·카메라·입력 rig를 명시적으로 노출하고 `RiverStage`가 그 루트에만 연결한다. |
+| `Settings/Stages/` | `StageDefinition`(씬 이름·서버 sceneKey·표시 이름)과 `StageCatalog`(맵 선택 순서). 새 맵은 여기에 데이터로 추가한다. |
 | `Scripts/Core/GamePhase.cs` | 타이틀부터 랭킹까지 단계 이름을 정의한다. 게임 진행 컨트롤러를 구현할 때 참조하는 enum이며, 실제 전환 조건은 후속 구현에서 연결한다. 기존 `CreateRoom`·`Lobby`는 후속 연결안을 위한 값으로 남아 있으며 1차에서 실행할 방·대기실 기능이 구현된 것은 아니다. 팀명 입력 단계 등 실제 1차 흐름에 맞게 구현 시 조정한다. |
 | `Scripts/Core/GameRules.cs` | 인원과 준비·보정·튜토리얼·긴급 탈출 시간의 데이터 구조와 기본값을 정의한다. 설정 항목을 추가할 때 수정한다. |
 | `Settings/GameRules.asset` | Inspector에서 규칙 값을 조정하는 설정 데이터다. 팀과 공유할 값 변경은 `.asset` 파일을 함께 커밋한다. |
@@ -113,7 +115,7 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 
 ### 실행과 배포
 
-1. 빌드 후 `Builds/Windows/noddsay.exe`를 실행한다. 현재는 빈 시작 씬이므로 게임 화면·카메라 입력은 후속 구현이 필요하다.
+1. 빌드 후 `Builds/Windows/noddsay.exe`를 실행한다. Bootstrap → Frontend → Stage01_River 순서로 이어지며, 릴리스 빌드는 카메라 입력(`CameraMotionSource`)만 사용하고 키보드 FakeMotionSource는 에디터·개발 빌드에서만 켤 수 있다.
 2. 배포할 때는 `.exe` 하나만 전달하지 않고 `noddsay_Data`, `UnityPlayer.dll`, `MonoBleedingEdge` 등 생성된 필수 파일을 포함한 **Windows 빌드 폴더**를 ZIP 등으로 묶는다. 이름에 `BackUpThisFolder_ButDontShipItWithYourGame`이 붙은 디버그 백업 폴더는 배포에서 제외한다.
 3. 다른 Windows 64비트 PC에서 압축을 풀고 실행을 확인한다. 실제 게임에는 기록·랭킹 API 주소와 필요한 인식 모델·라이브러리 배포도 포함한다.
 4. 기존 로컬 `Builds/Web` 결과물은 현재 배포 대상이 아니다. 빌드 결과와 캐시는 Git에 추가하지 않는다.

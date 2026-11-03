@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using Noddsay.Nodleihi.Characters;
-using Noddsay.Nodleihi.Motion;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -18,13 +17,14 @@ namespace Noddsay.Nodleihi.Editor
 {
     public static class NodleihiSandboxBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/Sandbox/Sandbox_Nodleihi.unity";
+        public const string ScenePath = "Assets/_Project/Scenes/Frontend.unity";
+        public const string StageCatalogPath = "Assets/_Project/Settings/Stages/StageCatalog.asset";
         public const string Prefabs = "Assets/_Project/Prefabs/UI/Nodleihi";
         private const string Art = "Assets/_Project/Art/UI/Nodleihi";
-        [MenuItem("noddsay/Nodleihi/Build New Sandbox")]
+        [MenuItem("noddsay/Nodleihi/Build New Frontend (only when missing)")]
         public static void BuildMenu()
         {
-            if (File.Exists(ScenePath)) { Debug.LogWarning("[Nodleihi] 기존 새 샌드박스가 있습니다. Open Sandbox로 열어 편집하세요."); return; }
+            if (File.Exists(ScenePath)) { Debug.LogWarning("[Nodleihi] Frontend 씬이 이미 있습니다. Open Frontend로 열어 편집하세요."); return; }
             Build();
         }
         public static void Build()
@@ -59,14 +59,16 @@ namespace Noddsay.Nodleihi.Editor
             flow.soundOnIcon = Sprite(icons + "audioOn.png"); flow.soundOffIcon = Sprite(icons + "audioOff.png"); flow.settingsIcon = Sprite(icons + "gear.png");
             flow.characters = CharacterCatalog();
             flow.sharedVictoryTrophy = NodleihiVictoryTrophyBuilder.EnsurePrefab();
-            flow.motion = root.AddComponent<NodleihiMotionHub>();
-            root.AddComponent<NodleihiMotionReceiver>().hub = flow.motion;
             flow.river = root.AddComponent<RiverStage>();
-            string raft = "Assets/_Project/Prefabs/Boats/Nodleihi/NodleihiRaceRaft.prefab";
-            if (!File.Exists(raft) && !AssetDatabase.CopyAsset("Assets/_Project/Prefabs/Boats/KeyboardRaft.prefab", raft)) throw new IOException("Cannot copy raft prefab.");
-            flow.river.raftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(raft);
-            flow.useServerAuth = false; flow.webcamEnabled = false;
+            flow.stages = AssetDatabase.LoadAssetAtPath<Noddsay.Core.StageCatalog>(StageCatalogPath);
+            flow.rules = AssetDatabase.LoadAssetAtPath<Noddsay.Core.GameRules>("Assets/_Project/Settings/GameRules.asset");
+            if (!flow.stages || flow.stages.Count == 0) throw new IOException("Stage catalog missing: " + StageCatalogPath);
+            flow.river.Stage = flow.stages.At(0);
+            flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
+            flow.useServerAuth = true; flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
+            flow.EnsureAccountControls(flow.pages[(int)NodleihiPage.Login]);
+            NodleihiFlow.EnsureOptionsControls(flow.optionsPanel);
             var allText = string.Concat(root.GetComponentsInChildren<TMP_Text>(true).Select(t => t.text));
             flow.bodyFont.TryAddCharacters(allText); flow.titleFont.TryAddCharacters(allText);
             foreach (var page in flow.pages)
@@ -88,10 +90,10 @@ namespace Noddsay.Nodleihi.Editor
             PrefabUtility.SaveAsPrefabAssetAndConnect(root, Prefabs + "/NodleihiUIRoot.prefab", InteractionMode.AutomatedAction);
             EditorSceneManager.SaveScene(root.scene, ScenePath);
             var scenes = EditorBuildSettings.scenes.ToList();
-            foreach (string path in new[] { ScenePath, flow.river.scenePath }) if (!scenes.Any(s => s.path == path)) scenes.Add(new EditorBuildSettingsScene(path, true));
+            foreach (string path in new[] { ScenePath, flow.river.Stage ? flow.river.Stage.scenePath : null }) if (path != null && !scenes.Any(s => s.path == path)) scenes.Add(new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = scenes.ToArray();
             AssetDatabase.SaveAssets(); Selection.activeGameObject = root;
-            Debug.Log("[Nodleihi] 새 샌드박스 생성 완료: " + ScenePath);
+            Debug.Log("[Nodleihi] Frontend 생성 완료: " + ScenePath);
         }
         private static void SaveWidget(GameObject source, string path)
         {
@@ -161,7 +163,7 @@ namespace Noddsay.Nodleihi.Editor
             }
             return result;
         }
-        [MenuItem("noddsay/Nodleihi/Open Sandbox")]
+        [MenuItem("noddsay/Nodleihi/Open Frontend")]
         public static void Open()
         {
             if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);

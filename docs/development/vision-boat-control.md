@@ -4,7 +4,7 @@
 
 ## 지금 실행할 씬
 
-`Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity`를 열고 **Play** 한다. 두 배, 네 캐릭터, 좌우 카메라, 입력 연결은 씬에 저장되어 있다. 실행할 때마다 메뉴를 누를 필요가 없다.
+`Assets/_Project/Scenes/Stage01_River.unity`를 열고 **Play** 한다. 두 배, 네 캐릭터, 좌우 카메라, 입력 연결은 씬에 저장되어 있다. 실행할 때마다 메뉴를 누를 필요가 없다.
 
 | 자리 | 배 / 노 | 기본 캐릭터 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Sandbox_UIFlow의 **noddsay → UI Flow (3차) → Add Vision Input**은 2D 모�
 dotnet run --project tests/MotionSignal/MotionSignal.Tests.csproj -c Release
 ```
 
-Unity에서는 TropicalRiverSandbox를 Edit 모드로 열고 **noddsay → Sandbox → Review Vision Race**를 실행한다. Play 검사 후 자동으로 Edit 모드로 돌아온다. 기존 씬을 테스트 때문에 저장하지 않는다. 보고서는 `Artifacts/Vision179/review.txt`, 기본 화면과 8종 렌더링은 같은 폴더에 저장한다. 가짜 입력을 지정한 씬에서만 실행한다.
+Unity에서는 Stage01_River를 Edit 모드로 열고 **noddsay → Sandbox → Review Vision Race**를 실행한다. Play 검사 후 자동으로 Edit 모드로 돌아온다. 기존 씬을 테스트 때문에 저장하지 않는다. 보고서는 `Artifacts/Vision179/review.txt`, 기본 화면과 8종 렌더링은 같은 폴더에 저장한다. 가짜 입력을 지정한 씬에서만 실행한다.
 
 2026-11-03 검증: 순수 C# 46개 통과, 실제 씬 Unity Play 61개 통과. 추가 웹캠 소유권 4개는 제품의 VisionRaceInput·WebcamView와 비활성 레이스 픽스처를 사용하는 별도 Unity 프로젝트에서 통과했다(`Artifacts/Vision179/ui-lease.txt`). UI Flow 전체 화면을 실행한 검증과는 구분한다. 통합 Review 메뉴에도 이 4개 회귀 검사를 포함했다. Unity에서 4명 기본 배치, 두 배 실제 이동, 자리·노 배정, 방향/후진, 유지 입력과 소실/종료 해제, 화면 모드, 오디오, UI 모듈 영상/키보드 옵션별 웹캠 소유권 복원, 8종×양쪽 좌석 Humanoid·노 그립, 숙이기 요청·자동 이동·소실 정리를 확인했다. 실제 CameraMotionSource, 내장 카메라의 4명 동시 인식·자리 유지·영상 품질은 모듈 전달 후 검증한다. 입력 기반의 완료와 실제 인식 완료를 구분한다.
 
@@ -100,6 +100,6 @@ Unity에서는 TropicalRiverSandbox를 Edit 모드로 열고 **noddsay → Sandb
 
 2026-11-03 추가 검증 결과: 순수 C# 70개, A/B 동시·반복 숙이기와 아이템 Unity 회귀 32개, 가상 키보드 설정 검사 8개 통과. 전체 런타임·Editor C# 컴파일 오류 0개.
 
-키 설정 에셋을 추가하기 전에 열어 둔 씬/Play 상태는 새 참조를 자동으로 받지 못할 수 있다. 2026-11-03 실제 TropicalRiverSandbox의 FakeMotionSource.KeyboardBindings 참조를 연결하고 씬에 명시적으로 저장했다. 설정이 없거나 유효하지 않으면 HUD에 키 설정 오류를 표시하고 Review Vision Race는 실행을 거부한다. 기존 씬을 이관할 때는 Edit 모드에서 에셋 준비와 Setup Vision Race로 설정 참조를 반영하고 저장한다. 런타임의 경로 검색이나 기본 키 하드코딩으로 대체하지 않는다.
+키 설정 에셋을 추가하기 전에 열어 둔 씬/Play 상태는 새 참조를 자동으로 받지 못할 수 있다. 2026-11-03 실제 Stage01_River의 FakeMotionSource.KeyboardBindings 참조를 연결하고 씬에 명시적으로 저장했다. 설정이 없거나 유효하지 않으면 HUD에 키 설정 오류를 표시하고 Review Vision Race는 실행을 거부한다. 기존 씬을 이관할 때는 Edit 모드에서 에셋 준비와 Setup Vision Race로 설정 참조를 반영하고 저장한다. 런타임의 경로 검색이나 기본 키 하드코딩으로 대체하지 않는다.
 
 현재 열린 씬을 대상으로 `VisionLiveKeyboardCheck`가 임시 가상 키보드 이벤트를 큐에 넣어 FakeMotionSource.Update → 라우터 → 네 노의 입력 횟수 증가를 검사한다. 이 검사는 씬에 키 설정 참조가 없으면 시작하지 않으며, 종료 시 원래 키보드를 복원한다. 실제 검증 결과는 `Artifacts/Vision179/loaded-scene-keyboard.txt`에 남긴다.

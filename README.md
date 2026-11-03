@@ -7,13 +7,13 @@
 - 1차 개발 범위: 노트북 한 대와 TV, 카메라 한 대에서 4인 / 2 vs 2 로컬 플레이
 - 1차 MVP 목표: 회원가입·로그인 → 계정 홈 → 4인 캐릭터·맵 선택 → 카메라·모션 확인 → 게임 → 우승팀·사진 결과. [현재 API 계약](docs/api/local4-api-contract.md)을 기준으로 한다.
 - 플랫폼: **Windows 64비트 실행 파일(`.exe`)**. 휴대폰 연결은 후속 확장 범위다.
-- 현재 개발 단계: Windows 빌드 구성, 로컬 4인용 17개 백엔드 API와 Unity 계정·콘텐츠·업적 호출 계층, 3D 강 시작 화면을 구현했다. 시작 화면에서 항해 미리보기·설정·음소거를 확인할 수 있다. [전환 계획](docs/development/local4-api-migration-plan.md)과 [API 계약](docs/api/local4-api-contract.md)을 참고한다. 실제 카메라 4인 추적·물리·게임 판정 모듈은 [Unity 브리지](docs/development/unity-local4-api.md)에 연결해야 하며 콘텐츠 등록·전체 게임 검증은 별도다.
+- 현재 개발 단계: Windows 빌드 구성, 로컬 4인용 17개 백엔드 API와 Unity 계정·콘텐츠·업적 호출 계층, 그리고 Bootstrap → Frontend → Stage01_River 제품 씬 구성(캐릭터·맵 선택, 튜토리얼, 카메라 확인, 두 팀 분할 경기와 HUD, 결과·우승 연출)을 구현했다. [전환 계획](docs/development/local4-api-migration-plan.md)과 [API 계약](docs/api/local4-api-contract.md)을 참고한다. 실제 카메라 4인 추적·물리·게임 판정 모듈은 [Unity 브리지](docs/development/unity-local4-api.md)에 연결해야 하며 콘텐츠 등록·전체 게임 검증은 별도다.
 
 ## 빠른 시작
 
 1. Unity Hub에서 **Unity 6000.6.7f1**을 설치한다. 빌드에는 **Windows Build Support (Mono)**가 필요하며 Windows용 Editor에 포함되어 있는지 확인한다.
 2. 저장소를 clone한 뒤 Unity Hub의 `Add project from disk`에서 **저장소 최상위 폴더**를 추가한다.
-3. `Assets/_Project/Scenes/StartScreen_River.unity`를 열고 Play로 시작 화면을 확인한다. 첫 실행에는 패키지 준비와 에셋 임포트가 필요하다. 공통 기반 씬은 `Bootstrap.unity`에 남아 있다.
+3. `Assets/_Project/Scenes/Bootstrap.unity`를 열고 Play를 누른다. Bootstrap이 `Frontend.unity`(타이틀·계정·선택·튜토리얼·카메라 확인·경기 HUD·결과)를 추가 로드하고, 준비 단계에서 `Stage01_River.unity`(실제 강 경기)를 추가 로드한다. 첫 실행에는 패키지 준비와 에셋 임포트가 필요하다. 세부 흐름과 검증 방법은 [Frontend 안내](Assets/_Project/Scripts/UI/Nodleihi/README.md)를 참고한다.
 4. Git Bash에서 아래 명령으로 협업 훅을 한 번 설정한다.
 
 ```bash
@@ -32,7 +32,7 @@ Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`
 
 | 경로 | 용도 |
 | --- | --- |
-| `Assets/_Project/Scenes` | 시작 씬과 이후 레이스·테스트 씬 |
+| `Assets/_Project/Scenes` | 제품 씬 `Bootstrap`·`Frontend`·`Stage01_River`(맵은 `Stage{번호}_{이름}`), 참조용 `StartScreen_River`·`02_Character`, `Sandbox/`의 개발·검증 씬 |
 | `Assets/_Project/Scripts` | Core·Gameplay·Motion·Networking·UI·Characters 영역별 C# 코드 |
 | `Assets/_Project/Prefabs` | 재사용할 배·캐릭터·UI 오브젝트 |
 | `Assets/_Project/Art`, `Assets/_Project/Audio` | 모델·이미지·애니메이션·이펙트·음원 |

@@ -1,7 +1,7 @@
+using System;
 using System.Collections;
-using Noddsay.EnvironmentSandbox;
+using Noddsay.Core;
 using Noddsay.Gameplay;
-using Noddsay.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 #if UNITY_EDITOR
@@ -11,142 +11,148 @@ using UnityEditor.SceneManagement;
 namespace Noddsay.UI.Flow
 {
     /// <summary>
-    /// 06 연결 확인 → 07 게임 플레이 → 08 결과 동안 실제 강 맵(TropicalRiverSandbox)을 추가 로드해서
-    /// 뗏목 2대 + 추적 카메라 2대로 좌우 분할 화면을 만들어요. 맵 씬 자체는 건드리지 않고,
-    /// 로드된 뒤 원래 뗏목·HUD를 치우고 우리 뗏목 2대를 출발선에 띄워요.
+    /// Loads a stage scene additively during preparation and connects to its explicit <see cref="RaceStageRoot"/>.
+    /// The stage owns its rafts, cameras and input rig; this loader only hides the UI scene's camera/listener while
+    /// the stage is up, exposes the root, and unloads it again. Nothing is spawned or cloned here.
     /// </summary>
     public sealed class RiverStage : MonoBehaviour
     {
-        [Tooltip("추가 로드할 맵 씬 이름 (Build Settings에 없으면 에디터에서는 경로로 로드해요)")]
-        public string sceneName = "TropicalRiverSandbox";
-        public string scenePath = "Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity";
-        [Tooltip("뗏목 프리팹. 비어 있으면 맵 씬 안의 뗏목을 복제해요.")]
-        public GameObject raftPrefab;
-        [Tooltip("출발선에서 두 배가 중심선 좌우로 떨어지는 거리(m)")]
-        public float laneOffset = 2.8f;
-        [Tooltip("출발선 위치(코스 시작점에서 앞으로 몇 m)")]
-        public float startDistance = 8f;
+        [SerializeField, Tooltip("Which map scene to load. Comes from the stage catalog / map selection.")]
+        private StageDefinition stage;
+        [SerializeField, Tooltip("The UI scene camera (with its AudioListener) that steps aside while a stage is loaded. Empty = first active camera of this scene.")]
+        private Camera homeCamera;
 
+        public StageDefinition Stage { get => stage; set { if (!IsLoaded && (!IsLoading || cancelled)) stage = value; } }
         public bool IsLoaded { get; private set; }
         public bool IsLoading { get; private set; }
+        /// <summary>Why the last load failed (missing scene, missing root); null after a successful load.</summary>
+        public string Error { get; private set; }
+        public RaceStageRoot Root { get; private set; }
+        public RaceSession Race => Root != null ? Root.Race : null;
+        /// <summary>Team rafts of the loaded stage (index = team). Empty slots while nothing is loaded.</summary>
         public KeyboardRowingBoat[] Boats { get; } = new KeyboardRowingBoat[2];
         public BoatFollowCamera[] Cameras { get; } = new BoatFollowCamera[2];
+        public event Action Loaded, Unloaded;
 
         private Scene scene;
         private Scene homeScene;
         private Camera hiddenCamera;
         private AudioListener hiddenListener;
+        private AsyncOperation unloading;
 
+        private Coroutine loading;
+        private int loadVersion;
+        private bool cancelled;
+
+        /// <summary>Starts the load if needed and waits until it finished or was cancelled. Safe to yield from any owner.</summary>
         public IEnumerator LoadRoutine()
         {
-            if (IsLoaded || IsLoading) yield break;
-            IsLoading = true;
-            homeScene = gameObject.scene;
-            // 맵 카메라에도 오디오 리스너가 있어서, 겹치지 않게 우리 쪽을 먼저 꺼요.
-            var main = Camera.main;
-            if (main && main.gameObject.scene == homeScene)
+            while (IsLoading && cancelled) yield return null; // a cancelled load winds down first
+            if (!IsLoaded && !IsLoading)
             {
-                hiddenCamera = main;
-                hiddenListener = main.GetComponent<AudioListener>();
-                if (hiddenListener) hiddenListener.enabled = false;
+                if (stage == null) { Error = "스테이지 설정이 없어요."; Debug.LogWarning("[RiverStage] " + Error, this); yield break; }
+                loading = StartCoroutine(Load(++loadVersion));
             }
+            while (IsLoading) yield return null;
+        }
+
+        /// <summary>The load itself runs on this component, so a cancel while the scene streams in still ends with the scene unloaded.</summary>
+        private IEnumerator Load(int version)
+        {
+            IsLoading = true; cancelled = false; Error = null;
+            homeScene = gameObject.scene;
+            // A previous stage (retry) must be gone before the same scene loads again: no duplicate roots, cameras or listeners.
+            while (unloading != null && !unloading.isDone) yield return null;
+            unloading = null;
+            HideHomeCamera();
 
             AsyncOperation op = null;
-            if (Application.CanStreamedLevelBeLoaded(sceneName))
-                op = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive);
+            if (Application.CanStreamedLevelBeLoaded(stage.sceneName))
+                op = SceneManager.LoadSceneAsync(stage.sceneName, LoadSceneMode.Additive);
 #if UNITY_EDITOR
             else
-                op = EditorSceneManager.LoadSceneAsyncInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Additive));
+                op = EditorSceneManager.LoadSceneAsyncInPlayMode(stage.scenePath, new LoadSceneParameters(LoadSceneMode.Additive));
 #endif
             if (op == null)
             {
-                Debug.LogWarning("[RiverStage] 맵 씬을 열 수 없어요. Build Settings에 " + sceneName + "을 넣거나 에디터에서 실행해요.");
-                IsLoading = false;
+                Error = "맵 씬이 Build Settings에 없어요: " + stage.sceneName;
+                Debug.LogWarning("[RiverStage] " + Error, this);
+                RestoreHomeCamera(); IsLoading = false; cancelled = false;
                 yield break;
             }
             while (!op.isDone) yield return null;
 
-            scene = SceneManager.GetSceneByName(sceneName);
-            if (!scene.IsValid() || !scene.isLoaded) scene = SceneManager.GetSceneAt(SceneManager.sceneCount - 1);
-            SceneManager.SetActiveScene(scene); // 맵 씬의 하늘·안개·조명 설정을 써요
-            yield return null; // Awake/Start 한 프레임
+            scene = NewestLoadedScene(stage.sceneName);
+            if (version != loadVersion)
+            {
+                // Unload() was called while the scene streamed in: drop it right away.
+                if (scene.IsValid() && scene.isLoaded && SceneManager.sceneCount > 1) unloading = SceneManager.UnloadSceneAsync(scene);
+                scene = default;
+                IsLoading = false; cancelled = false;
+                yield break;
+            }
+            SceneManager.SetActiveScene(scene); // the stage's sky, fog and lighting settings apply
+            yield return null; // one frame of Awake/Start inside the stage
+            if (version != loadVersion) { IsLoading = false; cancelled = false; UnloadScene(); yield break; }
 
-            Setup();
+            Root = RaceStageRoot.FindIn(scene);
+            if (Root == null || !Root.IsComplete)
+            {
+                Error = Root == null ? "맵 씬에 RaceStageRoot가 없어요: " + stage.sceneName : "RaceStageRoot의 보트·카메라·입력 참조가 비어 있어요.";
+                Debug.LogWarning("[RiverStage] " + Error, this);
+                Root = null;
+                IsLoading = false; cancelled = false;
+                UnloadScene();
+                yield break;
+            }
+            for (int team = 0; team < 2; team++) { Boats[team] = Root.Boat(team); Cameras[team] = Root.Follow(team); }
+            if (Root.Race != null) Root.Race.Hold();
             IsLoading = false;
             IsLoaded = true;
+            Loaded?.Invoke();
         }
 
-        private void Setup()
+        /// <summary>The most recently added loaded scene with this name; a stage that is still unloading never wins.</summary>
+        private static Scene NewestLoadedScene(string name)
         {
-            if (hiddenCamera) hiddenCamera.gameObject.SetActive(false);
-
-            KeyboardRowingBoat sourceBoat = null;
-            BoatFollowCamera sourceCamera = null;
-            foreach (var root in scene.GetRootGameObjects())
+            for (int i = SceneManager.sceneCount - 1; i >= 0; i--)
             {
-                if (!sourceBoat) sourceBoat = root.GetComponentInChildren<KeyboardRowingBoat>(true);
-                if (!sourceCamera) sourceCamera = root.GetComponentInChildren<BoatFollowCamera>(true);
-                foreach (var hud in root.GetComponentsInChildren<RowingPrototypeHud>(true)) hud.enabled = false;
+                var candidate = SceneManager.GetSceneAt(i);
+                if (candidate.isLoaded && candidate.name == name) return candidate;
             }
-            if (!sourceCamera) { Debug.LogWarning("[RiverStage] 맵 씬에 BoatFollowCamera가 없어요."); return; }
-
-            GameObject template = raftPrefab ? raftPrefab : (sourceBoat ? sourceBoat.gameObject : null);
-            if (!template) { Debug.LogWarning("[RiverStage] 뗏목 프리팹이 없어요."); return; }
-
-            float t = TropicalRiverCourse.ParameterAtDistance(startDistance);
-            Vector3 center = TropicalRiverCourse.Center(t);
-            Vector3 right = TropicalRiverCourse.Right(t);
-            Quaternion heading = Quaternion.LookRotation(TropicalRiverCourse.Tangent(t), Vector3.up);
-            center.y = TropicalRiverCourse.SurfaceHeight(t) + 0.03f;
-
-            for (int i = 0; i < 2; i++)
-            {
-                Vector3 position = center + right * (i == 0 ? -laneOffset : laneOffset);
-                var go = Instantiate(template, position, heading);
-                SceneManager.MoveGameObjectToScene(go, scene);
-                go.name = (i == 0 ? "1팀 뗏목 (1P·2P)" : "2팀 뗏목 (3P·4P)");
-                var boat = go.GetComponent<KeyboardRowingBoat>();
-                boat.KeyboardInput = false;
-                Boats[i] = boat;
-            }
-            if (sourceBoat && sourceBoat != Boats[0] && sourceBoat != Boats[1]) sourceBoat.gameObject.SetActive(false);
-            IgnoreMutualCollision(Boats[0], Boats[1]);
-
-            Cameras[0] = sourceCamera;
-            var second = Instantiate(sourceCamera.gameObject, sourceCamera.transform.position, sourceCamera.transform.rotation);
-            SceneManager.MoveGameObjectToScene(second, scene);
-            second.name = "Boat Camera | 2팀";
-            var listener = second.GetComponent<AudioListener>();
-            if (listener) { listener.enabled = false; Destroy(listener); }
-            Cameras[1] = second.GetComponent<BoatFollowCamera>();
-            foreach (var hud in second.GetComponents<RowingPrototypeHud>()) hud.enabled = false;
-
-            for (int i = 0; i < 2; i++)
-            {
-                Cameras[i].Target = Boats[i].transform;
-                Cameras[i].Snap();
-            }
-            SetSplit(true);
+            return SceneManager.GetSceneAt(SceneManager.sceneCount - 1);
         }
 
-        private static void IgnoreMutualCollision(KeyboardRowingBoat a, KeyboardRowingBoat b)
+        private void HideHomeCamera()
         {
-            if (!a || !b) return;
-            var ca = a.GetComponentsInChildren<Collider>(true);
-            var cb = b.GetComponentsInChildren<Collider>(true);
-            foreach (var x in ca) foreach (var y in cb) Physics.IgnoreCollision(x, y, true);
+            // The stage camera carries the AudioListener; the UI camera steps aside so only one listener is active.
+            // Camera.main is ambiguous while a previous stage is still unloading, so the home camera is an explicit reference.
+            var home = homeCamera;
+            if (!home)
+                foreach (var candidate in Camera.allCameras)
+                    if (candidate.gameObject.scene == homeScene) { home = candidate; break; }
+            if (home && home.gameObject.scene == homeScene)
+            {
+                hiddenCamera = home;
+                hiddenListener = home.GetComponent<AudioListener>();
+                if (hiddenListener) hiddenListener.enabled = false;
+                hiddenCamera.gameObject.SetActive(false);
+            }
         }
 
-        /// <summary>왼쪽 절반 = 1팀, 오른쪽 절반 = 2팀.</summary>
+        private void RestoreHomeCamera()
+        {
+            if (!hiddenCamera) return;
+            hiddenCamera.gameObject.SetActive(true);
+            if (hiddenListener) hiddenListener.enabled = true;
+            hiddenCamera = null; hiddenListener = null;
+        }
+
+        /// <summary>Left half = team 1, right half = team 2; false shows team 1 full screen (result).</summary>
         public void SetSplit(bool split)
         {
-            for (int i = 0; i < 2; i++)
-            {
-                if (!Cameras[i]) continue;
-                var cam = Cameras[i].GetComponent<Camera>();
-                cam.rect = split ? new Rect(i * .5f, 0f, .5f, 1f) : new Rect(0f, 0f, 1f, 1f);
-                cam.gameObject.SetActive(split || i == 0);
-            }
+            if (Root == null || Root.View == null) return;
+            Root.View.SetView(split ? RaceViewMode.Split : RaceViewMode.Team1);
         }
 
         public void ResetBoats()
@@ -158,26 +164,32 @@ namespace Noddsay.UI.Flow
         public void Unload()
         {
             if (!IsLoaded && !IsLoading) return;
+            bool wasLoading = IsLoading;
+            loadVersion++;
             IsLoaded = false;
+            // A load in flight finishes on its own and unloads the scene it brought in (see Load); IsLoading stays true until then.
+            if (wasLoading) { cancelled = true; RestoreHomeCamera(); Root = null; Unloaded?.Invoke(); return; }
             IsLoading = false;
+            if (Root != null && Root.Race != null) Root.Race.Abort();
+            Root = null;
             for (int i = 0; i < 2; i++) { Boats[i] = null; Cameras[i] = null; }
-            if (hiddenCamera)
-            {
-                hiddenCamera.gameObject.SetActive(true);
-                if (hiddenListener) hiddenListener.enabled = true;
-                hiddenCamera = null;
-                hiddenListener = null;
-            }
-            // Play를 끄는 중이면 씬들이 이미 내려가고 있어서 건드리지 않아요.
+            UnloadScene();
+            Unloaded?.Invoke();
+        }
+
+        private void UnloadScene()
+        {
+            RestoreHomeCamera();
+            // While Play stops, Unity already tears the scenes down: do not touch them.
             if (homeScene.IsValid() && homeScene.isLoaded) SceneManager.SetActiveScene(homeScene);
-            if (scene.IsValid() && scene.isLoaded && SceneManager.sceneCount > 1) SceneManager.UnloadSceneAsync(scene);
+            if (scene.IsValid() && scene.isLoaded && SceneManager.sceneCount > 1) unloading = SceneManager.UnloadSceneAsync(scene);
+            scene = default;
         }
 
         private void OnDestroy()
         {
             if (!IsLoaded && !IsLoading) return;
-            // 앱 종료·Play 중단 때는 Unity가 알아서 정리해요.
-            IsLoaded = false; IsLoading = false;
+            IsLoaded = false; IsLoading = false; Root = null;
         }
     }
 }

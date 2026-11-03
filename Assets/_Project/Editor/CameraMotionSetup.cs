@@ -15,7 +15,7 @@ namespace Noddsay.Editor
     /// </summary>
     public static class CameraMotionSetup
     {
-        public const string SandboxScenePath = "Assets/_Project/Scenes/Sandbox/TropicalRiverSandbox.unity";
+        public const string SandboxScenePath = "Assets/_Project/Scenes/Stage01_River.unity";
         private const string ModelDir = "Assets/_Project/Models/Motion/";
 
         [MenuItem("noddsay/Motion/Use Camera Module (open scene)")]

@@ -104,6 +104,8 @@ namespace Noddsay.Editor
             hud.Router = router; hud.Feed = feed; hud.Driver = input;
             Ensure<VisionRaceView>(vision).Configure(camera1, camera2, settings.defaultView);
             foreach (var host in new[] { team1.gameObject, team2.gameObject, camera1.gameObject, camera2.gameObject, vision }) Record(host);
+            // The product loader connects through this explicit root; keep it in step with the rig.
+            Debug.Log(StagePromotion.EnsureStageRoot(scene));
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Selection.activeGameObject = vision;

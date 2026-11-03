@@ -2,16 +2,28 @@ using UnityEngine;
 
 namespace Noddsay.Nodleihi.Characters
 {
+    /// <summary>
+    /// One selectable character: the selection-screen model, the portrait and the riding model that boards the
+    /// race raft. The server catalog is linked explicitly through <see cref="assetKey"/>; array order and display
+    /// names are never used as identifiers.
+    /// </summary>
     [CreateAssetMenu(menuName = "Noddsay/Nodleihi/Character")]
     public sealed class NodleihiCharacter : ScriptableObject
     {
+        [Tooltip("Local id used offline (final-01 …). Not a server id.")]
         public string characterId;
         public string displayName;
+        [Tooltip("assetKey of the server character catalog entry that this definition represents. " +
+                 "Empty = not registered on the server: the card stays locked in server mode instead of guessing an id.")]
+        public string assetKey = "";
         public Sprite portrait;
         public GameObject modelPrefab;
+        [Tooltip("Humanoid riding model (Prefabs/Characters/Nodleihi/Rowers, the approved fixed models) that RaftCrew seats on the race raft.")]
         public GameObject rowerPrefab;
         public Bounds previewBounds;
         public Vector3 previewEuler;
         public float previewScale = 1f;
+
+        public bool IsRegisteredOnServer => !string.IsNullOrWhiteSpace(assetKey);
     }
 }

@@ -72,9 +72,9 @@ namespace Noddsay.UI.Flow.Editor
             flow.screens = screens.ToArray();
             flow.toast = toast;
             var stage = flowGo.AddComponent<RiverStage>();
-            stage.raftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Boats/KeyboardRaft.prefab");
+            stage.Stage = AssetDatabase.LoadAssetAtPath<Noddsay.Core.StageDefinition>(Root + "/Settings/Stages/Stage01_River.asset");
             flow.riverStage = stage;
-            flow.useRiverMap = stage.raftPrefab && File.Exists(stage.scenePath);
+            flow.useRiverMap = stage.Stage && File.Exists(stage.Stage.scenePath);
             flow.useServerAuth = false;
             flow.apiUrl = "http://localhost:8080/api/v1";
             flow.simulateGameplay = true;

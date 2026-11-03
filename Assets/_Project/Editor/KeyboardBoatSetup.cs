@@ -56,7 +56,7 @@ namespace Noddsay.Editor
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play mode before setting up the raft.");
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open the TropicalRiverSandbox scene first.");
+                throw new InvalidOperationException("Open the Stage01_River scene first.");
             var vision = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VisionTeamBoatDriver>()).FirstOrDefault();
             if (vision != null)
             {
@@ -108,7 +108,7 @@ namespace Noddsay.Editor
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play mode before rebuilding the raft.");
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != TropicalRiverSandboxBuilder.ScenePath)
-                throw new InvalidOperationException("Open the TropicalRiverSandbox scene first.");
+                throw new InvalidOperationException("Open the Stage01_River scene first.");
             // SaveAsPrefabAsset overwrites the existing asset without replacing its .meta file.
             // Build successfully before touching the scene; a missing source must not delete its boat.
             CreatePrefab();
