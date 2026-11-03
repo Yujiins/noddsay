@@ -1,0 +1,157 @@
+// 두 명 동작 규칙(UnityEngine 없이) — 실험실 pairs.mjs(울라울라 · 상상도 못한 정체(둘이) · 패트와매트 · 퓨전 · 짜란)를 그대로 옮겼다.
+// 한 팀 두 사람을 같이 본다. A = 원본 영상 왼쪽 사람(화면 거울로는 오른쪽), B = 원본 영상 오른쪽 사람. 몸통 길이 단위,
+// 사람마다 '상대 쪽'으로 부호를 맞춘다(px > 0 = 상대 쪽). 기준값 · 까닭은 pairs.mjs PAIR_RULE 주석.
+using System;
+using System.Collections.Generic;
+
+namespace Noddsay.Motion
+{
+    public enum PairKind { Hula, Surprise, Patmat, Fusion, Tada }
+
+    public static class PairRules
+    {
+        public const double SameMs = 1000; // 둘이 똑같이: 두 사람이 이 시간 안에 각자 켜지면 성공
+        // 울라울라(사람마다): 먼 손목 0.4 넘게 한쪽으로, 가까운 손목은 반대쪽 0.15 안, 가슴~어깨 높이, 높은 손목 어깨선 아래 0.3 위, 0.3초 이동 0.6 미만, 1초 중 80%
+        public const double HulaFar = 0.4, HulaNear = -0.15, HulaY0 = -0.4, HulaY1 = 0.65, HulaTop = 0.3, HulaStill = 0.6, HulaWinMs = 1000, HulaShare = 0.8;
+        // 높고 낮은 손(퓨전 · 짜란 소개하는 사람)
+        public const double HlHigh = -0.2, HlLow = 0.2, HlSpread = 0.7, HlToward = 0.15;
+        // 짜란 포즈 잡는 사람: 두 손목이 얼굴 옆
+        public const double PoseY0 = -0.6, PoseY1 = -0.15, PoseX = 0.5;
+        // 패트와매트: 안쪽 손목 맞댐 + 바깥 손은 아래 · 상대 반대쪽으로 안 뻗음 + 맞잡은 손 멈춤, 상상도 못한 정체 직후 0.7초는 안 켬
+        public const double PatToward = 0.35, PatY0 = -0.25, PatY1 = 0.45, PatGap = 0.4, PatOutHigh = -0.2, PatOutAway = -0.7, PatStill = 0.15, PatQuietMs = 700;
+
+        public struct W { public double px, x, y; }
+
+        public sealed class Person
+        {
+            public W inner, outer, hi, lo;
+            public W[] w;
+        }
+
+        public static Person Points(PoseLandmark[] lm, double ar, int side)
+        {
+            var b = MoveRules.Body(lm, ar);
+            if (b == null) return null;
+            double s = side == 0 ? 1 : -1;
+            var w = new[] { new W { px = b.tl.x * s, x = b.tl.x, y = b.tl.y }, new W { px = b.tr.x * s, x = b.tr.x, y = b.tr.y } };
+            var p = new Person { w = w };
+            if (w[0].px >= w[1].px) { p.inner = w[0]; p.outer = w[1]; } else { p.inner = w[1]; p.outer = w[0]; }
+            if (w[0].y < w[1].y) { p.hi = w[0]; p.lo = w[1]; } else { p.hi = w[1]; p.lo = w[0]; }
+            return p;
+        }
+
+        // 한 사람: 울라울라 쪽(+1/-1, 아니면 0), 높고 낮은 손, 포즈
+        public static void PersonFrame(Person pp, double move, out int hula, out bool hl, out bool pose)
+        {
+            hula = 0; hl = false; pose = false;
+            if (pp == null) return;
+            var w = pp.w;
+            var dir = Math.Sign(w[0].x + w[1].x);
+            double a0 = w[0].x * dir, a1 = w[1].x * dir;
+            var sameSide = dir != 0 && Math.Max(a0, a1) > HulaFar && Math.Min(a0, a1) > HulaNear;
+            var atChest = w[0].y > HulaY0 && w[0].y < HulaY1 && w[1].y > HulaY0 && w[1].y < HulaY1 && Math.Min(w[0].y, w[1].y) < HulaTop;
+            hula = sameSide && atChest && move < HulaStill ? dir : 0;
+            hl = pp.hi.y < HlHigh && pp.lo.y > HlLow && pp.lo.y - pp.hi.y > HlSpread && w[0].px > HlToward && w[1].px > HlToward;
+            bool InPose(W p) => p.y > PoseY0 && p.y < PoseY1 && Math.Abs(p.x) < PoseX;
+            pose = InPose(w[0]) && InPose(w[1]) && Math.Sign(w[0].x) != Math.Sign(w[1].x);
+        }
+
+        // 두 사람 안쪽 손목 사이 거리(두 사람 몸통 길이 평균 단위, 화면 가로 · 세로를 같은 길이로)
+        public static double InnerGap(PoseLandmark[] a, PoseLandmark[] b, double ar)
+        {
+            double Tor(PoseLandmark[] lm) => Math.Max(((lm[MoveRules.L_HIP].y + lm[MoveRules.R_HIP].y) / 2 - (lm[MoveRules.L_SH].y + lm[MoveRules.R_SH].y) / 2) * ar, 1e-3);
+            var pa = a[MoveRules.L_WR].x > a[MoveRules.R_WR].x ? a[MoveRules.L_WR] : a[MoveRules.R_WR];
+            var pc = b[MoveRules.L_WR].x < b[MoveRules.R_WR].x ? b[MoveRules.L_WR] : b[MoveRules.R_WR];
+            double dx = pa.x - pc.x, dy = (pa.y - pc.y) * ar;
+            return Math.Sqrt(dx * dx + dy * dy) / ((Tor(a) + Tor(b)) / 2);
+        }
+
+        public struct Hit { public int hulaA, hulaB; public bool patmat, fusion, tada; }
+
+        // 두 사람 장면 하나. move = 최근 0.3초 두 손목 이동 중 큰 쪽, still = 작은 쪽.
+        public static Hit Frame(PoseLandmark[] a, PoseLandmark[] b, double ar, double moveA, double moveB, double stillA, double stillB)
+        {
+            var h = new Hit();
+            if (a == null || b == null) return h;
+            Person A = Points(a, ar, 0), B = Points(b, ar, 1);
+            PersonFrame(A, moveA, out h.hulaA, out var hlA, out var poseA);
+            PersonFrame(B, moveB, out h.hulaB, out var hlB, out var poseB);
+            bool Chest(Person p) => p.inner.px > PatToward && p.inner.y > PatY0 && p.inner.y < PatY1;
+            h.patmat = Chest(A) && Chest(B) && InnerGap(a, b, ar) < PatGap && A.outer.y > PatOutHigh && B.outer.y > PatOutHigh
+                && A.outer.px > PatOutAway && B.outer.px > PatOutAway && stillA < PatStill && stillB < PatStill;
+            h.fusion = hlA && hlB;
+            h.tada = (poseA && hlB) || (hlA && poseB);
+            return h;
+        }
+    }
+
+    // 한 팀 실시간 판정(pairs.mjs pairJudge). 장면마다 두 사람 관절과 사람마다 상상도 못한 정체가 켜졌는지를 넘긴다.
+    public sealed class PairJudge
+    {
+        struct Pt { public double t; public P2 l, r; }
+        readonly List<Pt>[] m_Pts = { new(), new() };
+        readonly List<(double t, PairRules.Hit hit)> m_Hist = new();
+        readonly List<(double t, PairRules.Hit hit)> m_HulaHist = new();
+        readonly double[] m_LastSurprise = { double.NegativeInfinity, double.NegativeInfinity };
+        readonly double[] m_LastHulaT = { double.NegativeInfinity, double.NegativeInfinity };
+        readonly int[] m_LastHulaSide = { 0, 0 };
+        double? m_T0;
+
+        public readonly bool[] On = new bool[Enum.GetValues(typeof(PairKind)).Length];
+        public bool Any { get; private set; }
+
+        // 사람마다 최근 0.3초 손목마다 이동(몸통 단위) → (큰 쪽, 작은 쪽)
+        (double move, double still) MoveOf(int i, PoseLandmark[] lm, double ar, double t)
+        {
+            var b = lm != null ? MoveRules.Body(lm, ar) : null;
+            if (b == null) return (double.PositiveInfinity, double.PositiveInfinity);
+            var q = m_Pts[i];
+            q.Add(new Pt { t = t, l = b.tl, r = b.tr });
+            while (q[0].t < t - MoveRules.StillMs) q.RemoveAt(0);
+            if (q.Count < 2) return (double.PositiveInfinity, double.PositiveInfinity);
+            double ml = double.NegativeInfinity, mr = double.NegativeInfinity;
+            foreach (var p in q)
+            {
+                ml = Math.Max(ml, Math.Sqrt((b.tl.x - p.l.x) * (b.tl.x - p.l.x) + (b.tl.y - p.l.y) * (b.tl.y - p.l.y)));
+                mr = Math.Max(mr, Math.Sqrt((b.tr.x - p.r.x) * (b.tr.x - p.r.x) + (b.tr.y - p.r.y) * (b.tr.y - p.r.y)));
+            }
+            return (Math.Max(ml, mr), Math.Min(ml, mr));
+        }
+
+        public void Step(double t, PoseLandmark[] a, PoseLandmark[] b, double ar, bool surpriseA, bool surpriseB)
+        {
+            m_T0 ??= t;
+            var (moveA, stillA) = MoveOf(0, a, ar, t);
+            var (moveB, stillB) = MoveOf(1, b, ar, t);
+            var hit = PairRules.Frame(a, b, ar, moveA, moveB, stillA, stillB);
+            m_Hist.Add((t, hit));
+            while (m_Hist[0].t <= t - MoveRules.WinMs) m_Hist.RemoveAt(0);
+            if (surpriseA) m_LastSurprise[0] = t;
+            if (surpriseB) m_LastSurprise[1] = t;
+            int pat = 0, fus = 0, tada = 0;
+            foreach (var h in m_Hist) { if (h.hit.patmat) pat++; if (h.hit.fusion) fus++; if (h.hit.tada) tada++; }
+            var n = (double)m_Hist.Count;
+            var ready = t - m_T0.Value >= MoveRules.WinMs * 0.8;
+            // 사람마다 울라울라 쪽이 최근 1초 중 80% 이상이면 그 사람 울라울라
+            m_HulaHist.Add((t, hit));
+            while (m_HulaHist[0].t <= t - PairRules.HulaWinMs) m_HulaHist.RemoveAt(0);
+            for (var i = 0; i < 2; i++)
+                foreach (var side in new[] { 1, -1 })
+                {
+                    var c = 0;
+                    foreach (var h in m_HulaHist) if ((i == 0 ? h.hit.hulaA : h.hit.hulaB) == side) c++;
+                    if (t - m_T0.Value >= PairRules.HulaWinMs * 0.8 && c / (double)m_HulaHist.Count >= PairRules.HulaShare) { m_LastHulaT[i] = t; m_LastHulaSide[i] = side; }
+                }
+            bool Same(double x, double y) => t - x < PairRules.SameMs && t - y < PairRules.SameMs;
+            On[(int)PairKind.Hula] = Same(m_LastHulaT[0], m_LastHulaT[1]) && m_LastHulaSide[0] == m_LastHulaSide[1];
+            On[(int)PairKind.Surprise] = Same(m_LastSurprise[0], m_LastSurprise[1]);
+            // 상상도 못한 정체를 둘이 나란히 하면 올린 안쪽 손끼리 붙어 패트와매트와 모양이 같아서, 직후 0.7초는 패트와매트를 안 켠다
+            var surpriseNear = t - m_LastSurprise[0] < PairRules.PatQuietMs || t - m_LastSurprise[1] < PairRules.PatQuietMs;
+            On[(int)PairKind.Patmat] = ready && pat / n >= MoveRules.Share && !surpriseNear;
+            On[(int)PairKind.Fusion] = ready && fus / n >= MoveRules.Share;
+            On[(int)PairKind.Tada] = ready && tada / n >= MoveRules.Share;
+            Any = false;
+            foreach (var o in On) Any |= o;
+        }
+    }
+}
