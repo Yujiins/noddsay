@@ -42,6 +42,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.toArray(String[]::new)).permitAll()
                         // WebAuthFilter enforces exact Origin + synchronizer CSRF. Controllers validate cookie sessions.
                         .requestMatchers(HttpMethod.GET, "/api/v1/web/auth/session", "/api/v1/web/auth/google/callback").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/web/game-launches/*").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/web/game-launches", "/api/v1/web/game-launches/*/approve",
+                                "/api/v1/web/game-launches/*/cancel", "/api/v1/auth/desktop/launches/*/bind", "/api/v1/auth/desktop/launches/*/exchange").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/auth/register", "/api/v1/web/auth/login", "/api/v1/web/auth/logout",
                                 "/api/v1/web/auth/google/start", "/api/v1/web/auth/google/register", "/api/v1/web/auth/google/link").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()

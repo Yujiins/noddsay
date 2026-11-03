@@ -9,7 +9,7 @@
 회원가입/로그인 → 계정 홈 → 1P~4P 캐릭터 및 맵 선택 → 카메라·모션 확인 → 로컬 플레이 → 우승팀·사진 결과 화면.
 다시하기는 선택을 유지하고 카메라 확인으로, 돌아가기는 캐릭터 선택으로 간다.
 
-## 활성 API 25개
+## 활성 API 31개
 
 기본 경로는 `/api/v1`. 게임 API는 Bearer access token, 아래 웹 API는 쿠키·CSRF를 사용한다. [웹 연동 안내](../development/web-auth-guide.md)를 따른다.
 
@@ -45,6 +45,19 @@
 | `GET /web/auth/google/callback` | Google callback: 고정 완료 페이지로 303 이동 | 쿠키·state |
 | `POST /web/auth/google/register` | 검증된 Google 신원으로 표시 이름 등록 및 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/google/link` | 기존 계정 비밀번호 확인 후 Google 명시적 연결 | 쿠키·Origin·CSRF |
+
+### 웹에서 Unity 실행 인증 인계
+
+[연동 순서와 담당 경계](../development/web-unity-handoff.md)를 따른다. 실행 요청 ID만으로는 로그인할 수 없다.
+
+| 요청 | 목적 | 인증 |
+| --- | --- | --- |
+| `POST /web/game-launches` | 로그인한 브라우저의 앱 실행 요청 생성 | 자기 웹 세션·POST는 CSRF |
+| `GET /web/game-launches/{id}` | 자기 브라우저의 실행 상태와 확인 코드 조회 | 자기 웹 세션·POST는 CSRF |
+| `POST /web/game-launches/{id}/approve` | 앱 코드 비교 후 사용자가 승인 | 자기 웹 세션·POST는 CSRF |
+| `POST /web/game-launches/{id}/cancel` | 자기 브라우저의 실행 요청 취소 | 자기 웹 세션·POST는 CSRF |
+| `POST /auth/desktop/launches/{id}/bind` | Unity가 생성한 PKCE challenge 연결 | 앱 PKCE + 원래 웹 세션 승인 |
+| `POST /auth/desktop/launches/{id}/exchange` | PKCE 및 웹 승인 후 일회용 앱 세션 발급 | 앱 PKCE + 원래 웹 세션 승인 |
 
 ## 인증 계약
 
