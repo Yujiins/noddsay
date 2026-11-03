@@ -3,6 +3,7 @@ using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 
 namespace Noddsay.UI.Flow.Screens
 {
@@ -40,6 +41,11 @@ namespace Noddsay.UI.Flow.Screens
             RefreshLink(); idInput.Select();
         }
         public override void OnExit() { passwordInput.text=""; }
+        private void Update()
+        {
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            { Flow.Auth.ForgetGoogle(); Flow.Go(FlowScreenId.Title); }
+        }
         private void RefreshLink()
         {
             findButton.gameObject.SetActive(Flow.Auth.GoogleRegistrationRequired);

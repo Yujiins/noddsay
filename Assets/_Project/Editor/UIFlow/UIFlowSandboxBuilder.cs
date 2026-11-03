@@ -24,7 +24,8 @@ namespace Noddsay.UI.Flow.Editor
         private const string Menu = "noddsay/UI Flow (3차)/";
         private const string PrefabDir = Root + "/Prefabs/UI/Screens";
         private const string ScenePath = Root + "/Scenes/Sandbox/Sandbox_UIFlow.unity";
-        private const string CharacterDir = Root + "/Art/Textures/Characters";
+        private const string CharacterDir = Root + "/Art/Textures/Characters2D";
+        private const int CharacterCount = MatchSession.CharacterCount;
 
         private static Sprite[] characters;
         private static string[] characterNames;
@@ -70,6 +71,10 @@ namespace Noddsay.UI.Flow.Editor
             var flow = flowGo.AddComponent<UIFlowController>();
             flow.screens = screens.ToArray();
             flow.toast = toast;
+            var stage = flowGo.AddComponent<RiverStage>();
+            stage.raftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Boats/KeyboardRaft.prefab");
+            flow.riverStage = stage;
+            flow.useRiverMap = stage.raftPrefab && File.Exists(stage.scenePath);
             flow.useServerAuth = false;
             flow.apiUrl = "http://localhost:8080/api/v1";
             flow.simulateGameplay = true;
@@ -95,10 +100,10 @@ namespace Noddsay.UI.Flow.Editor
         private static void LoadArt()
         {
             var paths = AssetDatabase.FindAssets("t:Texture2D", new[] { CharacterDir })
-                .Select(AssetDatabase.GUIDToAssetPath).Where(p => p.EndsWith(".png")).OrderBy(p => p).Take(6).ToList();
-            characters = new Sprite[6];
-            characterNames = new string[6];
-            for (int i = 0; i < 6; i++)
+                .Select(AssetDatabase.GUIDToAssetPath).Where(p => p.EndsWith(".png")).OrderBy(p => p).Take(CharacterCount).ToList();
+            characters = new Sprite[CharacterCount];
+            characterNames = new string[CharacterCount];
+            for (int i = 0; i < CharacterCount; i++)
             {
                 characters[i] = i < paths.Count ? LoadSprite(paths[i]) : null;
                 characterNames[i] = "캐릭터 " + (i + 1);
@@ -157,21 +162,7 @@ namespace Noddsay.UI.Flow.Editor
 
         private static FlowScreen BuildSplash(Transform canvas)
         {
-            SplashScreen s;
-            var root = NewScreen(canvas, "00_Splash", out s).transform;
-            Background(root, Hex("0E4C6D"), NavyDeep);
-            if (logo) Img(root, "Logo", 340, 150, 600, 300, logo, White, true);
-            else Label(root, "Logo", "NODYSSEY", 340, 150, 600, 300, 96, Cream, TextAlignmentOptions.Center, Headline);
-
-            Panel(root, "LoadingTrack", 440, 520, 400, 14, Alpha(White, .22f), 7f);
-            var fill = Img(root, "LoadingFill", 440, 520, 400, 14, White1, Orange);
-            fill.type = Image.Type.Filled;
-            fill.fillMethod = Image.FillMethod.Horizontal;
-            fill.fillAmount = .6f;
-            s.loadingFill = fill;
-            s.loadingLabel = Label(root, "LoadingLabel", "불러오는 중… 60%", 440, 544, 400, 28, 17, Alpha(Cream, .9f));
-            Label(root, "TeamLogo", "SSAFY A206", 440, 660, 400, 30, 16, Alpha(Cream, .55f), TextAlignmentOptions.Center, Headline);
-            return s;
+            return JungleEntryScreenBuilder.BuildSplash(canvas);
         }
 
         // ───────────────────────── 01 타이틀 ─────────────────────────
@@ -180,59 +171,54 @@ namespace Noddsay.UI.Flow.Editor
         {
             TitleScreen s;
             var root = NewScreen(canvas, "01_Title", out s).transform;
-            Background(root, Hex("2E9BD0"), Hex("0E4C6D"));
-            Circle(root, "Sun", 1010, 70, 150, Alpha(Hex("FFE08A"), .35f));
-            Box(root, "RiverBand", 0, 610, 1280, 110, Alpha(Hex("0B3A57"), .55f));
 
-            if (logo) Img(root, "Logo", 340, 90, 600, 320, logo, White, true);
-            else Label(root, "Logo", "NODYSSEY", 340, 90, 600, 320, 96, Cream, TextAlignmentOptions.Center, Headline);
+            // 키아트 배경 (Art/Textures/UIFlow/TitleBackground.png). 없으면 예전 그라데이션.
+            var keyArt = LoadSprite(Root + "/Art/Textures/UIFlow/TitleBackground.png");
+            if (keyArt) Stretch(Img(root, "KeyArt", 0, 0, 1280, 720, keyArt, White).rectTransform);
+            else Background(root, Hex("2E9BD0"), Hex("0E4C6D"));
 
-            s.startButton = Btn(root, "StartButton", "게임 시작", 500, 450, 280, 64, Style.Primary, 26);
-            s.rankingButton = Btn(root, "RankingButton", "랭킹 보기", 500, 530, 280, 56, Style.Light, 22);
+            // 로고: 키아트 시안과 같은 자리 (위 가운데)
+            if (logo) Img(root, "Logo", 420, 12, 440, 230, logo, White, true);
+            else Label(root, "Logo", "NODYSSEY", 420, 12, 440, 230, 96, Cream, TextAlignmentOptions.Center, Headline);
 
-            s.soundButton = IconBtn(root, "SoundButton", 1124, 24, 56, iconSoundOn, "소리");
+            // 모험 시작 (노란 알약) + 아래 작은 흰 버튼 둘
+            var start = Panel(root, "StartButton", 512, 388, 268, 68, Hex("FFD84D"), Hex("F2B21D"), 34f);
+            start.raycastTarget = true;
+            var outline = Panel(start.transform, "Outline", 0, 0, 0, 0, Hex("FFD84D"), Hex("F2B21D"), 31f);
+            Stretch(outline.rectTransform, 3, 3, 3, 3);
+            var shadow = Panel(start.transform, "Shadow", 0, 0, 0, 0, Alpha(Hex("8A5A00"), .25f), 34f);
+            Stretch(shadow.rectTransform, 0, 6, 0, -6); // 6px 아래로 드리운 그림자
+            shadow.transform.SetAsFirstSibling();
+            s.startButton = start.gameObject.AddComponent<Button>();
+            s.startButton.targetGraphic = start;
+            Fill(Label(start.transform, "Label", "모험 시작  ▶", 0, 0, 268, 68, 28, Hex("1D3557"), TextAlignmentOptions.Center, Headline));
+
+            s.rankingButton = Btn(root, "RankingButton", "랭킹 보기", 512, 468, 124, 44, Style.Light, 17, 22);
+            s.howToPlayButton = Btn(root, "HowToPlayButton", "플레이 방법", 656, 468, 124, 44, Style.Light, 17, 22);
+
+            // 오른쪽 위 소리·설정 (흰 동그라미 + 남색 아이콘)
+            s.soundButton = RoundIcon(root, "SoundButton", 1126, 28, 58, iconSoundOn, "소리");
             var icon = s.soundButton.transform.Find("Icon");
             s.soundIcon = icon ? icon.GetComponent<Image>() : null;
             s.soundOnSprite = iconSoundOn;
             s.soundOffSprite = iconSoundOff;
-            s.settingsButton = IconBtn(root, "SettingsButton", 1196, 24, 56, iconGear, "설정");
+            s.settingsButton = RoundIcon(root, "SettingsButton", 1198, 28, 58, iconGear, "설정");
             return s;
+        }
+
+        /// <summary>흰 원 배경 + 남색 아이콘 (키아트 위에 올리는 버튼).</summary>
+        private static Button RoundIcon(Transform parent, string name, float x, float y, float d, Sprite icon, string fallback)
+        {
+            var button = Btn(parent, name, icon ? "" : fallback, x, y, d, d, Style.Light, 14f, d * .5f);
+            if (icon) Img(button.transform, "Icon", d * .22f, d * .22f, d * .56f, d * .56f, icon, Hex("1D3557"), true);
+            return button;
         }
 
         // ───────────────────────── 02 로그인 ─────────────────────────
 
         private static FlowScreen BuildLogin(Transform canvas)
         {
-            LoginScreen s;
-            var root = NewScreen(canvas, "02_Login", out s).transform;
-            Background(root, Cream, CreamDeep);
-            s.backButton = BackButton(root, "처음으로");
-
-            var card = Panel(root, "Card", 380, 36, 520, 648, White, 24f).transform;
-            Label(card, "Title", "로그인", 40, 30, 440, 46, 34, Navy, TextAlignmentOptions.Center, Headline);
-            Label(card, "Subtitle", "로그인하고 게임을 시작해요", 40, 80, 440, 26, 17, Gray);
-
-            Label(card, "IdLabel", "아이디", 40, 122, 440, 22, 15, Navy, TextAlignmentOptions.MidlineLeft, BodyBold);
-            s.idInput = Field(card, "IdInput", "아이디", 40, 146, 440, 52);
-            Label(card, "PasswordLabel", "비밀번호", 40, 208, 440, 22, 15, Navy, TextAlignmentOptions.MidlineLeft, BodyBold);
-            s.passwordInput = Field(card, "PasswordInput", "비밀번호", 40, 232, 440, 52, true);
-
-            s.keepToggle = Check(card, "KeepToggle", "로그인 유지", 40, 296, 200, 34);
-            s.findButton = Btn(card, "FindButton", "아이디·비밀번호 찾기", 280, 296, 200, 34, Style.Ghost, 14);
-
-            s.loginButton = Btn(card, "LoginButton", "로그인", 40, 342, 440, 58, Style.Dark, 22);
-
-            Box(card, "DividerL", 40, 430, 150, 1, Line);
-            Label(card, "DividerLabel", "간편 로그인", 190, 420, 100, 20, 13, Gray);
-            Box(card, "DividerR", 290, 430, 190, 1, Line);
-            s.googleButton = SocialButton(card, "GoogleButton", "구글", 40, Hex("EA4335"));
-            s.kakaoButton = SocialButton(card, "KakaoButton", "카카오", 190, Hex("FEE500"));
-            s.ssafyButton = SocialButton(card, "SsafyButton", "싸피", 340, Hex("3396F4"));
-
-            s.message = Label(card, "Message", "", 40, 518, 440, 26, 15, Red);
-            Label(card, "NoAccount", "아직 계정이 없나요?", 40, 566, 250, 40, 16, Hex("3F3F46"), TextAlignmentOptions.MidlineRight);
-            s.signupButton = Btn(card, "SignupButton", "회원가입", 296, 566, 110, 40, Style.Ghost, 17);
-            return s;
+            return JungleEntryScreenBuilder.BuildLogin(canvas);
         }
 
         private static Button SocialButton(Transform card, string name, string label, float x, Color dot)
@@ -312,11 +298,11 @@ namespace Noddsay.UI.Flow.Editor
             TeamColumn(root, "Team2", "2팀 · 오른쪽 배", 1006, Team2, s.slots, 2);
 
             var grid = At(Node(root, "CharacterGrid"), 298, 108, 684, 492);
-            s.cards = new CharacterCardView[6];
-            for (int i = 0; i < 6; i++)
+            s.cards = new CharacterCardView[CharacterCount];
+            for (int i = 0; i < CharacterCount; i++)
             {
-                int col = i / 3, row = i % 3; // 세로로 1·2·3, 4·5·6
-                s.cards[i] = CharacterCard(grid, i, col * 350, row * 168, 334, 156);
+                int col = i % 4, row = i / 4; // 시트와 같은 배열: 윗줄 1~4, 아랫줄 5~8
+                s.cards[i] = CharacterCard(grid, i, col * 174, row * 250, 162, 238);
             }
             Label(root, "Hint", "캐릭터를 누르면 차례인 사람에게 도장이 쾅!", 0, 604, 1280, 24, 15, Hex("1D4468"));
 
@@ -362,20 +348,21 @@ namespace Noddsay.UI.Flow.Editor
             colors.highlightedColor = Hex("FFF1DE");
             view.button.colors = colors;
             view.frame = frame;
-            Panel(frame.transform, "PortraitBack", 12, 10, 150, 136, Hex("F1F5F9"), 14f);
-            view.portrait = Img(frame.transform, "Portrait", 14, 12, 146, 132, characters[index], White, true);
-            view.nameLabel = Label(frame.transform, "Name", characterNames[index], 176, 40, 146, 40, 24, Navy, TextAlignmentOptions.MidlineLeft, Headline);
-            Label(frame.transform, "No", "No." + (index + 1), 176, 84, 146, 24, 15, Gray, TextAlignmentOptions.MidlineLeft);
+            // 시트 배경색과 같은 크림색 바탕 위에 그림 (세로 카드: 그림 위, 이름 아래)
+            Panel(frame.transform, "PortraitBack", 10, 10, w - 20, w - 20, Hex("F6EFE6"), 14f);
+            view.portrait = Img(frame.transform, "Portrait", 12, 12, w - 24, w - 24, characters[index], White, true);
+            view.nameLabel = Label(frame.transform, "Name", characterNames[index], 6, w - 2, w - 12, 34, 19, Navy, TextAlignmentOptions.Center, Headline);
+            Label(frame.transform, "No", "No." + (index + 1), 6, w + 30, w - 12, 22, 13, Gray, TextAlignmentOptions.Center);
 
             // "nP 선택함" 도장 — 캐릭터 그림 위에 비스듬히
-            var stamp = Mid(Node(frame.transform, "Stamp"), -80, 0, 124, 124);
+            var stamp = Mid(Node(frame.transform, "Stamp"), 0, (h - w) * .5f + 4f, 112, 112);
             stamp.gameObject.AddComponent<CanvasGroup>();
             stamp.localRotation = Quaternion.Euler(0, 0, -14f);
-            var ring = Img(stamp, "Ring", 0, 0, 124, 124, RingSprite, Alpha(Red, .92f));
+            var ring = Img(stamp, "Ring", 0, 0, 112, 112, RingSprite, Alpha(Red, .92f));
             Stretch(ring.rectTransform);
-            var inner = Img(stamp, "InnerRing", 0, 0, 104, 104, RingSprite, Alpha(Red, .8f));
-            Mid(inner.rectTransform, 0, 0, 104, 104);
-            view.stampLabel = Fill(Label(stamp, "Label", "1P\n선택함", 0, 0, 124, 124, 22, Red, TextAlignmentOptions.Center, Headline));
+            var inner = Img(stamp, "InnerRing", 0, 0, 94, 94, RingSprite, Alpha(Red, .8f));
+            Mid(inner.rectTransform, 0, 0, 94, 94);
+            view.stampLabel = Fill(Label(stamp, "Label", "1P\n선택함", 0, 0, 112, 112, 21, Red, TextAlignmentOptions.Center, Headline));
             view.stampLabel.lineSpacing = -18f;
             view.stamp = stamp;
             stamp.gameObject.SetActive(false);
@@ -455,12 +442,14 @@ namespace Noddsay.UI.Flow.Editor
         {
             MotionCheckScreen s;
             var root = NewScreen(canvas, "06_MotionCheck", out s).transform;
-            Background(root, Hex("3AA6DD"), Hex("125E8C"));
-            Box(root, "BankLeft", 0, 0, 120, 720, Alpha(Hex("2E9E5B"), .7f));
-            Box(root, "BankRight", 1160, 0, 120, 720, Alpha(Hex("2E9E5B"), .7f));
-            Panel(root, "Boat1", 430, 540, 120, 150, Hex("8B5A2B"), 40f);
-            Panel(root, "Boat2", 730, 540, 120, 150, Hex("8B5A2B"), 40f);
-            Box(root, "StartLine", 120, 520, 1040, 6, Alpha(White, .8f));
+            var sc = Stretch(Node(root, "Scenery (2D only)"));
+            s.scenery = sc.gameObject;
+            Background(sc, Hex("3AA6DD"), Hex("125E8C"));
+            Box(sc, "BankLeft", 0, 0, 120, 720, Alpha(Hex("2E9E5B"), .7f));
+            Box(sc, "BankRight", 1160, 0, 120, 720, Alpha(Hex("2E9E5B"), .7f));
+            Panel(sc, "Boat1", 430, 540, 120, 150, Hex("8B5A2B"), 40f);
+            Panel(sc, "Boat2", 730, 540, 120, 150, Hex("8B5A2B"), 40f);
+            Box(sc, "StartLine", 120, 520, 1040, 6, Alpha(White, .8f));
 
             var header = Panel(root, "Header", 24, 20, 380, 46, Alpha(White, .95f), 23f).transform;
             s.headerLabel = Fill(Label(header, "Label", "강  ·  연결 확인 0 / 2팀", 0, 0, 380, 46, 18, Navy, TextAlignmentOptions.Center, Headline));
@@ -584,23 +573,28 @@ namespace Noddsay.UI.Flow.Editor
             var half = Panel(root, left ? "Team1Half" : "Team2Half", x, 0, 638, 720, Hex("5BC0EB"), Hex("1D6FA5"), 0f);
             half.gameObject.AddComponent<RectMask2D>();
             var view = half.gameObject.AddComponent<RaceTeamView>();
+            view.background = half;
             var h = half.transform;
+
+            // 2D 모드 전용 가짜 배경 (실제 강 맵이 켜지면 통째로 꺼요)
+            var sc = Stretch(Node(h, "Scenery (2D only)"));
+            view.scenery = sc.gameObject;
 
             // 물결 (위에서 아래로 흘러가요)
             var stripes = new List<RectTransform>();
             for (int i = 0; i < 9; i++)
             {
-                var stripe = Img(h, "Wave" + i, 0, 0, 120 + (i * 37) % 90, 5, White1, Alpha(White, .22f));
+                var stripe = Img(sc, "Wave" + i, 0, 0, 120 + (i * 37) % 90, 5, White1, Alpha(White, .22f));
                 Mid(stripe.rectTransform, ((i * 151) % 420) - 210, 360 - i * 80, stripe.rectTransform.sizeDelta.x, 5);
                 stripes.Add(stripe.rectTransform);
             }
             view.waterStripes = stripes.ToArray();
             view.stripeSpan = 720;
-            Box(h, "BankLeft", 0, 0, 56, 720, Hex("3E8E4F"));
-            Box(h, "BankRight", 582, 0, 56, 720, Hex("3E8E4F"));
+            Box(sc, "BankLeft", 0, 0, 56, 720, Hex("3E8E4F"));
+            Box(sc, "BankRight", 582, 0, 56, 720, Hex("3E8E4F"));
 
             // 배 (뒤에서 본 모습) + 두 사람 + 양쪽 노
-            var boat = Mid(Node(h, "Boat"), 0, 0, 300, 220);
+            var boat = Mid(Node(sc, "Boat"), 0, 0, 300, 220);
             view.boat = boat;
             view.oars = new RectTransform[2];
             for (int side = 0; side < 2; side++)
@@ -629,7 +623,7 @@ namespace Noddsay.UI.Flow.Editor
             }
 
             // 부스터 MAX 때 속도선
-            var lines = Node(h, "SpeedLines");
+            var lines = Node(sc, "SpeedLines");
             Stretch(lines);
             for (int i = 0; i < 6; i++)
                 Box(lines, "Line" + i, 90 + i * 85, 150 + (i % 3) * 40, 4, 120, Alpha(White, .55f));
@@ -700,11 +694,13 @@ namespace Noddsay.UI.Flow.Editor
         {
             ResultScreen s;
             var root = NewScreen(canvas, "08_Result", out s).transform;
-            Background(root, Hex("8ED8F5"), Hex("2A8CC4"));
-            Circle(root, "Sun", 1090, -60, 220, Alpha(Hex("FFE08A"), .6f));
-            Panel(root, "Sand", -40, 610, 1360, 160, Hex("F6D58E"), Hex("E8B964"), 80f);
-            Panel(root, "House", 1120, 540, 110, 90, Hex("FFF6E6"), 8f);
-            Box(root, "Roof", 1110, 524, 130, 22, Hex("C0392B"));
+            var sc = Stretch(Node(root, "Scenery (2D only)"));
+            s.scenery = sc.gameObject;
+            Background(sc, Hex("8ED8F5"), Hex("2A8CC4"));
+            Circle(sc, "Sun", 1090, -60, 220, Alpha(Hex("FFE08A"), .6f));
+            Panel(sc, "Sand", -40, 610, 1360, 160, Hex("F6D58E"), Hex("E8B964"), 80f);
+            Panel(sc, "House", 1120, 540, 110, 90, Hex("FFF6E6"), 8f);
+            Box(sc, "Roof", 1110, 524, 130, 22, Hex("C0392B"));
 
             Label(root, "Header", "모두 집에 도착했어요!", 0, 20, 1280, 50, 34, White, TextAlignmentOptions.Center, Headline);
 

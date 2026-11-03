@@ -10,6 +10,7 @@ namespace Noddsay.UI.Flow.Screens
 
         public Button startButton;
         public Button rankingButton;
+        public Button howToPlayButton;
         public Button soundButton;
         public Image soundIcon;
         public Sprite soundOnSprite;
@@ -22,6 +23,7 @@ namespace Noddsay.UI.Flow.Screens
         {
             startButton.onClick.AddListener(OnStart);
             rankingButton.gameObject.SetActive(false);
+            if (howToPlayButton) howToPlayButton.onClick.AddListener(() => Flow.Toast("플레이 방법 안내는 준비 중이에요."));
             soundButton.onClick.AddListener(ToggleSound);
             settingsButton.onClick.AddListener(() => Flow.Toast("설정 항목은 팀에서 정해요."));
         }

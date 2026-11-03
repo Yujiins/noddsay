@@ -32,6 +32,8 @@ namespace Noddsay.UI.Flow.Screens
         public Button downloadButton;
         public Button retryButton;
         public Button homeButton;
+        [Tooltip("2D 모드에서만 보이는 가짜 배경(바다·집). 실제 맵 위에서는 꺼요.")]
+        public GameObject scenery;
 
         private int page;
         private bool saving;
@@ -51,6 +53,9 @@ namespace Noddsay.UI.Flow.Screens
 
         public override void OnEnter()
         {
+            var stage = Flow.Stage;
+            if (scenery) scenery.SetActive(stage == null || !stage.IsLoaded);
+            if (stage != null && stage.IsLoaded) stage.SetSplit(false); // 결과 화면은 1팀 카메라 하나로 넓게
             var match = Flow.Match;
             int winner = match.winnerTeam < 0 ? 0 : match.winnerTeam;
             int loser = 1 - winner;
@@ -65,8 +70,12 @@ namespace Noddsay.UI.Flow.Screens
             SaveProgress();
         }
 
-        /// <summary>화면을 나가면 사진을 지워요. 나중에 다시 보기 없음.</summary>
-        public override void OnExit() { Flow.Match.ClearPhotos(); }
+        /// <summary>화면을 나가면 사진을 지우고 강 맵도 내려요. 나중에 다시 보기 없음.</summary>
+        public override void OnExit()
+        {
+            Flow.Match.ClearPhotos();
+            if (Flow.Stage != null) Flow.Stage.Unload();
+        }
 
         private static string Chemistry(float rate)
         {
