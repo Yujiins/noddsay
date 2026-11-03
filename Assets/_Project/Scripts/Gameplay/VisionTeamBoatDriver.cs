@@ -26,6 +26,18 @@ namespace Noddsay.Gameplay
         [SerializeField] private VisionInputRouter router;
         [SerializeField, Tooltip("0 = 1팀(1P·2P) 보트, 1 = 2팀(3P·4P) 보트. 비워 두면 그 팀 입력은 어디에도 적용되지 않아요.")]
         private KeyboardRowingBoat[] teamBoats = new KeyboardRowingBoat[VisionPlayerState.TeamCount];
+        [SerializeField] private RaceTeamDefinition[] teamDefinitions;
+        public void SetTeamDefinitions(RaceTeamDefinition[] definitions)
+        {
+            teamDefinitions = definitions;
+            AssignInventoryTeams();
+        }
+        private void AssignInventoryTeams()
+        {
+            if (teamDefinitions == null) return;
+            for (int i = 0; i < teamBoats.Length && i < teamDefinitions.Length; i++)
+                if (teamBoats[i] != null && teamBoats[i].TryGetComponent(out ItemInventory inventory)) inventory.Team = teamDefinitions[i];
+        }
 
         [Header("입력 → 스트로크")]
         [SerializeField, Min(0.1f), Tooltip("RowStateChanged 상태(FORWARD/BACKWARD)가 유지되는 동안 이 간격으로 TryStroke를 반복해요. 보트의 strokeCooldown(0.22초)보다 길게.")]
@@ -39,6 +51,7 @@ namespace Noddsay.Gameplay
         private readonly HeldRowRepeater repeater = new HeldRowRepeater(0.8f);
         private bool[] keyboardWasOn = new bool[VisionPlayerState.TeamCount];
         private bool keyboardSuppressed;
+        private VisionLowLogPassage passage;
 
         public VisionInputRouter Router { get => router; set => router = value; }
         public KeyboardRowingBoat BoatOf(int team) => team >= 0 && team < teamBoats.Length ? teamBoats[team] : null;
@@ -47,16 +60,19 @@ namespace Noddsay.Gameplay
         {
             if (teamBoats.Length < VisionPlayerState.TeamCount) System.Array.Resize(ref teamBoats, VisionPlayerState.TeamCount);
             if (team >= 0 && team < teamBoats.Length) teamBoats[team] = boat;
+            AssignInventoryTeams();
         }
 
         private void Reset()
         {
-            router = FindAnyObjectByType<VisionInputRouter>();
+            router = GetComponent<VisionInputRouter>();
         }
 
         private void OnEnable()
         {
-            if (router == null) router = FindAnyObjectByType<VisionInputRouter>();
+            passage = GetComponent<VisionLowLogPassage>();
+            AssignInventoryTeams();
+            if (router == null) router = GetComponent<VisionInputRouter>();
             if (router == null)
             {
                 Debug.LogWarning("[Vision] VisionTeamBoatDriver: 씬에 VisionInputRouter가 없어요.", this);
@@ -83,7 +99,7 @@ namespace Noddsay.Gameplay
         private void OnStroke(VisionPlayerState p, StrokeEvent e)
         {
             var boat = BoatOf(p.Team);
-            if (boat == null) return;
+            if (boat == null || (passage != null && passage.Blocks(boat))) return;
             if (e.direction == StrokeDirection.Backward && !applyBackwardStrokes) return;
             if (boat.TryStroke(ToBoat(p.Side), ToBoat(e.direction)))
                 router.ReportApplied(p.Player, VisionPlayerState.ToApplied(e.direction), false);
@@ -111,7 +127,7 @@ namespace Noddsay.Gameplay
         private bool TryStrokeBoat(VisionPlayerState p, StrokeDirection direction)
         {
             var boat = BoatOf(p.Team);
-            return boat != null && boat.TryStroke(ToBoat(p.Side), ToBoat(direction));
+            return boat != null && (passage == null || !passage.Blocks(boat)) && boat.TryStroke(ToBoat(p.Side), ToBoat(direction));
         }
 
         private void ReportApplied(VisionPlayerState p, AppliedInput input, bool held) => router.ReportApplied(p.Player, input, held);

@@ -20,6 +20,7 @@ namespace Noddsay.Gameplay
 
         public float RouteDistance => routeDistance;
         public bool IsAvailable => available;
+        public bool IsVisibleTo(RaceTeamDefinition team) => available && (zone == null || !zone.IsClaimedBy(team));
 
         public void Configure(float distance, float respawnDelay)
         {
@@ -46,6 +47,7 @@ namespace Noddsay.Gameplay
             renderers = GetComponentsInChildren<Renderer>(true);
             zone = GetComponentInParent<ItemPickupZone>();
         }
+        private void OnTransformParentChanged() => zone = GetComponentInParent<ItemPickupZone>();
 
         private void Update()
         {
@@ -80,6 +82,11 @@ namespace Noddsay.Gameplay
         {
             available = value;
             if (triggerVolume != null) triggerVolume.enabled = value;
+            SetVisibleForView(value);
+        }
+
+        internal void SetVisibleForView(bool value)
+        {
             if (renderers == null) renderers = GetComponentsInChildren<Renderer>(true);
             foreach (Renderer renderer in renderers)
                 if (renderer != null) renderer.forceRenderingOff = !value;

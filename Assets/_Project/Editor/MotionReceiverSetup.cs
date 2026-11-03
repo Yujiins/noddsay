@@ -51,6 +51,7 @@ namespace Noddsay.Editor
             boat.KeyboardControl = false;
             var host = new GameObject("Motion receiver | swap source here");
             var fake = host.AddComponent<FakeMotionSource>();
+            fake.KeyboardBindings = MotionKeyboardBindingsAsset.Load();
             var router = host.AddComponent<VisionInputRouter>(); router.MotionSourceComponent = fake;
             var driver = host.AddComponent<VisionTeamBoatDriver>(); driver.Router = router; driver.SetBoat(0, boat);
             var hud = host.AddComponent<MotionInputDebugHud>(); hud.router = router; hud.boat = boat;

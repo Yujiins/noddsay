@@ -9,6 +9,15 @@ namespace Noddsay.Motion
     public sealed class FakeMotionSource : MonoBehaviour, IMotionSource
     {
         [SerializeField] private bool trackAllOnEnable = true;
+        [SerializeField] private MotionKeyboardBindings keyboardBindings;
+        public MotionKeyboardBindings KeyboardBindings { get => keyboardBindings; set => keyboardBindings = value; }
+        public bool HasValidKeyboardBindings => keyboardBindings != null && keyboardBindings.IsValid;
+        public string KeyboardSummary => keyboardBindings != null ? keyboardBindings.Summary() : "키 설정 에셋 없음";
+        public string GestureKeyLabel(int slot) => keyboardBindings != null ? keyboardBindings.GestureLabel(slot) : "—";
+        [SerializeField, Tooltip("H/J/K/L로 각 자리에서 감지한 것으로 보낼 모션. 기본은 숙이기(Bow). 요청된 모션만 성공합니다.")]
+        private MotionCode simulatedGesture = MotionCode.Bow;
+        public MotionCode SimulatedGesture { get => simulatedGesture; set => simulatedGesture = value; }
+        public int SimulateGesture(int playerSlot) => Input.DetectGesture(playerSlot, simulatedGesture);
         private ManualMotionSource input;
         public ManualMotionSource Input => input ?? (input = new ManualMotionSource(() => (long)(Time.realtimeSinceStartupAsDouble * 1000)));
         public event Action<StrokeEvent> StrokeDetected { add => Input.StrokeDetected += value; remove => Input.StrokeDetected -= value; }
@@ -26,19 +35,22 @@ namespace Noddsay.Motion
         {
             var k = Keyboard.current;
             if (k == null || !Application.isFocused) return;
-            var forward = new[] { k.digit1Key, k.digit2Key, k.digit3Key, k.digit4Key };
-            var backward = new[] { k.qKey, k.wKey, k.eKey, k.rKey };
-            var held = new[] { k.aKey, k.sKey, k.dKey, k.fKey };
-            var lost = new[] { k.zKey, k.xKey, k.cKey, k.vKey };
-            for (int i = 0; i < 4; i++)
-            {
-                int slot = i + 1;
-                if (forward[i].wasPressedThisFrame) Input.Stroke(slot, StrokeDirection.Forward);
-                if (backward[i].wasPressedThisFrame) Input.Stroke(slot, StrokeDirection.Backward);
-                if (held[i].wasPressedThisFrame) Input.Row(slot, Input.GetRow(slot) == RowState.None ? RowState.Forward : RowState.None);
-                if (lost[i].wasPressedThisFrame) Input.SetTracking(slot, Input.GetTracking(slot) == TrackingState.Tracked ? TrackingState.Lost : TrackingState.Tracked);
-            }
-            if (k.gKey.wasPressedThisFrame) Input.DetectFirstRequestedGesture();
+            PollKeyboard(k);
         }
+        internal void PollKeyboard(Keyboard keyboard)
+        {
+            if (keyboardBindings == null || !keyboardBindings.IsValid) return;
+            foreach (var keys in keyboardBindings.players)
+            {
+                if (keys == null) continue;
+                int slot = keys.playerSlot;
+                if (Pressed(keyboard, keys.forward)) Input.Stroke(slot, StrokeDirection.Forward);
+                if (Pressed(keyboard, keys.backward)) Input.Stroke(slot, StrokeDirection.Backward);
+                if (Pressed(keyboard, keys.heldRow)) Input.Row(slot, Input.GetRow(slot) == RowState.None ? RowState.Forward : RowState.None);
+                if (Pressed(keyboard, keys.tracking)) Input.SetTracking(slot, Input.GetTracking(slot) == TrackingState.Tracked ? TrackingState.Lost : TrackingState.Tracked);
+                if (Pressed(keyboard, keys.gesture)) SimulateGesture(slot);
+            }
+        }
+        private static bool Pressed(Keyboard keyboard, Key key) => key != Key.None && keyboard[key].wasPressedThisFrame;
     }
 }

@@ -10,6 +10,8 @@ namespace Noddsay.Gameplay
     [DisallowMultipleComponent]
     public sealed class ItemInventory : MonoBehaviour
     {
+        [SerializeField] private RaceTeamDefinition team;
+        public RaceTeamDefinition Team { get => team; set => team = value; }
         [SerializeField, Min(0.2f)] private float rouletteSeconds = 1.45f;
         [SerializeField, Range(1, RaceItems.MaximumHeld)] private int maximumItems = RaceItems.MaximumHeld;
 

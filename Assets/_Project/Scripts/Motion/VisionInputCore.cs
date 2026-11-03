@@ -9,6 +9,17 @@ namespace Noddsay.Motion
         private sealed class Pending { public MotionRequest Request; public float Deadline; }
         private readonly Func<float> clock;
         private readonly Dictionary<int, Pending> pending = new Dictionary<int, Pending>();
+        private int nextRequestId;
+        public int AllocateRequestId()
+        {
+            do { nextRequestId = nextRequestId == int.MaxValue ? 1 : nextRequestId + 1; }
+            while (pending.ContainsKey(nextRequestId));
+            return nextRequestId;
+        }
+        public void ReleasePlayerInput(int player)
+        {
+            if (player >= 0 && player < Players.Length) Release(Players[player]);
+        }
         public readonly VisionPlayerState[] Players = new VisionPlayerState[4];
         public IMotionSource Source { get; private set; }
         public RoundState Round { get; private set; } = RoundState.Ready;

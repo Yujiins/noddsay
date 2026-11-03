@@ -39,3 +39,7 @@
 `noddsay → UI Flow (3차) → Build Sandbox`는 프리팹과 씬을 **다시 생성한다**. 팀원이 직접 다듬은 프리팹을 덮어쓰므로 일반 연동 작업에서는 기존 씬을 연다. 생성기의 기본 설정도 모의 인증 + 모의 경기이며 API 주소 기본값은 로컬이다.
 
 상세 API, 게임 연결 코드, 검증과 남은 작업은 [새 UI Flow 연동 문서](../../../../../docs/development/unity-uiflow-api.md)를 참고한다.
+
+## 모션 입력 샌드박스 (Story179)
+
+카메라 입력 테스트 도구와 실제 게임 연결 범위는 [비전 입력 안내](../../../../../docs/development/vision-boat-control.md)를 참고한다. UI Flow의 RaceScreen은 모의 경기 전용이다. 실제 3D 경기는 별도 게임 연결과 결과 콜백을 사용한다.

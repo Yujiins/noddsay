@@ -13,7 +13,7 @@ namespace Noddsay.UI
         {
             if (router == null) return;
             GUI.Box(new Rect(12, 12, 530, 176), "102 · IMotionSource receiver / FAKE keyboard input");
-            GUI.Label(new Rect(24, 40, 500, 24), "1/2: forward | Q/W: backward | A/S: held row | Z/X: tracked/lost");
+            GUI.Label(new Rect(24, 40, 500, 24), router.Source is FakeMotionSource fake ? fake.KeyboardSummary : "Live IMotionSource");
             for (int i = 0; i < 2; i++)
             {
                 var p = router.Player(i);

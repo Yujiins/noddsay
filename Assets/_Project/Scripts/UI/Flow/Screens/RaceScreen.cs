@@ -106,10 +106,16 @@ namespace Noddsay.UI.Flow.Screens
         /// <summary>플레이어(0=1P … 3=4P)가 노를 한 번 저었어요. 모션 인식/키보드가 불러요.</summary>
         public void Stroke(int player)
         {
-            if (!IsSimulation || !running || player < 0 || player > 3) return;
+            TryStroke(player);
+        }
+
+        /// <summary>Returns whether this simulation actually accepted the stroke.</summary>
+        public bool TryStroke(int player)
+        {
+            if (!IsSimulation || !running || player < 0 || player > 3) return false;
             int team = MatchSession.TeamOf(player), side = player % 2;
             var s = state[team];
-            if (s.finishTime >= 0f) return;
+            if (s.finishTime >= 0f) return false;
             teams[team].KickOar(side);
             s.strokes++;
             if (s.pendingSide >= 0 && s.pendingSide != side && elapsed - s.pendingTime <= syncWindow)
@@ -125,6 +131,7 @@ namespace Noddsay.UI.Flow.Screens
                 s.pendingSide = side;
                 s.pendingTime = elapsed;
             }
+            return true;
         }
 
         /// <summary>SOS 긴급 탈출(두 사람이 X자세). 샌드박스에서는 멈춘 배를 다시 밀어줘요.</summary>

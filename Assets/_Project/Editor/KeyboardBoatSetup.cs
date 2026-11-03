@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Noddsay.EnvironmentSandbox;
 using Noddsay.Gameplay;
 using Noddsay.UI;
@@ -56,6 +57,12 @@ namespace Noddsay.Editor
             Scene scene = SceneManager.GetActiveScene();
             if (scene.path != TropicalRiverSandboxBuilder.ScenePath)
                 throw new InvalidOperationException("Open the TropicalRiverSandbox scene first.");
+            var vision = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VisionTeamBoatDriver>()).FirstOrDefault();
+            if (vision != null)
+            {
+                VisionRaceSetup.SetupRiverSandbox();
+                return;
+            }
             var boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
             if (boat == null)
             {

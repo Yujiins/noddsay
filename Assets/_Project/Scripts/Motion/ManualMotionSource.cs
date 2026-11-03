@@ -9,6 +9,7 @@ namespace Noddsay.Motion
         private readonly Func<long> captureClock;
         private readonly TrackingState[] tracking = { TrackingState.Lost, TrackingState.Lost, TrackingState.Lost, TrackingState.Lost };
         private readonly Dictionary<int, MotionRequest> requests = new Dictionary<int, MotionRequest>();
+        private readonly Dictionary<int, Dictionary<MotionCode, int>> teamGestureProgress = new Dictionary<int, Dictionary<MotionCode, int>>();
         private readonly RowState[] rows = new RowState[4];
         private long sequence;
         public RoundState Round { get; private set; } = RoundState.Ready;
@@ -23,7 +24,12 @@ namespace Noddsay.Motion
         {
             if (slot < 1 || slot > 4 || tracking[slot - 1] == state) return;
             tracking[slot - 1] = state;
-            if (state != TrackingState.Tracked) Row(slot, RowState.None);
+            if (state != TrackingState.Tracked)
+            {
+                Row(slot, RowState.None);
+                foreach (var r in requests.Values)
+                    if (r.playerSlot == 0 && (slot - 1) / 2 == (int)r.team) teamGestureProgress.Remove(r.requestId);
+            }
             TrackingChanged?.Invoke(new TrackingEvent { playerSlot = slot, state = state, confidence01 = state == TrackingState.Tracked ? 1 : 0, capturedAtMs = captureClock() });
         }
         private bool CanRow(int slot)
@@ -47,14 +53,16 @@ namespace Noddsay.Motion
         public void Request(MotionRequest request)
         {
             requests[request.requestId] = request;
+            teamGestureProgress.Remove(request.requestId);
             for (int slot = 1; slot <= 4; slot++) if (request.playerSlot > 0 ? request.playerSlot == slot : (slot - 1) / 2 == (int)request.team) Row(slot, RowState.None);
         }
-        public void Cancel(int requestId) => requests.Remove(requestId);
+        public void Cancel(int requestId) { requests.Remove(requestId); teamGestureProgress.Remove(requestId); }
         public void SetRound(RoundState state)
         {
             Round = state;
             if (state == RoundState.Start) return;
             requests.Clear();
+            teamGestureProgress.Clear();
             for (int slot = 1; slot <= 4; slot++) Row(slot, RowState.None);
         }
         public void DetectFirstRequestedGesture()
@@ -62,10 +70,48 @@ namespace Noddsay.Motion
             foreach (var r in requests.Values)
             {
                 var e = new GestureEvent { requestId = r.requestId, playerSlot = r.playerSlot, team = r.team, motionCode = r.motionCodes[0], confidence01 = 1, capturedAtMs = captureClock(), sequence = ++sequence };
-                requests.Remove(r.requestId);
+                Cancel(r.requestId);
                 GestureDetected?.Invoke(e);
                 return;
             }
+        }
+
+        /// <summary>Simulates one person's classified motion. Team requests need both people to enter the same motion.</summary>
+        public int DetectGesture(int playerSlot, MotionCode motionCode)
+        {
+            if (Round != RoundState.Start || playerSlot < 1 || playerSlot > 4 || GetTracking(playerSlot) != TrackingState.Tracked
+                || !Enum.IsDefined(typeof(MotionCode), motionCode)) return 0;
+            int completed = 0;
+            Team team = (Team)((playerSlot - 1) / 2);
+            // Gesture callbacks can cancel requests; iterate a snapshot and recheck each ID.
+            foreach (var request in new List<MotionRequest>(requests.Values))
+            {
+                if (!requests.TryGetValue(request.requestId, out var r) || r.playerSlot < 0 || r.playerSlot > 4
+                    || r.motionCodes == null || Array.IndexOf(r.motionCodes, motionCode) < 0) continue;
+                if (r.playerSlot > 0)
+                {
+                    if (r.playerSlot != playerSlot) continue;
+                }
+                else
+                {
+                    if (r.team != team || GetTracking((int)team * 2 + 1) != TrackingState.Tracked
+                        || GetTracking((int)team * 2 + 2) != TrackingState.Tracked) continue;
+                    if (!teamGestureProgress.TryGetValue(r.requestId, out var progress))
+                        teamGestureProgress.Add(r.requestId, progress = new Dictionary<MotionCode, int>());
+                    progress.TryGetValue(motionCode, out int mask);
+                    mask |= 1 << ((playerSlot - 1) % 2);
+                    progress[motionCode] = mask;
+                    if (mask != 3) continue;
+                }
+                Cancel(r.requestId);
+                completed++;
+                GestureDetected?.Invoke(new GestureEvent
+                {
+                    requestId = r.requestId, playerSlot = r.playerSlot, team = team, motionCode = motionCode,
+                    confidence01 = 1, capturedAtMs = captureClock(), sequence = ++sequence
+                });
+            }
+            return completed;
         }
     }
 }

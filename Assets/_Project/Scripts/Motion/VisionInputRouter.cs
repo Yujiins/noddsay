@@ -37,6 +37,8 @@ namespace Noddsay.Motion
         private void Update() { BindSource(); Core.StrokeDisplaySeconds = strokeDisplaySeconds; Core.Tick(); }
         public void SetRound(RoundState state) => Core.SetRound(state);
         public bool Request(MotionRequest request) => Core.Request(request);
+        public int AllocateRequestId() => Core.AllocateRequestId();
+        public void ReleasePlayerInput(int player) => Core.ReleasePlayerInput(player);
         public void Cancel(int requestId) => Core.Cancel(requestId);
         public void ReportApplied(int player, AppliedInput input, bool held) => Core.ReportApplied(player, input, held);
         public AppliedInput DisplayedInput(VisionPlayerState p) => Core.DisplayedInput(p);
@@ -46,6 +48,7 @@ namespace Noddsay.Motion
         public string ConnectionLabel()
         {
             if (!HasSource) return "IMotionSource 컴포넌트를 연결하세요";
+            if (Source is FakeMotionSource fake && !fake.HasValidKeyboardBindings) return "키 설정 없음/오류 · FakeMotionSource 참조 확인";
             string name = Source is FakeMotionSource ? "가짜 입력 · 카메라 인식 아님" : motionSource.GetType().Name;
             return name + " · " + Status.people + "명 · " + Status.fps.ToString("0") + "fps";
         }

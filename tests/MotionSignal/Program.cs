@@ -29,10 +29,20 @@ internal static class Program
     private static MotionRequest Request(int id, int slot = 1, Team team = Team.A, int ms = 3000) => new MotionRequest { requestId = id, playerSlot = slot, team = team, windowMs = ms, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } };
     private static int Main()
     {
-        try { Router(); Requests(); Fake(); }
+        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;
+    }
+    private static void ReleaseSeat()
+    {
+        using var core = new VisionInputCore(() => 0);
+        var source = new Probe(); core.SetSource(source); core.SetRound(RoundState.Start);
+        source.Row(1, RowState.Forward); source.Row(3, RowState.Backward);
+        core.ReportApplied(0, AppliedInput.Forward, true);
+        core.ReleasePlayerInput(0);
+        Check(core.Players[0].HeldRow == RowState.None && core.DisplayedInput(core.Players[0]) == AppliedInput.None
+            && core.Players[2].HeldRow == RowState.Backward, "passage release clears one seat without stopping another team");
     }
     private static void Router()
     {
@@ -93,6 +103,10 @@ internal static class Program
         float now = 0;
         using var core = new VisionInputCore(() => now);
         var source = new Probe(); core.SetSource(source); core.SetRound(RoundState.Start);
+        core.Request(Request(1));
+        int allocated = core.AllocateRequestId();
+        Check(allocated == 2 && core.AllocateRequestId() == 3, "request allocator skips active IDs and gives distinct IDs to motion consumers");
+        core.Cancel(1);
         int gestures = 0, expired = 0, strokes = 0;
         core.GestureReceived += e => gestures++;
         core.RequestExpired += id => expired++;
@@ -124,6 +138,55 @@ internal static class Program
         core.SetRound(RoundState.Start); core.Request(Request(12)); core.SetSource(new Probe());
         Check(core.PendingRequests == 0 && source.Cancelled.Contains(12), "source replacement cancels old source requests");
     }
+    private static void SimulatedGestures()
+    {
+        float now = 0;
+        var fake = new ManualMotionSource(() => (long)(now * 1000));
+        using var core = new VisionInputCore(() => now);
+        core.SetSource(fake); core.SetRound(RoundState.Start);
+        for (int slot = 1; slot <= 4; slot++) fake.SetTracking(slot, TrackingState.Tracked);
+        var detected = new List<GestureEvent>();
+        core.GestureReceived += detected.Add;
+        for (int slot = 1; slot <= 4; slot++) core.Request(Request(100 + slot, slot, (Team)((slot - 1) / 2)));
+        Check(fake.DetectGesture(1, MotionCode.Bow) == 1 && detected.Count == 1 && detected[0].playerSlot == 1
+            && core.PendingRequests == 3, "1P bow leaves partner and other team pending");
+        Check(fake.DetectGesture(1, MotionCode.Bow) == 0 && fake.DetectGesture(2, MotionCode.Eagle) == 0
+            && core.PendingRequests == 3, "repeated and unrequested motions do not complete another request");
+        Check(fake.DetectGesture(4, MotionCode.Bow) == 1 && detected[1].playerSlot == 4 && detected[1].team == Team.B
+            && core.PendingRequests == 2, "4P motion targets only team 2 right seat");
+        fake.DetectGesture(2, MotionCode.Bow); fake.DetectGesture(3, MotionCode.Bow);
+        Check(core.PendingRequests == 0 && detected.Count == 4, "all four seats independently complete their motion");
+        int id = 200;
+        foreach (MotionCode motion in Enum.GetValues(typeof(MotionCode)))
+        {
+            core.Request(new MotionRequest { requestId = ++id, playerSlot = 2, team = Team.A, motionCodes = new[] { motion }, windowMs = 1000 });
+            Check(fake.DetectGesture(2, motion) == 1 && detected[detected.Count - 1].motionCode == motion,
+                "simulated motion uses the shared contract: " + motion);
+        }
+        core.Request(new MotionRequest { requestId = 300, playerSlot = 0, team = Team.B,
+            motionCodes = new[] { MotionCode.Hula, MotionCode.Surprise }, windowMs = 3000 });
+        Check(fake.DetectGesture(1, MotionCode.Hula) == 0 && fake.DetectGesture(3, MotionCode.Hula) == 0
+            && fake.DetectGesture(3, MotionCode.Hula) == 0, "team request requires both of its participants");
+        Check(fake.DetectGesture(4, MotionCode.Surprise) == 0 && fake.DetectGesture(4, MotionCode.Hula) == 1
+            && detected[detected.Count - 1].playerSlot == 0 && detected[detected.Count - 1].team == Team.B,
+            "different team motion codes cannot be combined into one success");
+        core.Request(new MotionRequest { requestId = 301, playerSlot = 0, team = Team.A,
+            motionCodes = new[] { MotionCode.Fusion }, windowMs = 3000 });
+        fake.DetectGesture(1, MotionCode.Fusion);
+        fake.SetTracking(2, TrackingState.Lost); fake.SetTracking(2, TrackingState.Tracked);
+        Check(fake.DetectGesture(2, MotionCode.Fusion) == 0 && fake.DetectGesture(1, MotionCode.Fusion) == 1,
+            "tracking loss clears partial team gesture progress");
+        core.Request(Request(302)); fake.SetTracking(1, TrackingState.Lost);
+        Check(fake.DetectGesture(1, MotionCode.Bow) == 0, "lost seat cannot fake a detected motion");
+        fake.SetTracking(1, TrackingState.Tracked); now = 4; core.Tick();
+        Check(fake.DetectGesture(1, MotionCode.Bow) == 0, "expired request cannot be completed by a key");
+        core.Request(Request(303)); core.Cancel(303);
+        Check(fake.DetectGesture(1, MotionCode.Bow) == 0 && fake.DetectGesture(0, MotionCode.Bow) == 0
+            && fake.DetectGesture(5, MotionCode.Bow) == 0, "cancelled requests and invalid slots are ignored");
+        core.Request(Request(304)); core.SetRound(RoundState.End);
+        Check(fake.DetectGesture(1, MotionCode.Bow) == 0, "round end stops simulated gestures");
+    }
+
     private static void Fake()
     {
         float now = 0;
@@ -142,7 +205,7 @@ internal static class Program
         fake.Row(1, RowState.Forward); core.Request(Request(1)); fake.Stroke(1); fake.Stroke(2);
         Check(strokes == 3 && fake.GetRow(1) == RowState.None, "fake source suppresses rowing while a gesture is requested");
         fake.DetectFirstRequestedGesture(); fake.DetectFirstRequestedGesture();
-        Check(gestures == 1, "fake G-key helper resolves exactly one pending request");
+        Check(gestures == 1, "manual gesture helper resolves exactly one pending request");
         fake.Row(2, RowState.Forward); fake.SetTracking(2, TrackingState.Lost);
         Check(core.Players[1].HeldRow == RowState.None, "fake tracking loss emits input release");
         fake.SetTracking(2, TrackingState.Tracked);
