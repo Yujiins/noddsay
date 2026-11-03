@@ -40,6 +40,7 @@ namespace Noddsay.Gameplay
         private readonly RaycastHit[] hits = new RaycastHit[24];
 
         public Transform Target { get => target; set { target = value; boat = value != null ? value.GetComponent<KeyboardRowingBoat>() : null; } }
+        public float BoostFieldOfView { get; set; }
 
         private void Awake()
         {
@@ -80,7 +81,7 @@ namespace Noddsay.Gameplay
                 bool fallingFast = airborne && boat.Body.linearVelocity.y < -4f;
                 float boost = fallingFast ? fallFieldOfViewBoost : 0f;
                 fieldOfViewBoost = Mathf.Lerp(fieldOfViewBoost, boost, 1f - Mathf.Exp(-(fallingFast ? 5f : 3f) * Time.deltaTime));
-                lens.fieldOfView = baseFieldOfView + fieldOfViewBoost;
+                lens.fieldOfView = baseFieldOfView + fieldOfViewBoost + BoostFieldOfView;
             }
         }
 

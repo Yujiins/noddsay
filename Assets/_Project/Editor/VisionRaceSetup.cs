@@ -170,6 +170,7 @@ namespace Noddsay.Editor
             var follow = Ensure<BoatFollowCamera>(camera.gameObject);
             follow.Target = boat.transform;
             follow.enabled = true;
+            Ensure<BoostCameraEffect>(camera.gameObject).Configure(boat, RiverBoostSetup.GetSettings());
             Physics.SyncTransforms();
             follow.Snap();
         }
