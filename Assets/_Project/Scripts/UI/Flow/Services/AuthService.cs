@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 
@@ -23,12 +24,16 @@ namespace Noddsay.UI.Flow.Services
     {
         bool IsLoggedIn { get; }
         string DisplayName { get; }
-        Task<bool> TryRestoreAsync();
-        Task<AuthResult> LoginAsync(string id, string password, bool keepSignedIn);
-        Task<AuthResult> SocialLoginAsync(string provider);
-        Task<AuthResult> CheckIdAsync(string id);
-        Task<AuthResult> SignupAsync(SignupForm form);
-        Task LogoutAsync();
+        bool GoogleRegistrationRequired { get; }
+        string GoogleEmail { get; }
+        void ForgetGoogle();
+        Task<AuthResult> LinkGoogleAsync(string password, CancellationToken ct = default);
+        Task<bool> TryRestoreAsync(CancellationToken ct = default);
+        Task<AuthResult> LoginAsync(string id, string password, bool keepSignedIn, CancellationToken ct = default);
+        Task<AuthResult> SocialLoginAsync(string provider, CancellationToken ct = default);
+        Task<AuthResult> CheckIdAsync(string id, CancellationToken ct = default);
+        Task<AuthResult> SignupAsync(SignupForm form, CancellationToken ct = default);
+        Task LogoutAsync(CancellationToken ct = default);
     }
 
     /// <summary>
@@ -41,19 +46,23 @@ namespace Noddsay.UI.Flow.Services
         private readonly HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "admin", "noddsay" };
         private string user;
 
+        public bool GoogleRegistrationRequired => false;
+        public string GoogleEmail => null;
+        public void ForgetGoogle() { }
+        public Task<AuthResult> LinkGoogleAsync(string password, CancellationToken ct = default) => Task.FromResult(AuthResult.Fail("서버 모드에서 연결할 수 있어요."));
         public bool IsLoggedIn => user != null;
         public string DisplayName => user ?? "";
 
-        public Task<bool> TryRestoreAsync()
+        public Task<bool> TryRestoreAsync(CancellationToken ct = default)
         {
             string kept = PlayerPrefs.GetString(KeepKey, "");
             if (!string.IsNullOrEmpty(kept)) user = kept;
             return Task.FromResult(IsLoggedIn);
         }
 
-        public async Task<AuthResult> LoginAsync(string id, string password, bool keepSignedIn)
+        public async Task<AuthResult> LoginAsync(string id, string password, bool keepSignedIn, CancellationToken ct = default)
         {
-            await Task.Delay(250);
+            await Task.Delay(250, ct);
             if (string.IsNullOrWhiteSpace(id) || string.IsNullOrEmpty(password))
                 return AuthResult.Fail("아이디와 비밀번호를 입력해 주세요.");
             user = id.Trim();
@@ -61,30 +70,30 @@ namespace Noddsay.UI.Flow.Services
             return AuthResult.Ok(user + "님, 반가워요!");
         }
 
-        public async Task<AuthResult> SocialLoginAsync(string provider)
+        public async Task<AuthResult> SocialLoginAsync(string provider, CancellationToken ct = default)
         {
-            await Task.Delay(250);
+            await Task.Delay(250, ct);
             user = provider + " 사용자";
             return AuthResult.Ok(provider + " 간편 로그인 (샌드박스 가짜 로그인)");
         }
 
-        public async Task<AuthResult> CheckIdAsync(string id)
+        public async Task<AuthResult> CheckIdAsync(string id, CancellationToken ct = default)
         {
-            await Task.Delay(150);
+            await Task.Delay(150, ct);
             if (string.IsNullOrWhiteSpace(id) || id.Trim().Length < 4) return AuthResult.Fail("아이디는 4자 이상이에요.");
             return taken.Contains(id.Trim()) ? AuthResult.Fail("이미 쓰고 있는 아이디예요.") : AuthResult.Ok("사용할 수 있는 아이디예요.");
         }
 
-        public async Task<AuthResult> SignupAsync(SignupForm form)
+        public async Task<AuthResult> SignupAsync(SignupForm form, CancellationToken ct = default)
         {
-            await Task.Delay(300);
+            await Task.Delay(300, ct);
             if (taken.Contains(form.id)) return AuthResult.Fail("이미 쓰고 있는 아이디예요.");
             taken.Add(form.id);
             user = form.nickname;
             return AuthResult.Ok("가입 완료! 바로 로그인했어요.");
         }
 
-        public Task LogoutAsync()
+        public Task LogoutAsync(CancellationToken ct = default)
         {
             user = null;
             PlayerPrefs.DeleteKey(KeepKey);

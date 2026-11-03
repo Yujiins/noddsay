@@ -8,6 +8,7 @@
     <Compile Include="Program.cs" />
     <Compile Include="GoogleAuthChecks.cs" />
     <Compile Include="Local4ApiChecks.cs" />
+    <Compile Include="ProgressQueueChecks.cs" />
     <Compile Include="LiveLocal4Flow.cs" />
     <Reference Include="Newtonsoft.Json" Condition="'$(NewtonsoftPath)' != ''"><HintPath>$(NewtonsoftPath)</HintPath></Reference>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" Condition="'$(NewtonsoftPath)' == ''" />
