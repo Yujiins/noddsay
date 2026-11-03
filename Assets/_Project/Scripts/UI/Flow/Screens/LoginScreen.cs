@@ -1,5 +1,5 @@
 using System;
-using System.Threading.Tasks;
+using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,101 +7,103 @@ using UnityEngine.InputSystem;
 
 namespace Noddsay.UI.Flow.Screens
 {
-    /// <summary>02 로그인: 성공하면 04 캐릭터 선택, 계정이 없으면 03 회원가입.</summary>
     public sealed class LoginScreen : FlowScreen
     {
         public override FlowScreenId Id => FlowScreenId.Login;
-
-        public TMP_InputField idInput;
-        public TMP_InputField passwordInput;
+        public TMP_InputField idInput, passwordInput;
         public Toggle keepToggle;
-        public Button loginButton;
-        public Button findButton;
-        public Button googleButton;
-        public Button kakaoButton;
-        public Button ssafyButton;
-        public Button signupButton;
-        public Button backButton;
+        public Button loginButton, findButton, googleButton, kakaoButton, ssafyButton, signupButton, backButton;
         public TMP_Text message;
-
         private bool busy;
-        private int requestVersion;
-
         protected override void OnBind()
         {
             loginButton.onClick.AddListener(Login);
             passwordInput.onSubmit.AddListener(_ => Login());
-            findButton.onClick.AddListener(() => Flow.Toast("아이디·비밀번호 찾기는 가입한 이메일로 안내해요. (준비 중)"));
-            googleButton.onClick.AddListener(() => Social("구글"));
-            kakaoButton.onClick.AddListener(() => Social("카카오"));
-            ssafyButton.onClick.AddListener(() => Social("싸피"));
+            findButton.onClick.AddListener(Link);
+            googleButton.onClick.AddListener(Google);
+            kakaoButton.gameObject.SetActive(false); ssafyButton.gameObject.SetActive(false);
             signupButton.onClick.AddListener(() => Flow.Go(FlowScreenId.Signup));
-            backButton.onClick.AddListener(() => Flow.Go(FlowScreenId.Title));
+            backButton.onClick.AddListener(() => { Flow.Auth.ForgetGoogle(); Flow.Go(FlowScreenId.Title); });
+            var label=idInput.transform.parent.Find("IdLabel")?.GetComponent<TMP_Text>();
+            if(label) label.text="이메일";
+            if(idInput.placeholder is TMP_Text hint) hint.text="name@example.com";
+            idInput.contentType=TMP_InputField.ContentType.EmailAddress;
+            passwordInput.characterLimit=0;
         }
-
         public override void OnEnter()
         {
-            requestVersion++;
-            passwordInput.text = "";
-            message.text = "";
-            SetBusy(false);
-            idInput.Select();
+            passwordInput.text=""; message.text=""; SetBusy(false);
+            if(Flow.Auth.GoogleRegistrationRequired)
+            {
+                idInput.text=Flow.Auth.GoogleEmail;
+                message.text="기존 이메일 계정으로 로그인한 뒤 비밀번호를 다시 입력하고 Google 연결을 눌러 주세요.";
+            }
+            RefreshLink(); idInput.Select();
         }
-
-        public override void OnExit()
-        {
-            requestVersion++;
-            passwordInput.text = "";
-        }
-
+        public override void OnExit() { passwordInput.text=""; }
         private void Update()
         {
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
-                Flow.Go(FlowScreenId.Title);
+            { Flow.Auth.ForgetGoogle(); Flow.Go(FlowScreenId.Title); }
         }
-
+        private void RefreshLink()
+        {
+            findButton.gameObject.SetActive(Flow.Auth.GoogleRegistrationRequired);
+            findButton.GetComponentInChildren<TMP_Text>().text="Google 계정 연결";
+            findButton.interactable=!busy && Flow.Auth.IsLoggedIn;
+        }
         private async void Login()
         {
-            if (busy) return;
-            if (string.IsNullOrWhiteSpace(idInput.text)) { message.text = "아이디를 입력해 주세요."; idInput.Select(); return; }
-            if (string.IsNullOrEmpty(passwordInput.text)) { message.text = "비밀번호를 입력해 주세요."; passwordInput.Select(); return; }
-            await Authenticate(() => Flow.Auth.LoginAsync(idInput.text.Trim(), passwordInput.text, keepToggle.isOn));
+            if(busy) return;
+            var token=ScreenToken; SetBusy(true);
+            try
+            {
+                var result=await Flow.Auth.LoginAsync(idInput.text,passwordInput.text,keepToggle.isOn,token);
+                if(!IsCurrent(token)) return;
+                passwordInput.text="";
+                if(result.ok && Flow.Auth.GoogleRegistrationRequired)
+                    message.text="이메일 로그인 완료. 비밀번호를 다시 입력하고 Google 계정 연결을 눌러 주세요.";
+                else Done(result);
+            }
+            catch(OperationCanceledException) { }
+            finally { if(IsCurrent(token)) { SetBusy(false); RefreshLink(); } }
         }
-
-        private async void Social(string provider)
+        private async void Google()
         {
-            if (busy) return;
-            await Authenticate(() => Flow.Auth.SocialLoginAsync(provider));
+            if(busy) return;
+            var token=ScreenToken; SetBusy(true);
+            try
+            {
+                if(Flow.useServerAuth) Noddsay.Core.AppSession.KeepLogin=keepToggle.isOn;
+                var result=await Flow.Auth.SocialLoginAsync("구글",token);
+                if(!IsCurrent(token)) return;
+                if(result.ok && Flow.Auth.GoogleRegistrationRequired) Flow.Go(FlowScreenId.Signup);
+                else Done(result);
+            }
+            catch(OperationCanceledException) { if(IsCurrent(token)) message.text="Google 로그인이 취소됐어요. 다시 시도해 주세요."; }
+            finally { if(IsCurrent(token)) SetBusy(false); }
         }
-
-        private async Task Authenticate(Func<Task<Services.AuthResult>> request)
+        private async void Link()
         {
-            int version = ++requestVersion;
-            SetBusy(true);
-            Services.AuthResult result;
-            try { result = await request(); }
-            catch (Exception) { result = Services.AuthResult.Fail("연결하지 못했어요. 잠시 후 다시 시도해 주세요."); }
-            if (!this || !isActiveAndEnabled || version != requestVersion) return;
-            SetBusy(false);
-            Done(result);
+            if(busy || !Flow.Auth.IsLoggedIn || !Flow.Auth.GoogleRegistrationRequired) return;
+            var token=ScreenToken; SetBusy(true);
+            try { var result=await Flow.Auth.LinkGoogleAsync(passwordInput.text,token); if(IsCurrent(token)) Done(result); }
+            catch(OperationCanceledException) { }
+            finally { if(IsCurrent(token)) { passwordInput.text=""; SetBusy(false); RefreshLink(); } }
         }
-
         private void Done(Services.AuthResult result)
         {
-            if (!this || !gameObject.activeInHierarchy) return;
-            message.text = result.ok ? "" : result.message;
-            if (!result.ok) return;
-            Flow.Toast(result.message);
-            Flow.Match.ResetPicks();
-            Flow.Go(FlowScreenId.CharacterSelect);
+            message.text=result.ok ? "" : result.message;
+            if(!result.ok) return;
+            Flow.Match.ResetPicks(); Flow.Go(FlowScreenId.CharacterSelect);
         }
-
         private void SetBusy(bool value)
         {
-            busy = value;
-            loginButton.interactable = googleButton.interactable = kakaoButton.interactable = ssafyButton.interactable = !value;
-            idInput.interactable = passwordInput.interactable = keepToggle.interactable = signupButton.interactable = findButton.interactable = !value;
-            if (value) message.text = "확인하는 중…";
+            busy=value;
+            loginButton.interactable=googleButton.interactable=signupButton.interactable=!value;
+            idInput.interactable=passwordInput.interactable=keepToggle.interactable=!value;
+            if(value) message.text="확인하는 중… (처음으로를 누르면 취소)";
+            RefreshLink();
         }
     }
 }

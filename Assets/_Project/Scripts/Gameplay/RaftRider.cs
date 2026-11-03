@@ -57,10 +57,17 @@ namespace Noddsay.Gameplay
 
         private void Start() => BindAnimator();
 
+        public void RefreshCharacter() => BindAnimator();
+
         private void BindAnimator()
         {
             if (boat == null) boat = GetComponentInParent<KeyboardRowingBoat>();
             paddleGrip = null;
+            spine = chest = head = leftUpperArm = rightUpperArm = leftLowerArm = rightLowerArm = null;
+            System.Array.Clear(upperLegs, 0, upperLegs.Length);
+            System.Array.Clear(lowerLegs, 0, lowerLegs.Length);
+            System.Array.Clear(feet, 0, feet.Length);
+            System.Array.Clear(toes, 0, toes.Length);
             animator = GetComponentInChildren<Animator>();
             if (animator == null) return;
             var characterPose = animator.GetComponent<RowerCharacterPose>();

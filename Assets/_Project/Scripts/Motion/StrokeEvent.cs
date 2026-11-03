@@ -5,7 +5,7 @@ namespace Noddsay.Motion
     public enum OarSide { Left, Right }
     public enum StrokeDirection { Forward, Backward }
 
-    // Local camera -> game event for the two-player desktop MVP.
+    // Local IMotionSource -> game event for four player slots (motion contract v0.1).
     // Camera frames and raw photos are not part of a motion event.
     [Serializable]
     public sealed class StrokeEvent
@@ -16,7 +16,7 @@ namespace Noddsay.Motion
         // Calibrated motion intensity [0, 1], not measured physical force.
         public float intensity01;
         public float confidence01;
-        // Monotonic capture clock, not a wall clock or server timestamp.
+        // Camera frame capture time: Time.realtimeSinceStartupAsDouble * 1000 (not arrival time).
         public long capturedAtMs;
         public long sequence;
     }

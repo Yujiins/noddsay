@@ -1,6 +1,8 @@
 > 로컬 4인 전환 이후 최초 가입은 `displayName`을 전송하고 팀을 만들지 않는다. [현재 계약](../api/local4-api-contract.md)이 이전 팀명 설명보다 우선한다. Google Cloud 설정·PKCE·연결 정책은 유지한다.
 
-# Google 로그인 · Windows Unity
+# Google 로그인 · Windows Unity (과도기 Desktop 방식)
+
+> 2026-11-02 확정한 **웹 로그인 → 설치된 Unity 앱 실행** 구조는 [웹 인증 안내](web-auth-guide.md)를 따른다. 이 문서의 Desktop Client ID·loopback은 기존 앱 호환용이다. 새 웹에는 별도 Web OAuth 클라이언트를 사용한다.
 
 - Story: S15P31A206-126
 - 기반: 최신 `develop` `a3aba99`에서 생성한 `feature/S15P31A206-126-be-google-login`

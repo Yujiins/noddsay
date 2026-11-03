@@ -19,8 +19,6 @@ namespace Noddsay.Gameplay
         public enum StrokeDirection { Forward, Backward }
 
         [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
-        [SerializeField, Tooltip("Off when another script (split-screen race, motion input) drives TryStroke/TryEscape, so the shared keys do not move every boat.")]
-        private bool keyboardInput = true;
         [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
@@ -86,6 +84,9 @@ namespace Noddsay.Gameplay
         private float oarFeather = 55f;
         [SerializeField] private Transform leftOar;
         [SerializeField] private Transform rightOar;
+        [Header("Input")]
+        [SerializeField, Tooltip("Development keyboard (A/D forward, Z/C back, S duck, E escape, R restart). VisionTeamBoatDriver disables it while an IMotionSource is active to avoid duplicate input.")]
+        private bool keyboardControl = true;
 
         /// <summary>
         /// Angles of one oar relative to its rest pose: sweep along the hull (+ towards the bow),
@@ -130,7 +131,20 @@ namespace Noddsay.Gameplay
         private const int RouteCheckpointCount = 20;
 
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
-        public bool KeyboardInput { get => keyboardInput; set => keyboardInput = value; }
+        /// <summary>Whether the development keyboard moves this boat. Turning it off releases a duck the keyboard was holding.</summary>
+        public bool KeyboardControl
+        {
+            get => keyboardControl;
+            set
+            {
+                keyboardControl = value;
+                if (value || !keyboardDucking) return;
+                keyboardDucking = false;
+                SetDucking(OarSide.Left, false);
+                SetDucking(OarSide.Right, false);
+            }
+        }
+        public bool KeyboardInput { get => KeyboardControl; set => KeyboardControl = value; }
         public int LeftStrokes { get; private set; }
         public int RightStrokes { get; private set; }
         /// <summary>Backward strokes per rower; they are included in the stroke totals above.</summary>
@@ -221,7 +235,7 @@ namespace Noddsay.Gameplay
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboardInput)
+            if (keyboard != null && keyboardControl)
             {
                 if (keyboard.rKey.wasPressedThisFrame) Restart();
                 if (keyboard.eKey.wasPressedThisFrame) TryEscape();

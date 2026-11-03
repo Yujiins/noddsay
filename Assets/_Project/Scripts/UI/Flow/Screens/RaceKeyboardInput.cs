@@ -24,7 +24,7 @@ namespace Noddsay.UI.Flow.Screens
 
         private void Update()
         {
-            if (!race || !race.Running) return;
+            if (!race || !race.Running || !race.IsSimulation) return;
             var kb = Keyboard.current;
             if (kb != null)
             {

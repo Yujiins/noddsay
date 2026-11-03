@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Noddsay.EnvironmentSandbox;
 using Noddsay.Gameplay;
 using Noddsay.UI;
@@ -42,8 +43,17 @@ namespace Noddsay.Editor
             Transform markers = FindMarkers(scene);
             if (markers == null) throw new InvalidOperationException("No course marker group exists; rebuild the tropical river first.");
             BuildRouteItemBoxes(markers);
-            KeyboardRowingBoat boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
-            if (boat != null) EnsureBoatBindings(boat, Camera.main);
+            var vision = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VisionTeamBoatDriver>()).SingleOrDefault();
+            if (vision != null)
+            {
+                // Item tools must not reattach a full-screen, single-team HUD to a split camera.
+                for (int team = 0; team < 2; team++) EnsureBoatBindings(vision.BoatOf(team), null);
+            }
+            else
+            {
+                var boat = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<KeyboardRowingBoat>()).SingleOrDefault();
+                if (boat != null) EnsureBoatBindings(boat, Camera.main);
+            }
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Debug.Log("ROUTE_ITEM_BOXES_READY count=" + CountBoxes(markers));

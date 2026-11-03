@@ -84,6 +84,12 @@ namespace Noddsay.Editor
             switch (command)
             {
                 case "state": return State();
+                case "disable-automation": SetEnabled(false); return "session file automation disabled";
+                case "prepare-rowers": RowerCatalogBuilder.Prepare(); return "rower catalog prepared; Artifacts/Vision179/characters.txt";
+                case "setup-vision-race": VisionRaceSetup.SetupRiverSandbox(); return State();
+                case "review-vision-race": VisionRaceReview.Run(); return "review started; Artifacts/Vision179/review.txt";
+                case "vision-report": return VisionRaceReview.Describe();
+                case "check-live-keyboard": VisionLiveKeyboardCheck.Run(); return "checking loaded-scene keyboard; Artifacts/Vision179/loaded-scene-keyboard.txt";
                 case "rebuild-cave": TropicalRiverSandboxBuilder.RebuildCaveOnly(); return State();
                 case "cave-review": CaveVisualReview.Run(); return "Cave Play-mode capture started; Builds/CaveReview/report.txt";
                 case "course-report": return CourseReport();

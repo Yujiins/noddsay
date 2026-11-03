@@ -22,7 +22,7 @@
 | S·K | 1팀·2팀 숙이기 |
 | Esc | 설정 열기·닫기 |
 
-1P·3P는 왼쪽 노, 2P·4P는 오른쪽 노를 사용한다. 카메라 카드의 선 그림은 따라 할 동작 가이드이며 실제 인식 결과 골격이 아니다. 웹캠 영상은 설정에서 켠 경우에만 로컬 미리보기에 표시한다.
+1P·3P는 왼쪽 노, 2P·4P는 오른쪽 노를 사용한다. 카메라 카드의 풍선 인형은 따라 할 동작 가이드이며 실제 인식 결과 골격이 아니다. 웹캠 영상은 설정에서 켠 경우에만 로컬 미리보기에 표시한다.
 
 ## 리소스 구조
 
@@ -79,7 +79,9 @@ UI는 이미지 한 장에 투명 버튼을 얹은 구조가 아니다. 텍스�
 
 ## 검증과 버전
 
-시작화면은 `NodleihiAnimatedTitle`이 최종 8종 중 투구·보라머리와 파랑·돼지 캐릭터를 두 뗏목에 올리고, 나머지 네 캐릭터는 양쪽 나무·바위 위에 배치해 렌더한다. 강변 캐릭터는 손을 흔들고 몸을 움직인다. 깨끗한 MenuRiver 배경 위에 별도 카메라/RenderTexture를 합성하며, 노·상체·뗏목 흔들림, 노 주변 물보라, 포말과 흐르는 수면을 실시간 재생한다. 로고와 시작·랭킹·설정 버튼은 기존 uGUI를 사용한다. 페이지를 나가면 촬영 공간·입자·렌더 텍스처를 해제하고 다시 들어오면 생성한다. `Art/UI/Nodleihi/TitleWater.shader`는 이 화면 전용으로 실제 레이스 맵 재질은 바꾸지 않는다.
+시작화면은 `NodleihiTitleVideo`가 `Art/UI/Nodleihi/Video/TitleMotion.mp4`를 반복 재생한다. 버튼과 입력은 uGUI로 연결하며 페이지 이탈 시 영상 재생을 중지한다. 실시간 3D 대안인 `NodleihiAnimatedTitle`과 전용 수면 셰이더도 보관하지만, 현재 적용 버전은 승인된 MP4다.
+
+결과 화면은 실제 우승팀의 선택 캐릭터 2종을 뗏목에 배치한다. `NodleihiVictoryStage`가 `SharedVictoryTrophy` 프리팹 하나를 생성하며, `NodleihiVictoryDance`가 전신 동작과 양쪽 손잡이 IK를 제어한다. 짧은 팔 캐릭터에도 손잡이가 닿도록 위치·높이를 보정한다. 화면 이탈 시 캐릭터·트로피·촬영 카메라·렌더 텍스처를 해제한다.
 
 캐릭터 선택 촬영 공간은 `DontSaveInEditor`로 생성한다. Play 시작 시 과거 도메인 재로드로 남은 invalid-scene 촬영 공간만 정리하여 1P에 고정 캐릭터가 겹치는 현상을 방지한다.
 
@@ -89,4 +91,6 @@ UI는 이미지 한 장에 투명 버튼을 얹은 구조가 아니다. 텍스�
 
 `Validate All Character Seats`는 8종을 양쪽 좌석에 배치해 대기·노 젓기·숙이기의 양손과 노 손잡이 오차를 검사한다. 결과는 `output/unity-nodleihi/character-seat-validation.json`에 저장한다.
 
-작업 브랜치는 `codex/nodleihi-sandbox`이며 2026-11-03 최신 `origin/develop`의 `06a1735`까지 fast-forward했다. 기존 미커밋 변경 사항은 유지했으며 커밋·푸시는 수행하지 않았다. 통합 전 tracked 변경 패치와 충돌한 폴더 메타데이터는 `output/unity-nodleihi/integration-20261103`에 백업했다. 최신 develop의 모션 계약은 Unity C# 이벤트 방식이며, 기존 샌드박스 JSON 어댑터는 아직 이 새 계약으로 전환하지 않았다.
+2026-11-03 통합: `feature/S15P31A206-149-fe-nodleihi-ui-flow`에 최신 `origin/develop`의 `72be091`을 병합했다. 기존 UIFlow의 API 인증 취소·콘텐츠·모션 연동을 유지하고 RiverStage 연출을 결합했다. `KeyboardInput`은 동료 코드의 `KeyboardControl`에 위임하므로 두 입력 경로가 같은 스위치를 사용한다. 새로운 샌드박스의 JSON 모션 어댑터는 develop의 C# 이벤트/CameraMotionSource 계약에 자동 연결되지 않으며 후속 통합이 필요하다.
+
+같은 날짜 병합 후 Play Mode 검사 135개가 통과했다. 실제 USB/네트워크 카메라, 서버 인증, 전체 코스 완주 및 배포 빌드는 검증 범위에 포함하지 않았다. 에디터 PlayMode 패키지에서 `DefaultScenario` 상태 assertion 1건이 발생했지만 검사 자체는 완료됐다. 결과와 검토용 화면은 `docs/development/evidence/nodleihi149`에 기록했다.

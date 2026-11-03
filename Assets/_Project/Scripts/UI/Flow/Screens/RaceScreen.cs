@@ -68,6 +68,7 @@ namespace Noddsay.UI.Flow.Screens
         private bool River => riverActive;
         private bool RiverReady => stage != null && stage.IsLoaded && stage.Boats[0] && stage.Boats[1];
 
+        public bool IsSimulation => Flow.IsSimulation;
         public bool Running => running;
         public float Elapsed => elapsed;
         public float ProgressOf(int team) => state[team].progress;
@@ -88,7 +89,7 @@ namespace Noddsay.UI.Flow.Screens
 
         public override void OnEnter()
         {
-            Flow.Match.EnsurePicks(); // 샌드박스에서 F8로 바로 왔을 때
+            if(!Flow.useServerAuth) Flow.Match.EnsurePicks(); // 샌드박스에서 F8로 바로 왔을 때
             stage = Flow.Stage;
             riverActive = false;
             if (stage != null && !stage.IsLoaded && !stage.IsLoading) StartCoroutine(stage.LoadRoutine());
@@ -131,14 +132,20 @@ namespace Noddsay.UI.Flow.Screens
         /// <summary>플레이어(0=1P … 3=4P)가 노를 한 번 저었어요. 모션 인식/키보드가 불러요.</summary>
         public void Stroke(int player)
         {
-            if (!running || player < 0 || player > 3) return;
+            TryStroke(player);
+        }
+
+        /// <summary>Returns whether this simulation actually accepted the stroke.</summary>
+        public bool TryStroke(int player)
+        {
+            if (!IsSimulation || !running || player < 0 || player > 3) return false;
             int team = MatchSession.TeamOf(player), side = player % 2;
             var s = state[team];
-            if (s.finishTime >= 0f) return;
+            if (s.finishTime >= 0f) return false;
             if (River)
             {
                 var oar = side == 0 ? KeyboardRowingBoat.OarSide.Left : KeyboardRowingBoat.OarSide.Right;
-                if (!stage.Boats[team].TryStroke(oar)) return; // 쿨타임·기절 중이면 박자로 치지 않아요
+                if (!stage.Boats[team].TryStroke(oar)) return false; // 쿨타임·기절 중이면 박자로 치지 않아요
             }
             teams[team].KickOar(side);
             s.strokes++;
@@ -155,12 +162,13 @@ namespace Noddsay.UI.Flow.Screens
                 s.pendingSide = side;
                 s.pendingTime = elapsed;
             }
+            return true;
         }
 
         /// <summary>SOS 긴급 탈출(두 사람이 X자세). 샌드박스에서는 멈춘 배를 다시 밀어줘요.</summary>
         public void Sos(int team)
         {
-            if (!running) return;
+            if (!IsSimulation || !running) return;
             var s = state[team];
             if (River)
             {
@@ -175,6 +183,7 @@ namespace Noddsay.UI.Flow.Screens
         /// <summary>샌드박스: 두 팀을 결승선 바로 앞으로 옮겨요.</summary>
         public void JumpNearFinish()
         {
+            if(!IsSimulation) return;
             if (River) { Flow.Toast("실제 맵에서는 건너뛰기를 쓸 수 없어요 (체크포인트를 순서대로 지나야 해요)"); return; }
             foreach (var s in state) if (s.finishTime < 0f) s.progress = Mathf.Max(s.progress, .9f);
         }
@@ -200,7 +209,7 @@ namespace Noddsay.UI.Flow.Screens
 
         private void Update()
         {
-            if (!running) return;
+            if (!IsSimulation || !running) return;
             if (!riverActive && RiverReady) ActivateRiver();
             float dt = Time.deltaTime;
             elapsed += dt;
@@ -296,7 +305,7 @@ namespace Noddsay.UI.Flow.Screens
         {
             var s = state[team];
             string item = s.items[slot];
-            if (!running || string.IsNullOrEmpty(item)) return;
+            if (!IsSimulation || !running || string.IsNullOrEmpty(item)) return;
             s.items[slot] = null;
             teams[team].SetItem(slot, null);
             int other = 1 - team;
@@ -314,7 +323,7 @@ namespace Noddsay.UI.Flow.Screens
 
         private void CheckPhoto()
         {
-            if (nextPhoto >= photoZones.Length) return;
+            if (Flow.Match.photos.Count>0 || nextPhoto >= photoZones.Length) return;
             float leader = Mathf.Max(state[0].progress, state[1].progress);
             if (leader < photoZones[nextPhoto]) return;
             string zone = nextPhoto < photoZoneNames.Length ? photoZoneNames[nextPhoto] : "사진 구간";
@@ -360,7 +369,16 @@ namespace Noddsay.UI.Flow.Screens
         private IEnumerator GoResult()
         {
             yield return new WaitForSeconds(1.4f);
-            Flow.Go(FlowScreenId.Result);
+            Flow.EndRound(true);
+        }
+
+        // Real gameplay supplies HUD state; this does not infer a finish or submit progress.
+        public void SetGameState(int team,float progress,float speed,float elapsedSeconds,int combo,bool boosting)
+        {
+            if(IsSimulation || !running || team<0 || team>1 || float.IsNaN(progress) || float.IsInfinity(progress)) return;
+            state[team].progress=Mathf.Clamp01(progress); state[team].velocity=Mathf.Max(0,speed);
+            state[team].combo=Mathf.Clamp(combo,0,comboMax); state[team].boostTimer=boosting ? 1f : 0f;
+            elapsed=Mathf.Max(0,elapsedSeconds); UpdateHud();
         }
 
         private int Leader()

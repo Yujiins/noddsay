@@ -32,7 +32,7 @@ namespace Noddsay.Networking
         public async Task<User> LoginAsync(LoginRequest request, CancellationToken ct = default)
         {
             await gate.WaitAsync(ct).ConfigureAwait(false);
-            try { Clear(); Set(await auth.LoginAsync(request, ct).ConfigureAwait(false)); return CurrentUser; }
+            try { Clear(); var result = await auth.LoginAsync(request, ct).ConfigureAwait(false); ct.ThrowIfCancellationRequested(); Set(result); return CurrentUser; }
             finally { gate.Release(); }
         }
         public async Task<bool> RestoreAsync(CancellationToken ct = default)
@@ -43,7 +43,7 @@ namespace Noddsay.Networking
                 string token = store.Load();
                 if (token == null) return false;
                 Clear(); // A persisted token is single-use; never retain it across an ambiguous refresh.
-                try { Set(await auth.RefreshAsync(token, ct).ConfigureAwait(false)); return true; }
+                try { var result = await auth.RefreshAsync(token, ct).ConfigureAwait(false); ct.ThrowIfCancellationRequested(); Set(result); return true; }
                 catch (ApiException e) when (e.StatusCode == 401 || e.StatusCode == 403) { return false; }
             }
             finally { gate.Release(); }

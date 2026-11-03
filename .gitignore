@@ -16,6 +16,7 @@
 /.idea/
 *.csproj
 !/tests/UnityApi/UnityApi.Tests.csproj
+!/tests/MotionSignal/MotionSignal.Tests.csproj
 *.sln
 *.slnx
 *.user

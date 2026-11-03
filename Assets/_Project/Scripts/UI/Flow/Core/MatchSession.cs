@@ -20,6 +20,7 @@ namespace Noddsay.UI.Flow
         public const int CharacterCount = 8;
 
         /// <summary>플레이어(0=1P … 3=4P)가 고른 캐릭터 번호(0~7). -1이면 아직 안 고름.</summary>
+        public readonly string[] characterIds = new string[4];
         public readonly int[] picks = { -1, -1, -1, -1 };
         public string mapId = "river";
         public string mapName = "강";
@@ -47,7 +48,7 @@ namespace Noddsay.UI.Flow
             return -1;
         }
 
-        public void ResetPicks() { for (int i = 0; i < PlayerCount; i++) picks[i] = -1; }
+        public void ResetPicks() { for (int i = 0; i < PlayerCount; i++) { picks[i] = -1; characterIds[i] = null; } }
 
         /// <summary>샌드박스에서 중간 화면으로 바로 건너뛸 때 빈 자리를 채워요.</summary>
         public void EnsurePicks()

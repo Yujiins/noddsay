@@ -24,7 +24,16 @@ namespace Noddsay.Gameplay
         [SerializeField] private Color passedColor = new Color(0.35f, 0.95f, 0.5f, 0.4f);
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        [SerializeField, Tooltip("Shared course preview focus. Split races assign team 1 explicitly; per-team progress belongs in each team's HUD.")]
         private KeyboardRowingBoat boat;
+        private bool subscribed;
+        public KeyboardRowingBoat FocusBoat => boat;
+        public void SetFocusBoat(KeyboardRowingBoat value)
+        {
+            Unsubscribe();
+            boat = value;
+            if (Application.isPlaying && isActiveAndEnabled) Subscribe();
+        }
         private MaterialPropertyBlock block;
         private float highlightUntil = -100f;
 
@@ -47,14 +56,24 @@ namespace Noddsay.Gameplay
         private void OnDisable()
         {
             Instances.Remove(this);
-            if (boat != null) boat.Respawned -= OnRespawned;
-            boat = null;
+            Unsubscribe();
         }
 
         private void Subscribe()
         {
-            boat = FindAnyObjectByType<KeyboardRowingBoat>();
-            if (boat != null) boat.Respawned += OnRespawned;
+            if (subscribed) return;
+            if (boat == null)
+            {
+                var boats = FindObjectsByType<KeyboardRowingBoat>(FindObjectsSortMode.None);
+                if (boats.Length == 1) boat = boats[0];
+            }
+            if (boat != null) { boat.Respawned += OnRespawned; subscribed = true; }
+        }
+
+        private void Unsubscribe()
+        {
+            if (subscribed && boat != null) boat.Respawned -= OnRespawned;
+            subscribed = false;
         }
 
         private void OnRespawned(string reason, int checkpoint)

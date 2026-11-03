@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure C# v0.1 contract/router tests; no Unity, JSON, ports or external packages. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9</LangVersion><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>Noddsay.Tests.MotionSignal</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/_Project/Scripts/Motion/StrokeEvent.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/MotionMessages.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/IMotionSource.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/ManualMotionSource.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/VisionPlayerState.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/VisionInputCore.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/HeldRowRepeater.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

@@ -34,10 +34,10 @@ namespace Noddsay.UI.Flow.Editor
         [MenuItem(Menu + "Build Sandbox (프리팹 + 씬 만들기)", false, 10)]
         public static void Build()
         {
-            if (Directory.Exists(PrefabDir) && Directory.GetFiles(PrefabDir, "*.prefab").Length > 0 &&
+            if (!Application.isBatchMode && Directory.Exists(PrefabDir) && Directory.GetFiles(PrefabDir, "*.prefab").Length > 0 &&
                 !EditorUtility.DisplayDialog("UI Flow 샌드박스", "Prefabs/UI/Screens 프리팹을 새로 그려서 덮어써요.\n프리팹에서 직접 고친 내용은 사라져요. 계속할까요?", "덮어쓰기", "취소"))
                 return;
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
             LoadAssets();
             LoadArt();
@@ -75,13 +75,17 @@ namespace Noddsay.UI.Flow.Editor
             stage.raftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Boats/KeyboardRaft.prefab");
             flow.riverStage = stage;
             flow.useRiverMap = stage.raftPrefab && File.Exists(stage.scenePath);
+            flow.useServerAuth = false;
+            flow.apiUrl = "http://localhost:8080/api/v1";
+            flow.simulateGameplay = true;
+            flow.sandboxShortcuts = false;
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             Selection.activeGameObject = flowGo;
             Debug.Log("[UIFlow] 샌드박스 완성: " + ScenePath + "  (프리팹 " + screens.Count + "개 → " + PrefabDir + ")");
-            EditorUtility.DisplayDialog("UI Flow 샌드박스", "Sandbox_UIFlow 씬과 화면 프리팹 9개를 만들었어요.\n▶ Play를 누르면 00 스플래시부터 시작해요.\n\n[ / ] 이전·다음 화면, F1~F9 바로 이동", "좋아요");
+            if (!Application.isBatchMode) EditorUtility.DisplayDialog("UI Flow 샌드박스", "Sandbox_UIFlow 씬과 화면 프리팹 9개를 만들었어요.\n▶ Play를 누르면 00 스플래시부터 시작해요.\n\n모의 인증 + 모의 경기. API 테스트는 로컬 서버 주소와 useServerAuth를 직접 설정하세요.", "좋아요");
         }
 
         [MenuItem(Menu + "Open Sandbox Scene", false, 11)]
@@ -495,6 +499,7 @@ namespace Noddsay.UI.Flow.Editor
             guide.raycastTarget = false;
             s.cameraToggle = Btn(camCard, "CameraToggle", "", 8, 208, 344, 34, Style.Dark, 15, 10);
             s.cameraToggleLabel = Fill(Label(s.cameraToggle.transform, "Label", "카메라 끄기", 0, 0, 344, 34, 15, White, TextAlignmentOptions.Center, BodyBold));
+            s.backButton = Btn(root, "BackButton", "← 맵 다시 고르기", 24, 648, 250, 44, Style.Light, 18);
             return s;
         }
 

@@ -59,6 +59,7 @@ C# 파일은 `Scripts`의 담당 영역에, 이미지·모델·음원은 각각 
 | `Scripts/Core/GameRules.cs` | 인원과 준비·보정·튜토리얼·긴급 탈출 시간의 데이터 구조와 기본값을 정의한다. 설정 항목을 추가할 때 수정한다. |
 | `Settings/GameRules.asset` | Inspector에서 규칙 값을 조정하는 설정 데이터다. 팀과 공유할 값 변경은 `.asset` 파일을 함께 커밋한다. |
 | `Scripts/Motion/StrokeEvent.cs` | 1차 로컬 입력 DTO. playerSlot·direction·intensity01·confidence01·capturedAtMs·sequence를 제공한다. 카메라 인식·슬롯 배정과 게임 적용 콜백은 별도 구현한다. |
+| `Scripts/Motion/VisionInputRouter.cs` 등 | Unity 내부 IMotionSource C# 이벤트 수신·가짜 입력·1P~4P 배정과 팀 보트 연결(`Gameplay/VisionTeamBoatDriver.cs`), 팀 카메라 HUD(`UI/VisionInputHud.cs`). 사용법은 [비전 입력 기반 보트 조작 연동](vision-boat-control.md). |
 | `Scripts/Networking/` | HTTP·인증 세션·기능별 API 및 GameSessionClient. [연동 안내](unity-api-guide.md)에 호출 순서와 로그 수집 예시가 있다. |
 | `Editor/ProjectSetup.cs` | `noddsay` 메뉴로 초기 폴더·설정·시작 씬 구성과 Windows 64비트 빌드를 실행하는 Editor 전용 도구다. |
 

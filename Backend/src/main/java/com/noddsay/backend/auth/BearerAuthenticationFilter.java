@@ -30,7 +30,8 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
-        return ("POST".equals(request.getMethod()) && PUBLIC_AUTH_PATHS.contains(path))
+        if ("POST".equals(request.getMethod()) && path.matches("/api/v1/auth/desktop/launches/[^/]+/(bind|exchange)")) return true;
+        return path.startsWith(WebAuthPolicy.PREFIX) || ("POST".equals(request.getMethod()) && PUBLIC_AUTH_PATHS.contains(path))
                 || ("GET".equals(request.getMethod()) && Set.of("/actuator/health", "/actuator/health/liveness",
                         "/actuator/health/readiness", "/api/v1/client-releases/latest").contains(path));
     }

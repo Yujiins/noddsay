@@ -21,7 +21,9 @@ public class AuthRequestFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         return !"POST".equals(request.getMethod())
                 || !(BearerAuthenticationFilter.PUBLIC_AUTH_PATHS.contains(request.getServletPath())
-                     || "/api/v1/auth/google/link".equals(request.getServletPath()));
+                     || "/api/v1/auth/google/link".equals(request.getServletPath())
+                     || request.getServletPath().startsWith(WebAuthPolicy.PREFIX)
+                     || request.getServletPath().startsWith("/api/v1/auth/desktop/launches/"));
     }
 
     @Override

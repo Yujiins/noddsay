@@ -102,14 +102,23 @@ namespace Noddsay.Editor
                 if (oldRoot.name.StartsWith("JUNGLE RIVER", StringComparison.Ordinal))
                     Undo.DestroyObjectImmediate(oldRoot);
             BuildEnvironment();
-            var boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
-            if (boat != null)
+            var vision = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<VisionTeamBoatDriver>()).SingleOrDefault();
+            if (vision != null)
             {
-                Undo.RecordObject(boat.transform, "Move canoe to new launch");
-                float start = 7f / TropicalRiverCourse.ApproximateLength;
-                boat.transform.SetPositionAndRotation(TropicalRiverCourse.Center(start) + Vector3.up * 0.03f,
-                    Quaternion.LookRotation(TropicalRiverCourse.Tangent(start)));
-                PrefabUtility.RecordPrefabInstancePropertyModifications(boat.transform);
+                // Rebind both cameras and the replacement gates through the saved race settings.
+                VisionRaceSetup.SetupRiverSandbox();
+            }
+            else
+            {
+                var boat = Object.FindAnyObjectByType<KeyboardRowingBoat>();
+                if (boat != null)
+                {
+                    Undo.RecordObject(boat.transform, "Move canoe to new launch");
+                    float start = 7f / TropicalRiverCourse.ApproximateLength;
+                    boat.transform.SetPositionAndRotation(TropicalRiverCourse.Center(start) + Vector3.up * 0.03f,
+                        Quaternion.LookRotation(TropicalRiverCourse.Tangent(start)));
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(boat.transform);
+                }
             }
             var preview = Object.FindAnyObjectByType<TropicalRiverPreview>();
             if (preview != null) preview.DurationSeconds = 90;
