@@ -32,7 +32,7 @@ router.SetRound(RoundState.End);
 
 Unity 메뉴 **noddsay → Motion → Create Receiver Test Scene (102)**를 누르면 `Assets/_Project/Scenes/Sandbox/MotionReceiver102.unity`에 화이트박스 코스·보트·추적 카메라·입력 표시를 만든다. 인식 모델과 외부 장식 에셋이 필요 없다.
 
-Play 후 Game 창에 포커스를 둔다. 1·2는 좌·우 노 전진, Q·W는 후진, A·S는 유지 전진 토글, Z·X는 인식/소실 토글이다. G는 요청 중인 첫 모션을 감지한다. **FAKE keyboard input**은 실제 인식이 아니라는 표시다.
+Play 후 Game 창에 포커스를 둔다. 1·2는 좌·우 노 전진, Q·W는 후진, A·S는 유지 전진 토글, Z·X는 인식/소실 토글이다. H/J/K/L은 각각 1~4P의 모션을 보낸다. FakeMotionSource의 Simulated Gesture(기본 Bow)로 보낼 동작을 고른다. 요청된 동작만 감지되며 숙이기는 1팀 H·J, 2팀 K·L로 각각 테스트한다. **FAKE keyboard input**은 실제 인식이 아니라는 표시다.
 
 FakeMotionSource는 3·4번도 지원한다(3·4, E·R, D·F, C·V). 단일 보트 씬에서는 1·2번만 연결된다.
 
