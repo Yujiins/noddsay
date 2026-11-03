@@ -84,6 +84,9 @@ namespace Noddsay.Gameplay
         private float oarFeather = 55f;
         [SerializeField] private Transform leftOar;
         [SerializeField] private Transform rightOar;
+        [Header("Input")]
+        [SerializeField, Tooltip("Development keyboard (A/D forward, Z/C back, S duck, E escape, R restart). VisionTeamBoatDriver disables it while an IMotionSource is active to avoid duplicate input.")]
+        private bool keyboardControl = true;
 
         /// <summary>
         /// Angles of one oar relative to its rest pose: sweep along the hull (+ towards the bow),
@@ -128,6 +131,19 @@ namespace Noddsay.Gameplay
         private const int RouteCheckpointCount = 20;
 
         public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
+        /// <summary>Whether the development keyboard moves this boat. Turning it off releases a duck the keyboard was holding.</summary>
+        public bool KeyboardControl
+        {
+            get => keyboardControl;
+            set
+            {
+                keyboardControl = value;
+                if (value || !keyboardDucking) return;
+                keyboardDucking = false;
+                SetDucking(OarSide.Left, false);
+                SetDucking(OarSide.Right, false);
+            }
+        }
         public int LeftStrokes { get; private set; }
         public int RightStrokes { get; private set; }
         /// <summary>Backward strokes per rower; they are included in the stroke totals above.</summary>
@@ -218,7 +234,7 @@ namespace Noddsay.Gameplay
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null)
+            if (keyboard != null && keyboardControl)
             {
                 if (keyboard.rKey.wasPressedThisFrame) Restart();
                 if (keyboard.eKey.wasPressedThisFrame) TryEscape();
