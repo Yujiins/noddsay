@@ -24,7 +24,11 @@ bash scripts/setup-git-hooks.sh
 
 렌더링은 **Universal 3D / URP**를 사용한다. 상세한 설치·실행·폴더 사용법·Windows 빌드는 [Unity 개발 안내](docs/development/unity-guide.md)를 참고한다.
 
-시작 화면의 로고·잘난체2·설정/오디오 아이콘과 3D 지형 편집은 [시작 화면 안내](Assets/_Project/StartScreen/README.md)를 참고한다. `항해 시작`은 현재 강 미리보기로 연결되며, 실제 로비·레이스 전환은 후속 구현 대상이다.
+전체 실행과 통합 확인은 `Bootstrap`에서 시작한다. 서버 없이 확인할 때는 로그인 화면의 `오프라인 연습`을 선택하고, 설정에서 입력을 키보드로 전환한다. 이 모드는 실제 보트·코스·HUD를 실행하며 업적은 전송하지 않는다. 예전 3D 타이틀의 [시작 화면 안내](Assets/_Project/StartScreen/README.md)는 `Sandbox`에 보관된 참조용 씬에 대한 문서다.
+
+맵과 HUD를 바로 테스트할 때는 등록된 맵 씬을 활성화하고 **기본 ▶ Play**를 누른다. Editor가 공통 Frontend와 실제 경기를 오프라인·키보드 모드로 준비하며, Play 종료 시 편집하던 맵으로 돌아온다. `Bootstrap`에서 Play하면 기존 전체 사용자 흐름을 실행한다.
+
+팀 공통 실행 방법, `StageNN_Name` 이름 규격, Scene/Sandbox 저장 위치와 새 맵 등록 절차는 [Unity 씬 구성·팀 개발 실행 규칙](docs/development/unity-scene-workflow.md)을 따른다.
 
 Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`로 생성한다. 결과는 `Builds/Windows/noddsay.exe`이며, 배포할 때는 `.exe`와 `noddsay_Data`·DLL 등 **빌드 폴더 전체**를 함께 전달한다.
 
@@ -32,7 +36,7 @@ Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`
 
 | 경로 | 용도 |
 | --- | --- |
-| `Assets/_Project/Scenes` | 제품 씬 `Bootstrap`·`Frontend`·`Stage01_River`(맵은 `Stage{번호}_{이름}`), 참조용 `StartScreen_River`·`02_Character`, `Sandbox/`의 개발·검증 씬 |
+| `Assets/_Project/Scenes` | 제품 씬 `Bootstrap`·`Frontend`·`Stage01_River`만 배치. 이전 화면·개발·검증 씬은 `Sandbox/`에 보관 |
 | `Assets/_Project/Scripts` | Core·Gameplay·Motion·Networking·UI·Characters 영역별 C# 코드 |
 | `Assets/_Project/Prefabs` | 재사용할 배·캐릭터·UI 오브젝트 |
 | `Assets/_Project/Art`, `Assets/_Project/Audio` | 모델·이미지·애니메이션·이펙트·음원 |

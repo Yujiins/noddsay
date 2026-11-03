@@ -54,7 +54,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory(Output);
             File.WriteAllText(Output + "/playtest.txt", modelName + " runtime integration checks\n");
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void Begin()

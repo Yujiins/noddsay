@@ -6,6 +6,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 
 | 분류 | 문서 | 확인할 내용 |
 | --- | --- | --- |
+| 팀 개발 | [Unity 씬 구성·실행 규칙](development/unity-scene-workflow.md) | 맵 기본 Play의 공통 HUD 자동 진입, Bootstrap 전체 흐름, 씬 이름·저장 규격, Sandbox 정리, 새 맵 등록과 필수 검증 |
 | 인계 | [로컬 4인 전환 작업 총정리](development/local4-work-summary.md) | 구현 8개 Story·병합 이력·API·DB·Unity·검증·남은 담당 작업 |
 | API | [현재 로컬 4인 API 계약](api/local4-api-contract.md) · [OpenAPI](api/openapi.yaml) | 활성 17개 API, 업적·해금·종료 API·데이터 보존 |
 | API | [카메라 ↔ 게임 모션 신호 규격(검토용 제안)](api/motion-signal-contract.md) | Unity 안 카메라 모듈 ↔ 게임 코드의 C# 이벤트·함수, 모션 코드, 게임 요청 방식, 측정한 속도·감지 시간, 협의할 항목 |
@@ -30,7 +31,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 | 협업 | [Git 협업 컨벤션](convention/git-convention.md) | 브랜치·커밋·MR·출시 절차, 부록의 브랜치 이름 전환 안내 |
 | 협업 | [Jira 협업 컨벤션](convention/jira-convention.md) | Epic·Story, 담당자·SP, 검토와 완료 조건 |
 
-새 팀원은 로컬 4인 전환 작업 총정리와 현재 API 계약을 먼저 읽고 Unity 개발 안내로 실행 환경을 준비한다. 이전 온라인 MVP·Web·비로그인 문서는 현재 기획과 달라진 부분을 구분하여 읽는다.
+새 팀원은 Unity 개발 안내로 실행 환경을 준비하고 [씬 구성·실행 규칙](development/unity-scene-workflow.md)으로 팀 공통 작업 방식을 확인한다. 서버 연동은 로컬 4인 전환 작업 총정리와 현재 API 계약을 읽는다. 이전 온라인 MVP·Web·비로그인 문서는 현재 기획과 달라진 부분을 구분하여 읽는다.
 
 ## 문서 관리 원칙
 

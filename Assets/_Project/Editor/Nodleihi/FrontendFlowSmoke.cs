@@ -10,6 +10,7 @@ using Noddsay.UI.Flow;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
@@ -38,6 +39,9 @@ namespace Noddsay.Nodleihi.Editor
         private static bool active, lossChecked, countdownLossChecked;
         private static float[] startProgress = new float[2];
         private static int pickupsSeen, bowsSeen, photosSeen;
+        private static Color expectedStageAmbient, expectedHomeAmbient;
+        private static float expectedStageIntensity;
+        private static bool stageLightingCaptured;
         static FrontendFlowSmoke() { EditorApplication.playModeStateChanged += PlayModeChanged; }
 
         [MenuItem("noddsay/Product/Run Frontend Flow Smoke (Bootstrap)")]
@@ -61,8 +65,22 @@ namespace Noddsay.Nodleihi.Editor
             SessionState.SetBool(Key, false);
             state = round = tutorialStep = cycles = 0; stateAt = EditorApplication.timeSinceStartup;
             passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
+            expectedHomeAmbient = RenderSettings.ambientSkyColor;
+            stageLightingCaptured = false;
+            SceneManager.activeSceneChanged -= CaptureStageLighting;
+            SceneManager.activeSceneChanged += CaptureStageLighting;
             EditorApplication.update -= Tick; EditorApplication.update += Tick;
         }
+        private static void CaptureStageLighting(Scene previous, Scene current)
+        {
+            if (RaceStageRoot.FindIn(current) == null) return;
+            expectedStageAmbient = RenderSettings.ambientSkyColor;
+            expectedStageIntensity = RenderSettings.ambientIntensity;
+            stageLightingCaptured = true;
+        }
+        private static bool StageLightingRestored() => stageLightingCaptured
+            && Vector4.Distance(RenderSettings.ambientSkyColor, expectedStageAmbient) < .001f
+            && Mathf.Abs(RenderSettings.ambientIntensity - expectedStageIntensity) < .001f;
         private static void Check(bool condition, string description)
         {
             (condition ? passed : failed).Add(description);
@@ -127,6 +145,7 @@ namespace Noddsay.Nodleihi.Editor
                         if (flow.Current != NodleihiPage.Tutorial) return;
                         if (!flow.StageReady) return;
                         Require(Stage != null && Stage.IsComplete, "stage root with boats, cameras and input rig connected");
+                        Require(StageLightingRestored(), "additive stage keeps its authored daylight after camera rendering");
                         Require(Stage.IsKeyboardInput && Fake != null && Fake.isActiveAndEnabled && (Stage.CameraSource == null || !Stage.CameraSource.enabled), "keyboard source selected; camera module stays off (one webcam owner)");
                         Require(Stage.Race.State == RaceState.Holding && Stage.Boat(0).Body.isKinematic && Stage.Boat(1).Body.isKinematic, "rafts held during preparation");
                         Require(Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(a => a.isActiveAndEnabled) == 1, "one active AudioListener with the stage up");
@@ -199,6 +218,7 @@ namespace Noddsay.Nodleihi.Editor
                         if (now - stateAt < 1) return;
                         var race = Stage.Race;
                         Require(race.State == RaceState.Finished, "race session finished");
+                        Require(StageLightingRestored(), "cave camera rendering restores the stage daylight");
                         Require(flow.Match.winnerTeam == race.Winner && flow.Match.finishTimes[0] == race.FinishTime(0) && flow.Match.finishTimes[1] == race.FinishTime(1), "result screen reads the race session's winner and times");
                         Check(race.Winner >= 0 && race.FinishTime(race.Winner) > 10f, "a team finished the course (winner " + race.Winner + ", " + race.FinishTime(race.Winner).ToString("0.0") + "s)");
                         Check(Stage.Boat(0).Progress > startProgress[0] + .2f && Stage.Boat(1).Progress > startProgress[1] + .2f, "both rafts moved through the course on fake strokes (progress " + Stage.Boat(0).Progress.ToString("0.00") + " / " + Stage.Boat(1).Progress.ToString("0.00") + ")");
@@ -226,6 +246,7 @@ namespace Noddsay.Nodleihi.Editor
                         Require(flow.PhotoCount == 0, "leaving the result clears the temporary photos");
                         if (flow.river.IsLoaded || flow.river.IsLoading) return;
                         Require(Object.FindObjectsByType<RaceStageRoot>(FindObjectsSortMode.None).Length == 0, "stage unloaded after leaving the match");
+                        Require(Vector4.Distance(RenderSettings.ambientSkyColor, expectedHomeAmbient) < .001f, "unloading the stage restores menu ambient light");
                         flow.Navigate(NodleihiPage.Title);
                         Require(flow.Current == NodleihiPage.Title, "back on the title");
                         Finish(null); break;
@@ -270,6 +291,7 @@ namespace Noddsay.Nodleihi.Editor
         private static void Finish(string error)
         {
             active = false; EditorApplication.update -= Tick;
+            SceneManager.activeSceneChanged -= CaptureStageLighting;
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             var sb = new System.Text.StringBuilder();
             sb.AppendLine((error == null && failed.Count == 0 ? "PASS" : "FAIL") + " frontend flow smoke · rounds=" + round + " passed=" + passed.Count + " failed=" + failed.Count);

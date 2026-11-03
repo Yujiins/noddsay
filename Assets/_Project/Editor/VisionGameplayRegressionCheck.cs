@@ -34,7 +34,7 @@ namespace Noddsay.Editor
             if (!Application.isBatchMode) throw new InvalidOperationException("Run this fixture in a separate batch project.");
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             SessionState.SetBool(Key, true);
-            EditorApplication.EnterPlaymode();
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
         private static void Tick()
         {

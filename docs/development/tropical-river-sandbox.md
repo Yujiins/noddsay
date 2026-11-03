@@ -1,5 +1,9 @@
 # 열대 강 환경 샌드박스 — Synty 패키지 적용
 
+이 문서는 강 환경 제작 당시의 구조·조작·검증 이력을 포함한다.
+현재 제품 씬은 `Stage01_River`이며, 기본 Play의 공통 HUD 자동 진입·씬 저장 규칙·현재 입력은
+[Unity 씬 구성·팀 개발 실행 규칙](unity-scene-workflow.md)을 기준으로 한다.
+
 구매한 [POLYGON Tropical Jungle v1.10.6](https://assetstore.unity.com/packages/3d/environments/landscapes/polygon-tropical-jungle-nature-biomes-3d-environment-art-by-synt-234253)의 나무·식생·바위·폭포·물 재질로 구성한 강에서, 무료 팩 [Low Poly Boats and Raft](https://assetstore.unity.com/packages/3d/vehicles/sea/low-poly-boats-and-raft-290711)(PixelDevZ)의 뗏목에 무료 팩 [Free Pack - Stick Man](https://assetstore.unity.com/packages/3d/characters/free-pack-stick-man-389802)(PolyOne Studio)의 스틱맨 두 명을 태워 키보드로 조작하는 프로토타입이다. 기존 씬 경로와 GUID, 코스·낙하 복귀 스크립트는 유지한다. 실제 동작 인식은 아직 연결하지 않으며, 노젓기는 입력에 맞춘 절차 애니메이션을 사용한다.
 
 환경 생성 당시의 투어·구조 검증은 아래에 기록했다. 현재 씬은 출발 지점의 키보드 뗏목과 추적 카메라를 사용하며, 환경 자동 투어 컴포넌트는 꺼 둔다.

@@ -67,7 +67,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             File.WriteAllText(Report, "RUNNING\n");
             SessionState.SetBool(Key, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void Tick()

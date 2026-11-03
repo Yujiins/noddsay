@@ -51,7 +51,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory(Path.GetDirectoryName(Report));
             File.WriteAllText(Report, "Actual trigger and saved effect check\n");
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void Tick()

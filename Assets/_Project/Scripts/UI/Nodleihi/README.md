@@ -4,6 +4,19 @@
 
 ## 씬 구성과 책임
 
+개발 중 맵과 HUD를 바로 확인하려면 카탈로그에 등록된 맵 씬을 활성화하고 **기본 ▶ Play**를 누른다.
+수동 메뉴 `noddsay > Playtest > Play Current Stage + HUD (Keyboard)`도 같은 진입점을 사용한다.
+맵을 수정 중이라면 먼저 저장한다. 저장되지 않은 씬 변경이 남아 있으면 실행을 중단한다.
+현재 씬의 `StageDefinition`을 찾아 Bootstrap·Frontend·해당 맵을 준비하고,
+로컬 캐릭터 정의에서 네 명을 선택해 오프라인 키보드 경기로 바로 진입한다.
+로그인·튜토리얼·실카메라 없이 실제 경기 HUD와 물리를 직접 조작할 수 있다.
+Play를 종료하면 편집하던 맵과 이전 Play Mode 시작 씬 설정으로 돌아온다.
+저장된 씬·프리팹의 기본값은 바꾸지 않으며 이 진입점은 Editor에만 포함된다.
+Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되지 않은 Sandbox 씬도 기존 실행을 유지한다.
+팀 공통 씬 이름·저장·등록 규칙은 [씬 구성·실행 규칙](../../../../../docs/development/unity-scene-workflow.md)을 따른다.
+키보드 전진은 1/2/3/4, 후진 Q/W/E/R, 유지 전진 토글 A/S/D/F,
+요청 모션은 H/J/K/L이며 실제 키 설정은 `MotionKeyboardBindings.asset`을 따른다.
+
 | 씬 | 담당 | 핵심 컴포넌트 |
 | --- | --- | --- |
 | `Bootstrap` | 앱 초기화, 계정·콘텐츠 세션(`AppSession`) 설정, Frontend 추가 로드, 입력 모드 설정 보관 | `GameSystems/AppBootstrap` |
@@ -74,6 +87,12 @@
 정지 상태의 지속 시간을 검사한다. Bootstrap에서 로딩 중 화면 이동을 포함한 3회 경기
 검사 182개, MotionSignal 78개, UnityApi 106개가 통과했다. UnityApi는 설치된 .NET 10에서
 DOTNET_ROLL_FORWARD=Major로 실행했으며 실제 웹캠·운영 API·Windows 플레이어 검증과 구분한다.
+
+같은 날 조명 후속 수정: `CaveAtmosphere`는 강 씬이 활성화된 뒤 해당 씬의 환경광·태양광을
+기준값으로 저장한다. 추가 로드 중 메뉴 조명을 저장해 그늘·수면이 어두워지는 문제와,
+언로드 시 메뉴 조명을 덮어쓰는 문제를 수정했다. 조명 복구 검사까지 포함한 3회 경기
+190개가 통과했고, 운동학 Rigidbody에 속도를 쓰는 재시작 경고도 제거했다.
+이전 `StartScreen_River`·`02_Character` 씬은 GUID를 유지해 `Scenes/Sandbox/`로 이동했다.
 
 - 실제 웹캠 4인 인식과 서버 계정·콘텐츠 연동은 이 통합에서 실행하지 못했다(카메라 모듈 전환 코드와 서버 모드 분기만 구현). 서버 맵·캐릭터 `sceneKey`/`assetKey` 등록은 운영 데이터 작업이며 미등록 상태는 UI에 그대로 표시한다.
 - 악어 장애물은 146 패키지(`Art/Characters/CrocodileObstacle`)가 가져오기 전 상태다. 패키지의 `KeyboardRowingBoat`는 부스터·키보드 게이트 이전 버전이므로 전체 Import 대신 `IsCrocodileHeld` 블록만 선별 병합하고, 두 팀 대상 지정과 `CrocClap` 요청·해제를 연결해야 한다. 튜토리얼 4단계는 연습 안내로만 남아 있다.

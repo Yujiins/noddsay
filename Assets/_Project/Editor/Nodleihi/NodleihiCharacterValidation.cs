@@ -32,7 +32,7 @@ namespace Noddsay.Nodleihi.Editor
         public static void Run()
         {
             SessionState.SetBool(Key, true);
-            if (EditorApplication.isPlaying) Begin(); else EditorApplication.EnterPlaymode();
+            if (EditorApplication.isPlaying) Begin(); else Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
         private static void Begin()
         {

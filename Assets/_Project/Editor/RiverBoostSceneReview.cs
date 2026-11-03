@@ -40,7 +40,7 @@ namespace Noddsay.Editor
             SessionState.SetBool(Background, Application.runInBackground);
             Application.runInBackground = true;
             SessionState.SetBool(Running, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void Begin()

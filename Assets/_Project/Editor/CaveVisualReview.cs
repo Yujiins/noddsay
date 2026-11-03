@@ -47,7 +47,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Cave visual review: real Play-mode atmosphere and animation. No runtime changes are saved.\n");
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void OnPlayModeChanged(PlayModeStateChange state)

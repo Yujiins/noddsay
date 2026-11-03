@@ -1,14 +1,17 @@
 # NOddSAY 3D 시작 화면
 
+이 문서는 `Scenes/Sandbox/StartScreen_River.unity`에 보관된 이전 타이틀을 설명한다.
+최종 제품은 `Scenes/Bootstrap.unity`에서 실행한다. 이 씬은 제품 빌드에 포함하지 않는다.
+
 Unity **6000.6.7f1 / URP 17.6.0**용 시작 화면입니다.
 
 ## 열기
 
-1. `Assets/_Project/Scenes/StartScreen_River.unity`를 엽니다. 메뉴 `noddsay > Start Screen > Open River Scene`에서도 열 수 있습니다.
+1. `Assets/_Project/Scenes/Sandbox/StartScreen_River.unity`를 엽니다. 메뉴 `noddsay > Start Screen > Open River Scene`에서도 열 수 있습니다.
 2. Game 뷰를 16:9로 설정하고 Play를 누릅니다.
 3. `모험 시작`을 누르면 배를 따라 강을 둘러보는 미리보기로 전환됩니다. `시작 화면으로` 버튼 또는 ESC로 돌아옵니다.
 
-이 씬은 Build Settings의 첫 번째 활성 씬입니다. 기존 `Bootstrap` 씬도 목록에 남아 있습니다.
+현재 Build Settings의 첫 진입 씬은 `Bootstrap`이다.
 
 ## 편집 위치
 

@@ -91,6 +91,10 @@ namespace Noddsay.Editor
                 case "promote-scenes": return StagePromotion.All();
                 case "flow-smoke": FrontendFlowSmoke.Run(); return "play mode started from Bootstrap; report in " + FrontendFlowSmoke.Report;
                 case "flow-report": return File.Exists(FrontendFlowSmoke.Report) ? File.ReadAllText(FrontendFlowSmoke.Report) : "no report yet";
+                case "verify-stage-playtest": StagePlaytestLauncher.Verify(); return "checking shared HUD and both boats";
+                case "verify-normal-entry": return StagePlaytestLauncher.VerifyNormalEntry();
+                case "verify-standalone-play": return StagePlaytestLauncher.VerifyStandalone();
+                case "stage-playtest-report": return File.Exists(StagePlaytestLauncher.Report) ? File.ReadAllText(StagePlaytestLauncher.Report) : "no report yet";
                 case "review-vision-race": VisionRaceReview.Run(); return "review started; Artifacts/Vision179/review.txt";
                 case "vision-report": return VisionRaceReview.Describe();
                 case "check-live-keyboard": VisionLiveKeyboardCheck.Run(); return "checking loaded-scene keyboard; Artifacts/Vision179/loaded-scene-keyboard.txt";
@@ -104,10 +108,20 @@ namespace Noddsay.Editor
                 case "tour": CourseScreenshotTour.Run(); return "play mode started; results in " + CourseScreenshotTour.Report;
                 case "save": EditorSceneManager.SaveOpenScenes(); AssetDatabase.SaveAssets(); return "saved";
                 case "stop-play": EditorApplication.isPlaying = false; return "stopping play mode";
+                case "play": EditorApplication.EnterPlaymode(); return "starting normal Play";
                 case "refresh": AssetDatabase.Refresh(); return "refreshed";
                 case "rebuild-boat": KeyboardBoatSetup.Rebuild(); return AssetBounds(KeyboardBoatSetup.PrefabPath) + "\n" + State();
                 case "rebuild-gates": TropicalRiverSandboxBuilder.RebuildCheckpointGates(); return GateReport() + "\n" + State();
                 default:
+                    if (command.StartsWith("open-scene ", StringComparison.Ordinal))
+                    {
+                        if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+                        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return "scene open cancelled";
+                        EditorSceneManager.OpenScene(command.Substring("open-scene ".Length).Trim(), OpenSceneMode.Single);
+                        return State();
+                    }
+                    if (command.StartsWith("stage-playtest ", StringComparison.Ordinal))
+                    { StagePlaytestLauncher.RunScene(command.Substring("stage-playtest ".Length).Trim()); return "starting selected stage with shared HUD"; }
                     if (command.StartsWith("probe ", StringComparison.Ordinal)) return Probe(command.Substring(6));
                     if (command.StartsWith("bounds ", StringComparison.Ordinal)) return AssetBounds(command.Substring(7));
                     if (command.StartsWith("snapshot ", StringComparison.Ordinal)) return Snapshot(command.Substring(9));
@@ -242,6 +256,7 @@ namespace Noddsay.Editor
             var builder = new StringBuilder();
             builder.AppendLine("Scene=" + scene.path);
             builder.AppendLine("Playing=" + EditorApplication.isPlaying);
+            builder.AppendLine("PlayModeStartScene=" + AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene));
             builder.AppendLine("Dirty=" + scene.isDirty);
             builder.AppendLine("Compiling=" + EditorApplication.isCompiling);
             builder.AppendLine("Updating=" + EditorApplication.isUpdating);
@@ -250,6 +265,8 @@ namespace Noddsay.Editor
             builder.AppendLine("LowLogs=" + Object.FindObjectsByType<LowLogObstacle>(FindObjectsSortMode.None).Length);
             builder.AppendLine("CaveAtmosphere=" + (Object.FindAnyObjectByType<CaveAtmosphere>() != null));
             builder.AppendLine("Lights=" + Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Length);
+            builder.AppendLine("AmbientSky=" + RenderSettings.ambientSkyColor + " AmbientIntensity=" + RenderSettings.ambientIntensity);
+            builder.AppendLine("Sun=" + (RenderSettings.sun ? RenderSettings.sun.name + " intensity=" + RenderSettings.sun.intensity : "none"));
             builder.AppendLine("Renderers=" + Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None).Length);
             if (RecentErrors.Length > 0) builder.AppendLine("RecentErrors:\n" + RecentErrors);
             return builder.ToString();
@@ -316,7 +333,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Report, "Course screenshot tour (test-only steering, 0.30 s cadence, ducks under logs)\n");
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void OnPlayModeChanged(PlayModeStateChange state)

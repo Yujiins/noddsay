@@ -25,9 +25,21 @@
 
 ## 폴더별 책임
 
+전체 흐름은 `Bootstrap`에서 Play한다. UI만 편집할 때는 `Frontend`를 연다.
+등록된 맵 씬에서 기본 ▶ Play를 누르면 Editor가 공통 HUD와 오프라인 키보드 경기를
+자동 준비한다. 이 빠른 진입은 제품의 인증·튜토리얼·인식 확인 흐름 검증을 대신하지 않는다. 자동 통합 검사는
+`noddsay > Product > Run Frontend Flow Smoke (Bootstrap)`을 사용한다.
+서버가 없으면 로그인 화면에서 오프라인 연습을 선택하고 설정의 입력 전환을 사용한다.
+키 배치는 `Assets/_Project/Settings/MotionKeyboardBindings.asset`을 따른다.
+예전 `StartScreen_River`·`02_Character`는 `Scenes/Sandbox/`로 이동했으며 제품 빌드에서 제외한다.
+
+맵 실행·씬 이름과 저장 위치·Sandbox 정리·새 맵 등록의 팀 공통 기준은
+[Unity 씬 구성·팀 개발 실행 규칙](unity-scene-workflow.md)에 정리한다.
+수동 Playtest 메뉴도 유지하며 기본 Play와 같은 맵 진입점을 사용한다.
+
 | 경로 | 저장할 내용 |
 | --- | --- |
-| `Assets/_Project/Scenes` | 시작 씬과 이후 레이스·테스트 씬 |
+| `Assets/_Project/Scenes` | Bootstrap·Frontend·최종 Stage 씬. 개발·참조 씬은 하위 Sandbox에 보관 |
 | `Assets/_Project/Scripts/Core` | 앱 시작, 화면 진행 단계, 공통 게임 규칙 |
 | `Assets/_Project/Scripts/Gameplay` | 배 이동, 레이스, 체크포인트, 싱크 판정, 긴급 탈출 |
 | `Assets/_Project/Scripts/Motion` | 같은 노트북의 카메라 인식 결과와 스트로크·제스처 데이터의 게임 입력 변환 |

@@ -59,7 +59,7 @@ namespace Noddsay.Editor
             Directory.CreateDirectory("Builds/BoatPrototype");
             File.WriteAllText(Report, "Keyboard canoe integration checks\n");
             SessionState.SetBool(Flag, true);
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void OnPlayModeChanged(PlayModeStateChange state)

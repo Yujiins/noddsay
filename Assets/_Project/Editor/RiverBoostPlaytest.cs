@@ -46,7 +46,7 @@ namespace Noddsay.Editor
             SessionState.SetBool(Batch, exitEditor);
             SessionState.SetBool(Running, true);
             started = false;
-            EditorApplication.isPlaying = true;
+            Noddsay.Nodleihi.Editor.StagePlaytestLauncher.EnterStandalonePlaymode();
         }
 
         private static void Begin()

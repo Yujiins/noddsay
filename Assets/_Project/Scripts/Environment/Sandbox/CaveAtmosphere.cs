@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace Noddsay.EnvironmentSandbox
 {
@@ -88,18 +89,36 @@ namespace Noddsay.EnvironmentSandbox
         private void OnEnable()
         {
             if (!Application.isPlaying) return;
-            daylight = new RenderState(caveGrade);
-            reflectionRequested = false;
-            captured = true;
+            SceneManager.activeSceneChanged += ActiveSceneChanged;
+            CaptureDaylight();
             RenderPipelineManager.beginCameraRendering += BeginCameraRendering;
             RenderPipelineManager.endCameraRendering += EndCameraRendering;
         }
 
+        private void ActiveSceneChanged(Scene previous, Scene current)
+        {
+            captured = false;
+            cameraBlends.Clear();
+            CaptureDaylight();
+        }
+
+        private void CaptureDaylight()
+        {
+            // Additive scenes run OnEnable before the loader makes their lighting active.
+            // Capturing then would store the menu's ambient light and a missing sun.
+            if (SceneManager.GetActiveScene() != gameObject.scene) return;
+            daylight = new RenderState(caveGrade);
+            reflectionRequested = false;
+            captured = true;
+        }
+
         private void OnDisable()
         {
+            SceneManager.activeSceneChanged -= ActiveSceneChanged;
             RenderPipelineManager.beginCameraRendering -= BeginCameraRendering;
             RenderPipelineManager.endCameraRendering -= EndCameraRendering;
-            if (captured) daylight.Restore();
+            // A stage unloading after returning to the menu must not overwrite menu lighting.
+            if (captured && SceneManager.GetActiveScene() == gameObject.scene) daylight.Restore();
             cameraScopes.Clear();
             cameraBlends.Clear();
             captured = false;
