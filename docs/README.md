@@ -11,6 +11,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 | API | [카메라 ↔ 게임 모션 신호 규격(검토용 제안)](api/motion-signal-contract.md) | Unity 안 카메라 모듈 ↔ 게임 코드의 C# 이벤트·함수, 모션 코드, 게임 요청 방식, 측정한 속도·감지 시간, 협의할 항목 |
 | 임시 인계 | [실제 비전 모듈 연결·카메라 검증](development/TEMP-vision-integration-checklist.md) | 비전 담당자 연결·A/B 실카메라 검증. 구현·검증 완료 후 담당자가 문서와 링크 삭제 |
 | 개발 | [비전 입력 수신 기반·인계](development/motion-input-handoff.md) | IMotionSource v0.1, 가짜 입력·화이트박스 코스, 실제 비전 컴포넌트 연결과 남은 검증 |
+| 개발 | [카메라 인식 모듈 CameraMotionSource](development/camera-motion-module.md) | 웹캠 4인 인식·노 젓기·모션 판정 C# 모듈 구성, 카메라 ↔ 키보드 전환 메뉴, 내는 신호, 검증 결과, 한계, 모델 라이선스 |
 | 개발 | [Unity 로컬 4인 API 연결](development/unity-local4-api.md) | 공통 계정 세션·Google 연결·로컬 콘텐츠 연동 |
 | 개발 | [비전 입력 기반 보트 조작 연동](development/vision-boat-control.md) | 카메라 모듈 신호 수신, 1P~4P·팀·노 배정, 보트 연결, 팀별 카메라·입력 확인 화면, 씬 설정 메뉴, 가짜 카메라, 4인 테스트 절차 |
 | 개발 | [로컬 4인 API 전환 착수 계획](development/local4-api-migration-plan.md) | 2026-10-30 변경된 사용자 흐름, 계정 인증 전환, Jira별 브랜치·의존성·검증 범위. 구현 완료 명세와 구분 |
