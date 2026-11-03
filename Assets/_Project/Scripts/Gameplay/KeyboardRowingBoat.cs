@@ -432,6 +432,39 @@ namespace Noddsay.Gameplay
             return true;
         }
 
+        private float riverBoostSpeed, riverBoostStartHeading, riverBoostUntil = -1f;
+        private bool riverBoostReverse;
+
+        public bool IsRiverBoostActive => Time.time < riverBoostUntil && !HasFinished && !IsStunned;
+        public float RiverBoostTargetSpeed => riverBoostSpeed;
+        public float RiverBoostSecondsRemaining => Mathf.Max(0f, riverBoostUntil - Time.time);
+
+        /// <summary>Sample entry speed once. Follow the route for the full duration, with paddle steering relative to the entry heading.</summary>
+        public bool TryStartRiverBoost(bool reverse, float speedMultiplier, float duration)
+        {
+            if (float.IsNaN(speedMultiplier) || float.IsInfinity(speedMultiplier) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat) return false;
+            // Crossing to the adjacent colour changes direction without multiplying an active boost again.
+            if (!IsRiverBoostActive)
+            {
+                riverBoostSpeed = Speed * Mathf.Max(1f, speedMultiplier);
+                if (riverBoostSpeed < .01f) return false;
+                riverBoostStartHeading = Body.rotation.eulerAngles.y;
+            }
+            riverBoostReverse = reverse;
+            riverBoostUntil = Time.time + Mathf.Max(.01f, duration);
+            Vector3 planar = RiverBoostVelocity(TropicalRiverCourse.Project(Body.position).Tangent);
+            Body.linearVelocity = new Vector3(planar.x, Body.linearVelocity.y, planar.z);
+            return true;
+        }
+
+        private Vector3 RiverBoostVelocity(Vector3 tangent)
+        {
+            // The initial bow direction is irrelevant; subsequent paddle-driven yaw still steers.
+            float steering = Mathf.DeltaAngle(riverBoostStartHeading, Body.rotation.eulerAngles.y);
+            return Quaternion.AngleAxis(steering, Vector3.up) * tangent * (riverBoostReverse ? -riverBoostSpeed : riverBoostSpeed);
+        }
+
         private void FixedUpdate()
         {
             if (!IsEscapeHeld) ReleaseEscapeConstraints();
@@ -462,26 +495,33 @@ namespace Noddsay.Gameplay
                 float ahead = Vector3.Dot(velocity, forward) * Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
                 // Exponential drag alone never reaches zero; a small constant deceleration lets the boat come to rest.
                 ahead = Mathf.MoveTowards(ahead, 0f, restingDeceleration * Time.fixedDeltaTime);
-                Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, maximumSpeed);
+                bool onBoost = IsRiverBoostActive;
+                float speedLimit = onBoost ? Mathf.Max(maximumSpeed, riverBoostSpeed) : maximumSpeed;
+                Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, speedLimit);
                 body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
                 // The rapids flow downhill against the canoe; the run to the lip races it towards the falls.
                 float current = TropicalRiverCourse.CurrentAcceleration(projection.Parameter);
-                if (!IsEscapeHeld && Mathf.Abs(current) > 0.001f)
+                if (!onBoost && !IsEscapeHeld && Mathf.Abs(current) > 0.001f)
                     body.AddForce(projection.Tangent * current, ForceMode.Acceleration);
 
                 if (!HasFinished && !IsStunned)
                 {
                     float impulse = StrokeImpulse(pendingLeft) + StrokeImpulse(pendingRight);
                     // Applying both sides in one physics step cancels the yaw exactly.
-                    Vector3 propelled = Vector3.ClampMagnitude(planar + forward * impulse, maximumSpeed);
+                    Vector3 propelled = onBoost ? planar : Vector3.ClampMagnitude(planar + forward * impulse, speedLimit);
                     // Backing water is slower than rowing ahead.
                     float astern = Vector3.Dot(propelled, forward);
-                    if (astern < -maximumReverseSpeed) propelled += forward * (-maximumReverseSpeed - astern);
+                    if (!onBoost && astern < -maximumReverseSpeed) propelled += forward * (-maximumReverseSpeed - astern);
                     body.AddForce(propelled - planar, ForceMode.VelocityChange);
                     body.AddTorque(Vector3.up * ((pendingLeft - pendingRight) * strokeTurnDegrees * Mathf.Deg2Rad),
                         ForceMode.VelocityChange);
                     planar = propelled;
+                }
+                if (onBoost)
+                {
+                    planar = RiverBoostVelocity(projection.Tangent);
+                    body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
                 }
                 lastPlanarVelocity = planar;
                 ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
@@ -490,6 +530,12 @@ namespace Noddsay.Gameplay
             else
             {
                 Vector3 velocity = body.linearVelocity;
+                if (IsRiverBoostActive)
+                {
+                    Vector3 guided = RiverBoostVelocity(projection.Tangent);
+                    velocity = new Vector3(guided.x, velocity.y, guided.z);
+                    body.linearVelocity = velocity;
+                }
                 lastPlanarVelocity = new Vector3(velocity.x, 0f, velocity.z);
                 IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
                 float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
@@ -521,6 +567,7 @@ namespace Noddsay.Gameplay
 
         public void Restart()
         {
+            riverBoostUntil = -1f;
             ReleaseEscapeConstraints();
             body = Body;
             body.position = startPosition;
@@ -665,6 +712,7 @@ namespace Noddsay.Gameplay
 
         private void PlaceAt(Vector3 position, Quaternion rotation, float distance)
         {
+            riverBoostUntil = -1f;
             body.position = position;
             body.rotation = rotation;
             body.linearVelocity = body.angularVelocity = Vector3.zero;

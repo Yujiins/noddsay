@@ -180,6 +180,7 @@ namespace Noddsay.Editor
             BuildPlunge(cave);
             BuildCave(cave);
             BuildSignsAndMarkers(markers);
+            RiverBoostSetup.BuildRouteBoosts(markers);
             BuildCheckpointGates(markers);
             ItemRaceSetup.BuildRouteItemBoxes(markers);
             ConfigureRecovery(route);
