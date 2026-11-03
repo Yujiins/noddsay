@@ -1,13 +1,27 @@
 #!/bin/sh
-# Deploys the latest released backend (master) on this server. Jenkins runs it through an SSH key limited to this command.
-# The last commit that passed readiness is kept in $HOME/.noddsay-deployed, so a failed deploy is retried on the
-# next run even though the clone already moved. Rebuilds only when Backend or infra changed since that commit.
+# Deploys this clone's branch to its own stack on this server. Jenkins runs it through SSH keys limited to this command.
+# The production clone (/srv/noddsay) follows master with the defaults; the test clone sets DEPLOY_BRANCH,
+# COMPOSE_PROJECT_NAME, API_PORT and DB_PORT in its infra/.env. The last commit that passed readiness is kept in
+# $HOME/.<project>-deployed, so a failed deploy is retried on the next run even though the clone already moved.
+# Rebuilds only when Backend or infra changed since that commit.
 set -eu
 
-repo="$HOME/S15P31A206"
-branch=master
-state="$HOME/.noddsay-deployed"
-ready_url=http://127.0.0.1:8080/actuator/health/readiness
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+
+# Reads one key from infra/.env without sourcing it, so secrets there are never evaluated.
+setting() {
+    value=$(sed -n "s/^$1=//p" "$repo/infra/.env" 2>/dev/null | tail -n 1)
+    echo "${value:-$2}"
+}
+
+branch=$(setting DEPLOY_BRANCH master)
+project=$(setting COMPOSE_PROJECT_NAME noddsay)
+# Overrides infra/.env, so compose always resolves the same stack as this script.
+export COMPOSE_PROJECT_NAME="$project"
+image="$project-api"
+state="$HOME/.$project-deployed"
+backup_dir="$HOME/backups/db"
+[ "$project" = noddsay ] || backup_dir="$HOME/backups/$project-db"
 
 fail() {
     echo "$(date -Is) deploy failed: $*" >&2
@@ -15,7 +29,9 @@ fail() {
 }
 
 main() {
-    exec 9>"$HOME/.noddsay-deploy.lock"
+    # A test clone whose .env lost COMPOSE_PROJECT_NAME must not replace production.
+    [ "$branch" = master ] || [ "$project" != noddsay ] || fail "$branch cannot deploy to the noddsay stack"
+    exec 9>"$HOME/.$project-deploy.lock"
     flock -n 9 || fail "another deploy is running"
 
     cd "$repo"
@@ -39,32 +55,41 @@ main() {
     fi
 
     cd infra
-    old=$(docker image inspect -f '{{.Id}}' noddsay-api:latest 2>/dev/null || true)
+    # Every container, volume and network name must belong to this project, so a bad merge cannot reuse another stack's DB.
+    config=$(docker compose config)
+    for name in $(printf '%s\n' "$config" | sed -n 's/^ *\(name\|container_name\): //p'); do
+        case "$name" in "$project" | "$project"[-_]*) ;; *) fail "compose uses $name outside $project" ;; esac
+    done
+    old=$(docker image inspect -f '{{.Id}}' "$image:latest" 2>/dev/null || true)
     # Build while the old API keeps serving.
     docker compose build
-    new=$(docker image inspect -f '{{.Id}}' noddsay-api:latest)
-    good=$(docker image inspect -f '{{.Id}}' noddsay-api:deployed 2>/dev/null || true)
+    new=$(docker image inspect -f '{{.Id}}' "$image:latest")
+    good=$(docker image inspect -f '{{.Id}}' "$image:deployed" 2>/dev/null || true)
     # :deployed is the last image that passed readiness; :previous is the good image before it, kept for rollback.
     # Failed or identical (cached) builds never move :previous.
     if [ -n "$good" ] && [ "$good" != "$new" ]; then
-        docker tag "$good" noddsay-api:previous
+        docker tag "$good" "$image:previous"
     elif [ -z "$good" ] && [ -n "$old" ] && [ "$old" != "$new" ] \
-        && ! docker image inspect noddsay-api:previous >/dev/null 2>&1; then
-        docker tag "$old" noddsay-api:previous
+        && ! docker image inspect "$image:previous" >/dev/null 2>&1; then
+        docker tag "$old" "$image:previous"
     fi
+    # Creates the DB of a new stack for the backup; an existing DB is not changed before it.
+    docker compose up -d --wait --no-recreate db
     # Back up right before Flyway migrates on start.
-    "$repo/infra/scripts/backup-db.sh"
+    DB_CONTAINER="$project-db" BACKUP_DIR="$backup_dir" "$repo/infra/scripts/backup-db.sh"
     docker compose up -d
 
     deadline=$(($(date +%s) + 180))
-    until curl -fsS -m 5 "$ready_url" >/dev/null 2>&1; do
+    # The published port comes from compose, so readiness always checks this stack's API.
+    until port=$(docker compose port api 8080 2>/dev/null) \
+        && curl -fsS -m 5 "http://$port/actuator/health/readiness" >/dev/null 2>&1; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
             docker compose logs --no-color --tail 80 api >&2
             fail "API not ready 3 minutes after start ($target)"
         fi
         sleep 5
     done
-    docker tag noddsay-api:latest noddsay-api:deployed
+    docker tag "$image:latest" "$image:deployed"
     echo "$target" > "$state"
     echo "$(date -Is) deploy ok ${deployed:-none} -> $target"
 }
