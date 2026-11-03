@@ -30,22 +30,47 @@ namespace Noddsay.Gameplay
         private float strokeLean = 12f;
         [SerializeField, Range(0f, 60f), Tooltip("How far the hands push down (upper arms swing back) to lift the blade clear on the recovery.")]
         private float strokeLiftArms = 18f;
+        [Header("Seated legs")]
+        [SerializeField] private bool straightLegSeat;
+        [SerializeField, Range(-10f, 35f)] private float straightLegDownAngle;
+        [SerializeField] private Vector2 legFloorCorrection;
+        [SerializeField, Range(.6f, 1.2f)] private float headScale = 1f;
 
         private float crouch;
         private Animator animator;
-        private Transform spine, chest, leftUpperArm, rightUpperArm, leftLowerArm, rightLowerArm;
+        private Transform spine, chest, head, leftUpperArm, rightUpperArm, leftLowerArm, rightLowerArm;
+        private RowerPaddleGrip paddleGrip;
+        private readonly Transform[] upperLegs = new Transform[2], lowerLegs = new Transform[2];
+        private readonly Transform[] feet = new Transform[2], toes = new Transform[2];
 
         public KeyboardRowingBoat.OarSide Side => side;
+        public bool HasPaddleGrip => paddleGrip != null && paddleGrip.IsValid;
+        public float LeftHandGripError => HasPaddleGrip ? paddleGrip.LeftError : float.PositiveInfinity;
+        public float RightHandGripError => HasPaddleGrip ? paddleGrip.RightError : float.PositiveInfinity;
+        public Vector3 LeftHandGripTarget => HasPaddleGrip ? paddleGrip.LeftTarget : Vector3.zero;
+        public Vector3 RightHandGripTarget => HasPaddleGrip ? paddleGrip.RightTarget : Vector3.zero;
 
         private void Awake()
         {
             if (boat == null) boat = GetComponentInParent<KeyboardRowingBoat>();
         }
 
-        private void Start()
+        private void Start() => BindAnimator();
+
+        private void BindAnimator()
         {
+            if (boat == null) boat = GetComponentInParent<KeyboardRowingBoat>();
+            paddleGrip = null;
             animator = GetComponentInChildren<Animator>();
             if (animator == null) return;
+            var characterPose = animator.GetComponent<RowerCharacterPose>();
+            if (characterPose != null)
+            {
+                straightLegSeat = characterPose.StraightLegs;
+                headScale = characterPose.HeadScale;
+                straightLegDownAngle = 0f;
+                legFloorCorrection = characterPose.LegDownAngles;
+            }
             animator.applyRootMotion = false;
             // The stroke is added after the Animator each frame; an unculled Animator keeps that additive from piling up off screen.
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -53,12 +78,93 @@ namespace Noddsay.Gameplay
             {
                 spine = animator.GetBoneTransform(HumanBodyBones.Spine);
                 chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+                head = animator.GetBoneTransform(HumanBodyBones.Head);
                 leftUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
                 rightUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
                 leftLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
                 rightLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                upperLegs[0] = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                upperLegs[1] = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                lowerLegs[0] = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                lowerLegs[1] = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                feet[0] = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                feet[1] = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                toes[0] = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                toes[1] = animator.GetBoneTransform(HumanBodyBones.RightToes);
             }
-            if (pose.Length > 0) animator.Play(pose, 0, poseStart);
+            if (pose.Length > 0 && animator.runtimeAnimatorController != null && animator.HasState(0, Animator.StringToHash(pose)))
+            {
+                animator.Play(pose, 0, poseStart);
+                animator.Update(0f);
+            }
+            if (animator.isHuman && boat != null)
+                paddleGrip = new RowerPaddleGrip(animator, transform, boat.GetOar(side), side == KeyboardRowingBoat.OarSide.Left);
+            ApplyHeadScale();
+        }
+
+        /// <summary>After sampling the sitting clip, align the editor preview with the runtime hand constraints.</summary>
+        public void PreviewPaddleGrip()
+        {
+            BindAnimator();
+            ApplyStraightLegSeat();
+            paddleGrip?.Solve();
+        }
+
+        public void ConfigureStraightLegSeat(bool enabled, float downAngle = 0f)
+        {
+            straightLegSeat = enabled;
+            straightLegDownAngle = Mathf.Clamp(downAngle, -10f, 35f);
+            legFloorCorrection = Vector2.zero;
+            UpdateCharacterProfile();
+            PreviewPaddleGrip();
+        }
+
+        public void ConfigureLegFloorCorrection(Vector2 angles)
+        {
+            legFloorCorrection = new Vector2(Mathf.Clamp(angles.x,-10f,25f), Mathf.Clamp(angles.y,-10f,25f));
+            UpdateCharacterProfile();
+            PreviewPaddleGrip();
+        }
+
+        public void ConfigureHeadScale(float scale)
+        {
+            headScale = Mathf.Clamp(scale, .6f, 1.2f);
+            UpdateCharacterProfile();
+            PreviewPaddleGrip();
+        }
+
+        private void UpdateCharacterProfile()
+        {
+            var active = GetComponentInChildren<Animator>();
+            var profile = active ? active.GetComponent<RowerCharacterPose>() : null;
+            if (profile) profile.Configure(straightLegSeat, headScale, legFloorCorrection + Vector2.one * straightLegDownAngle);
+        }
+
+        private void ApplyHeadScale()
+        {
+            if (head != null) head.localScale = Vector3.one * headScale;
+        }
+
+        private void ApplyStraightLegSeat()
+        {
+            if (!straightLegSeat || boat == null || animator == null || !animator.isHuman) return;
+            Vector3 forward = boat.transform.forward, up = boat.transform.up;
+            for (int i = 0; i < 2; i++)
+            {
+                if (upperLegs[i] == null || lowerLegs[i] == null || feet[i] == null) continue;
+                float drop = Mathf.Tan((straightLegDownAngle + legFloorCorrection[i]) * Mathf.Deg2Rad);
+                Vector3 direction = (forward - up * drop + boat.transform.right * (i == 0 ? -.07f : .07f)).normalized;
+                AimBone(upperLegs[i], lowerLegs[i], direction);
+                AimBone(lowerLegs[i], feet[i], direction);
+                if (toes[i] != null) AimBone(feet[i], toes[i], (forward + up * .18f).normalized);
+            }
+        }
+
+        private static void AimBone(Transform joint, Transform nextJoint, Vector3 direction)
+        {
+            Vector3 bone = nextJoint.position - joint.position;
+            if (bone.sqrMagnitude > .000001f)
+                joint.rotation = Quaternion.FromToRotation(bone, direction) * joint.rotation;
         }
 
         private void Update()
@@ -78,20 +184,28 @@ namespace Noddsay.Gameplay
         private void LateUpdate()
         {
             if (boat == null) return;
+            // Character selection can disable the old model and activate another under the same seat.
+            if (animator == null || !animator.gameObject.activeInHierarchy) BindAnimator();
             bool left = side == KeyboardRowingBoat.OarSide.Left;
             // -1 at the catch (reach), +1 at the end of the pull, 0 at rest; a backstroke mirrors it like the oar.
             float swing = left ? boat.LeftStrokeSwing : boat.RightStrokeSwing;
             float lift = left ? boat.LeftStrokeLift : boat.RightStrokeLift;
             float duck = Mathf.SmoothStep(0f, 1f, crouch);
-            if (swing == 0f && lift == 0f && duck == 0f) return;
             float pull = Mathf.Max(0f, swing);
             Vector3 axis = transform.right;
             Rotate(spine, strokeLean * 0.5f * swing + duckLean * 0.5f * duck, axis);
             Rotate(chest, strokeLean * 0.5f * swing + duckLean * 0.5f * duck, axis);
-            Rotate(leftUpperArm, strokeArmSwing * swing + strokeLiftArms * lift, axis);
-            Rotate(rightUpperArm, strokeArmSwing * swing + strokeLiftArms * lift, axis);
-            Rotate(leftLowerArm, strokeForearmBend * pull, axis);
-            Rotate(rightLowerArm, strokeForearmBend * pull, axis);
+            ApplyHeadScale();
+            ApplyStraightLegSeat();
+            if (!HasPaddleGrip)
+            {
+                Rotate(leftUpperArm, strokeArmSwing * swing + strokeLiftArms * lift, axis);
+                Rotate(rightUpperArm, strokeArmSwing * swing + strokeLiftArms * lift, axis);
+                Rotate(leftLowerArm, strokeForearmBend * pull, axis);
+                Rotate(rightLowerArm, strokeForearmBend * pull, axis);
+            }
+            // Solve last: the Animator and procedural torso/stroke must not pull wrists off the shaft afterwards.
+            paddleGrip?.Solve();
         }
 
         private static void Rotate(Transform bone, float degrees, Vector3 axis)

@@ -172,6 +172,7 @@ namespace Noddsay.Editor
             BuildCave(cave);
             BuildSignsAndMarkers(markers);
             BuildCheckpointGates(markers);
+            ItemRaceSetup.BuildRouteItemBoxes(markers);
             ConfigureRecovery(route);
             JungleRiverFoliageMaterials.Apply(root, false);
             JungleRiverVegetationPolish.Polish(root, false);

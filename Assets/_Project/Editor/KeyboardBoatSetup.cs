@@ -86,6 +86,7 @@ namespace Noddsay.Editor
             Undo.RecordObject(hud, "Connect rowing HUD");
             hud.Boat = boat;
             hud.enabled = true;
+            ItemRaceSetup.EnsureBoatBindings(boat, camera);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             Selection.activeGameObject = boat.gameObject;
@@ -138,6 +139,7 @@ namespace Noddsay.Editor
                 Transform left = AddOar(root.transform, -1, oarX, deckTop + 0.55f);
                 Transform right = AddOar(root.transform, 1, oarX, deckTop + 0.55f);
                 var controller = root.AddComponent<KeyboardRowingBoat>();
+                root.AddComponent<ItemInventory>();
                 string riderPrefab = FindRiderPrefab();
                 if (riderPrefab != null)
                 {
@@ -152,6 +154,7 @@ namespace Noddsay.Editor
                 serialized.FindProperty("rowerHeadCenter").vector3Value = new Vector3(0f, seatHeight + 1.05f, -0.65f);
                 serialized.FindProperty("rowerHeadSize").vector3Value = new Vector3(SeatSpacing + 1.2f, 0.8f, 1.4f);
                 serialized.ApplyModifiedPropertiesWithoutUndo();
+                foreach (var rider in root.GetComponentsInChildren<RaftRider>()) rider.PreviewPaddleGrip();
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
                 Debug.Log($"KEYBOARD_RAFT_PREFAB: {RaftSourcePrefab} scale {raft.transform.localScale:F2} offset {raft.transform.localPosition:F2}, deck {deck.size.x:F2} x {deck.size.z:F2} m, deck top {deckTop:F2} m, hull {hull.size:F2}, seats x=+-{SeatSpacing * 0.5f} y={seatHeight:F2}");
             }
