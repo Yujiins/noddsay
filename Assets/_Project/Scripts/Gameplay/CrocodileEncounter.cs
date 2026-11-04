@@ -30,6 +30,7 @@ namespace Noddsay.Gameplay
         [SerializeField, Min(1), Tooltip("Accepted CrocClap motions of a team (both seats combined) needed to escape.")] private int requiredClaps = 3;
         [SerializeField, Min(.5f), Tooltip("windowMs of each CrocClap request; the camera module adds its own grace.")] private float clapWindowSeconds = 4f;
         [SerializeField, Min(0f), Tooltip("Pause before a seat is asked again after an expired or refused request.")] private float retryDelaySeconds = .5f;
+        [SerializeField, Min(0f), Tooltip("Duration of transient encounter notices; the held instructions stay until release.")] private float noticeSeconds = 2f;
 
         private readonly CrocodileChallenge challenge = new CrocodileChallenge(1);
         private readonly float[,] retryAt = new float[CrocodileChallenge.TeamCount, CrocodileChallenge.SeatsPerTeam];
@@ -45,6 +46,7 @@ namespace Noddsay.Gameplay
 
         public float RouteDistance => routeDistance;
         public int Required => challenge.Required;
+        public float NoticeSeconds => noticeSeconds;
         public CrocodileTeamState State(int team) => challenge.State(team);
         public int Claps(int team) => challenge.Claps(team);
         public int PendingRequest(int team, int seat) => challenge.Request(team, seat);
@@ -65,16 +67,17 @@ namespace Noddsay.Gameplay
             if (presenter == null) presenter = GetComponent<CrocodilePresenter>();
             if (obstacle == null) obstacle = GetComponent<Collider>();
             challenge.Required = requiredClaps;
-            for (int team = 0; team < respawnHandlers.Length; team++)
-            {
-                int t = team;
-                respawnHandlers[team] = (reason, checkpoint) => OnRespawned(t);
-                restartHandlers[team] = () => OnRestarted(t);
-            }
         }
 
         private void OnEnable()
         {
+            // Delegates are not restored by Editor hot reload; Awake is not called again in that path.
+            for (int team = 0; team < respawnHandlers.Length; team++)
+            {
+                int t = team;
+                if (respawnHandlers[team] == null) respawnHandlers[team] = (reason, checkpoint) => OnRespawned(t);
+                if (restartHandlers[team] == null) restartHandlers[team] = () => OnRestarted(t);
+            }
             challenge.Required = requiredClaps;
             Subscribe();
         }

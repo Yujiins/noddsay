@@ -82,12 +82,13 @@ namespace Noddsay.Motion
         /// </summary>
         public MotionCode? RequestedCode(int playerSlot, MotionCode preferred)
         {
-            if (playerSlot < 1 || playerSlot > 4) return null;
+            if (playerSlot < 1 || playerSlot > VisionPlayerState.PlayerCount) return null;
+            int playersPerTeam = VisionPlayerState.PlayerCount / VisionPlayerState.TeamCount;
             MotionCode? fallback = null;
             foreach (var r in requests.Values)
             {
                 if (r.motionCodes == null || r.motionCodes.Length == 0) continue;
-                bool targets = r.playerSlot > 0 ? r.playerSlot == playerSlot : (int)r.team == (playerSlot - 1) / 2;
+                bool targets = r.playerSlot > 0 ? r.playerSlot == playerSlot : (int)r.team == (playerSlot - 1) / playersPerTeam;
                 if (!targets) continue;
                 if (Array.IndexOf(r.motionCodes, preferred) >= 0) return preferred;
                 if (!fallback.HasValue) fallback = r.motionCodes[0];

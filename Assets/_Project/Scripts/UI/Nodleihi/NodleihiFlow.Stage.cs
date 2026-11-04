@@ -23,7 +23,7 @@ namespace Noddsay.Nodleihi
         private CrocodileEncounter subscribedCrocodile;
         private string stageLoadError;
         private readonly float[] calloutUntil = new float[2], lastAwardShown = { -100f, -100f };
-        private readonly string[] transientCallout = new string[2], crocodileHeldText = new string[2];
+        private readonly string[] transientCallout = new string[MatchSession.TeamCount], crocodileHeldText = new string[MatchSession.TeamCount];
         private float nextStatusAt;
         private static readonly string[] ItemNames = { "날개", "사이렌", "번개 화살" };
 
@@ -77,7 +77,7 @@ namespace Noddsay.Nodleihi
             if (subscribedRace != null) { subscribedRace.Finished += OnRaceFinished; subscribedRace.Notice += OnRaceNotice; }
             subscribedCrocodile = Stage ? Stage.Crocodile : null;
             if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged += OnCrocodileTeamChanged; subscribedCrocodile.Notice += OnCrocodileNotice; }
-            for (int t = 0; t < 2; t++) crocodileHeldText[t] = null;
+            for (int t = 0; t < MatchSession.TeamCount; t++) crocodileHeldText[t] = null;
         }
         private void UnsubscribeStage()
         {
@@ -405,7 +405,10 @@ namespace Noddsay.Nodleihi
             Set(NodleihiPage.Race, "Callout" + t, text);
         }
         private void OnRaceNotice(int team, string message) { if (Current == NodleihiPage.Race) Callout(team, message, 2f); }
-        private void OnCrocodileNotice(int team, string message) { if (Current == NodleihiPage.Race) Callout(team, message, 2f); }
+        private void OnCrocodileNotice(int team, string message)
+        {
+            if (Current == NodleihiPage.Race && subscribedCrocodile != null) Callout(team, message, subscribedCrocodile.NoticeSeconds);
+        }
         /// <summary>Rebuilt only when the encounter reports a change, so the race HUD allocates nothing per frame for it.</summary>
         private void OnCrocodileTeamChanged(int team)
         {
