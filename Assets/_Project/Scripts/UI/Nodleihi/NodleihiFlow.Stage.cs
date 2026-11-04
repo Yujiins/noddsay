@@ -486,7 +486,7 @@ namespace Noddsay.Nodleihi
             for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {t + 1}팀 ({t * 2 + 1}P·{t * 2 + 2}P)     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }
             string chemistry = winner < 0 ? "함께 노를 저어 기록을 만들어보세요"
                 : (winner + 1) + "팀 함께 젓기 " + Mathf.RoundToInt(Match.syncRates[winner] * 100) + "% · " + (Match.syncRates[winner] >= .8f ? "눈빛만 봐도 통하는 사이!" : Match.syncRates[winner] >= .55f ? "조금만 더 맞추면 완벽해요!" : "다음 판엔 박자를 더 맞춰봐요!");
-            Set(NodleihiPage.Result, "Chemistry/Text", chemistry + "\n" + (IsOffline ? "오프라인 연습 · 업적 저장 안 함" : "업적을 저장하는 중…"));
+            Set(NodleihiPage.Result, "Chemistry/Text", IsOffline ? chemistry : chemistry + "\n업적을 저장하는 중…");
             Set(NodleihiPage.Result, "VictoryBadge/Label", winner < 0 ? "다음 도전을 기다려요" : (winner + 1) + "팀 · 우승!");
             Set(NodleihiPage.Result, "VictoryPlayers", winner < 0 ? "완주하면 우승팀이 이곳에 등장해요" : (winner * 2 + 1) + "P & " + (winner * 2 + 2) + "P · " + mapName + " 완주!");
             Set(NodleihiPage.Result, "Home/Label", "선택으로");

@@ -90,9 +90,7 @@ namespace Noddsay.Motion
         {
             var devices = WebCamTexture.devices;
             if (devices.Length == 0) throw new InvalidOperationException("웹캠을 찾지 못했어요");
-            var name = devices[0].name;
-            if (!string.IsNullOrEmpty(webcamName))
-                foreach (var d in devices) if (d.name == webcamName) name = d.name;
+            var name = CameraDevicePreference.Resolve(devices, webcamName);
             m_Cam = new WebCamTexture(name, requestWidth, requestHeight, requestFps);
             m_Cam.Play();
         }
