@@ -74,6 +74,7 @@ namespace Noddsay.Nodleihi.Editor
             flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
             FrontendSettingsInstaller.Configure(flow);
+            RaceStartSignalInstaller.Configure(flow);
             NodleihiFlow.DisableLegacyAccountPage(flow.pages[(int)NodleihiPage.Login]);
             NodleihiFlow.EnsureOptionsControls(flow.optionsPanel);
             RaceActionHudInstaller.Configure(flow);

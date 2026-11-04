@@ -11,9 +11,12 @@ Bootstrap → 캐릭터·맵 선택 → 튜토리얼 → 카메라 체크의 기
    인식 미리보기도 같은 진행률로 좌하단·우하단에 이동한다.
 3. 두 팀 중앙의 후면 구도에 도착한 후 두 카메라로 나눈다. 분할 첫 프레임은
    동일한 중앙 구도의 좌우 절반이며, 각 카메라가 해당 팀의 기존 추적 위치로 이동한다.
-4. 분할 이동까지 완료되면 자동으로 3 → 2 → 1을 표시한다. 별도 시작 버튼은 필요 없다.
+4. 분할 이동까지 완료되면 자동으로 3 → 2 → 1 카운트다운을 진행한다. 화면 중앙의
+   신호등에 빨간 불이 왼쪽부터 하나씩 누적 점등된다. 별도 시작 버튼은 필요 없다.
 5. 기존 `BeginRace`가 두 보트의 물리·입력과 공통 경기 시계를 함께 시작한다.
    시작 호출이 실패한 경우에만 기존 시작 버튼으로 재시도할 수 있다.
+6. 경기 시작이 성공하면 신호등이 위로 사라지고 `START!`가 잠깐 나타난 뒤 사라진다.
+   START 연출 중에도 이미 시작된 경기 시계와 입력은 정상 동작한다.
 
 회전·분할·카운트다운 중 인식이 끊기면 카운트다운을 즉시 취소하고 정면 확인 화면으로
 돌아간다. 추적이 복구된 자리에는 준비 동작을 다시 요청한다. 뒤로가기·컴포넌트 비활성화·
@@ -24,16 +27,32 @@ Bootstrap → 캐릭터·맵 선택 → 튜토리얼 → 카메라 체크의 기
 - `RaceIntroDirector`: 준비 연출 상태와 카메라 제어권. `RaceStageRoot`가 가진 보트·카메라를
   명시적으로 전달받는다. 맵 이름·월드 좌표·오브젝트 검색 순서에 의존하지 않는다.
 - `NodleihiFlow`: 기존 입력 라우터의 준비 결과 전달, 미리보기 UI, 카운트다운과 경기 시작.
+- `RaceStartSignalView`/`RaceStartSignalGraphic`: 공통 Canvas의 신호등과 START 연출.
+  경기 시작을 결정하거나 자체 카운트다운을 실행하지 않는다. `Navigate(Race)` 완료 후
+  START를 표시하므로 Camera 페이지 비활성화로 잘리지 않는다. 입력 레이캐스트는 통과한다.
 - `BoatFollowCamera`: 분할 완료 후 기존 경기 추적·낙하·부스터 연출을 다시 담당한다.
 - `Settings/UI/RaceIntro.asset`: 회전/분할 시간, 보간 곡선, 앞쪽 각도, 거리, 높이, 시야각,
   두 팀을 담는 여백. 위치는 두 보트의 실제 중심·방향·간격과 화면 비율로 계산한다.
 - `Settings/UI/RaceCameraUi.asset`: Canvas 기준 인식 프레임·팀별 미리보기·확인 배지의 시작 및
   도착 위치/크기, 카운트다운 위치·크기·색·외곽선. 3D 카메라 설정과 UI 배치를 분리한다.
 - `Settings/GameRules.asset`: 기존 `countdownSeconds`를 사용한다.
+- `Settings/UI/RaceStartSignal.asset`: 신호등 위치·크기·색, 진입/퇴장 시간, START 문구·색·크기·
+  유지 시간. `Widgets/RaceStartSignal.prefab`으로 재사용할 수 있다. 기존 Countdown TMP는
+  진단용 값만 유지하고 렌더러를 끄므로 숫자가 겹치지 않는다.
 
-두 프로필은 공통 `NodleihiUIRoot.prefab`에 연결되어 있다. 새로 생성하는 UI에도
+연출 프로필은 공통 `NodleihiUIRoot.prefab`에 연결되어 있다. 새로 생성하는 UI에도
 `NodleihiSandboxBuilder`가 같은 프로필을 연결한다. 맵별 UI나 카메라 복제본은 만들지 않는다.
 기존 맵 직접 Play는 개발 진입점 정책에 따라 준비 완료 후 경기로 바로 진입할 수 있다.
+
+신호등만 갱신할 때는 `noddsay/UI/Apply Race Start Signal`을 사용한다. 기존 화면 전체를
+재생성하지 않고 공통 루트의 위젯과 참조만 갱신한다. 신호등 검증은
+`noddsay/Product/Review Race Start Signal`에서 Bootstrap 흐름으로 실행하며,
+`Artifacts/RaceStartSignal/review.txt`와 3/1/START 캡처를 남긴다. 준비 중 물리·입력·시계 고정,
+추적 소실과 뒤로가기·재진입 취소, 점등 순서, 실제 경기 시작 이후 START 표시와 자동 종료를
+검증한다. 입력은 FakeMotionSource를 사용하므로 실제 웹캠 인식 정확도 검증은 포함하지 않는다.
+
+2026-11-04 신호등 검증: Unity Editor에서 위 흐름 91개 검사를 통과했다.
+3/1 점등 및 START 실제 Game 뷰 캡처를 확인했으며 Console Error는 없었다.
 
 ## 검증 및 영상 재생성
 
