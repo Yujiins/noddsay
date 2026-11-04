@@ -38,6 +38,8 @@ namespace Noddsay.Nodleihi
         private bool autoStartAttempted;
         [Tooltip("Used when the Frontend runs without Bootstrap (editor). Keyboard is accepted only in the editor/development builds.")]
         public MotionInputMode editorInputMode = MotionInputMode.Keyboard;
+        [Tooltip("Shared countdown/start presentation. The flow remains the owner of race start timing.")]
+        public RaceStartSignalView raceStartSignal;
         public NodleihiPage startPage = NodleihiPage.Title;
 
         public NodleihiSession Session { get; private set; }

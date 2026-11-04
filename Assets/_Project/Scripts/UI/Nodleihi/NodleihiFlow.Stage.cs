@@ -372,6 +372,7 @@ namespace Noddsay.Nodleihi
         {
             if (countdownRoutine != null) StopCoroutine(countdownRoutine);
             countdownRoutine = null; countdown = false;
+            if (raceStartSignal) raceStartSignal.Hide();
             if (pages != null && pages.Length > (int)NodleihiPage.Camera && pages[(int)NodleihiPage.Camera])
                 Set(NodleihiPage.Camera, "Countdown", "");
         }
@@ -379,17 +380,21 @@ namespace Noddsay.Nodleihi
         {
             countdown = true;
             float step = rules ? rules.CountdownSeconds / 3f : 1f;
-            foreach (string s in new[] { "3", "2", "1" })
+            for (int remaining = 3; remaining >= 1; remaining--)
             {
                 if (!IsCurrent(version)) yield break;
-                if (!CanStartRace) { countdown = false; Set(NodleihiPage.Camera, "Countdown", ""); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
-                Set(NodleihiPage.Camera, "Countdown", s); yield return new WaitForSecondsRealtime(step);
+                if (!CanStartRace) { CancelCountdown(); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
+                Set(NodleihiPage.Camera, "Countdown", remaining.ToString());
+                if (raceStartSignal) raceStartSignal.ShowStep(remaining);
+                yield return new WaitForSecondsRealtime(step);
             }
             if (!IsCurrent(version)) yield break;
-            if (!CanStartRace) { countdown = false; Set(NodleihiPage.Camera, "Countdown", ""); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
+            if (!CanStartRace) { CancelCountdown(); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
             Set(NodleihiPage.Camera, "Countdown", "출발!");
             countdownRoutine = null;
-            if (!BeginRace()) { countdown = false; Set(NodleihiPage.Camera, "Countdown", ""); }
+            if (!BeginRace()) CancelCountdown();
+            // Navigate(Race) cancels the countdown. Present START only after the actual race accepted Begin.
+            else if (raceStartSignal) raceStartSignal.ShowStart();
         }
         private bool BeginRace()
         {
@@ -417,7 +422,8 @@ namespace Noddsay.Nodleihi
             if (fake) fake.SimulatedGesture = MotionCode.Bow; // the low-log passages ask for Bow during the race
             for (int t = 0; t < 2; t++)
             {
-                lastAwardShown[t] = -100f; crocodileHeldText[t] = null; Callout(t, "출발!", 1.2f);
+                lastAwardShown[t] = -100f; crocodileHeldText[t] = null;
+                Callout(t, raceStartSignal ? "" : "출발!", raceStartSignal ? 0 : 1.2f);
                 for (int s = 0; s < RaceItems.MaximumHeld; s++) raceItemSlots[t * RaceItems.MaximumHeld + s].interactable = false;
             }
             Find<RectTransform>(NodleihiPage.Race, "PhotoNotice").gameObject.SetActive(false);
