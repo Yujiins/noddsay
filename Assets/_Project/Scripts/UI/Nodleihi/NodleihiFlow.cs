@@ -107,8 +107,7 @@ namespace Noddsay.Nodleihi
             Bind(NodleihiPage.Character, "Map", () => { if (!contentLoaded) LoadContent(); else if (Session.Count == 4) Navigate(NodleihiPage.Map); });
             Bind(NodleihiPage.Character, "Back", () => Navigate(NodleihiPage.Title));
             Bind(NodleihiPage.Map, "Back", () => Navigate(NodleihiPage.Character));
-            Bind(NodleihiPage.Map, "Desert", () => Notify("사막 맵은 아직 잠겨 있어요."));
-            Bind(NodleihiPage.Map, "River", () => SelectStage(0));
+            WireMapPresentation();
             Bind(NodleihiPage.Map, "Begin", PrepareMatch);
             Bind(NodleihiPage.Tutorial, "Previous", () => { if (Session.tutorialStep == 0) Navigate(NodleihiPage.Map); else { Session.tutorialStep--; EnterTutorial(); } });
             Bind(NodleihiPage.Tutorial, "Next", NextTutorial);
@@ -344,6 +343,7 @@ namespace Noddsay.Nodleihi
         }
         private void RefreshMap()
         {
+            if (mapPresentation) { RefreshMapAvailability(); return; }
             var stage = SelectedStage;
             string registration = stage == null ? "맵 설정 없음" : IsOffline ? "" : Service.FindMap(stage.serverSceneKey) != null ? "서버 맵 연결됨" : stage.IsRegisteredOnServer ? "서버에 활성 맵이 없어요" : "서버 맵 미등록 (sceneKey 없음)";
             Set(NodleihiPage.Map, "Info/MapInfo", stage == null ? "선택할 수 있는 맵이 없어요" : $"선택한 맵  {stage.displayName}\n{stage.courseNote}{(string.IsNullOrEmpty(registration) ? "" : "  ·  " + registration)}");
@@ -357,6 +357,7 @@ namespace Noddsay.Nodleihi
             var begin = Find<Button>(NodleihiPage.Map, "Begin"); if (!begin.interactable) return;
             int version = pageVersion; var token = pageLifetime.Token;
             begin.interactable = false;
+            if (mapPresentation) mapPresentation.SetPreparing(true);
             try
             {
                 if (IsOffline) { Match.mapId = stage.sceneName; Match.mapName = stage.displayName; }
@@ -374,7 +375,14 @@ namespace Noddsay.Nodleihi
             }
             catch (OperationCanceledException) { }
             catch (Exception e) { if (IsCurrent(version)) Notify(MatchService.Describe(e)); }
-            finally { if (IsCurrent(version) && begin) begin.interactable = true; }
+            finally
+            {
+                if (IsCurrent(version) && begin)
+                {
+                    if (mapPresentation) { mapPresentation.SetPreparing(false); RefreshMapAvailability(); }
+                    else begin.interactable = true;
+                }
+            }
         }
 
         // ---------------------------------------------------------------- shared

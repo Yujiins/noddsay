@@ -166,7 +166,11 @@ namespace Noddsay.Nodleihi.Editor
                         foreach (int c in choices) { Click(NodleihiPage.Character, "Card" + c); Click(NodleihiPage.Character, "Confirm"); }
                         Require(flow.Session.Count == 4 && flow.Session.picks.SequenceEqual(choices), "four unique players confirmed in MatchSession");
                         Require(flow.Match.characterIds.All(id => !string.IsNullOrEmpty(id)) && flow.Match.characterIds[0] == flow.characters[1].characterId, "character ids come from the explicit definitions");
-                        Click(NodleihiPage.Character, "Map"); Require(flow.Current == NodleihiPage.Map, "map page"); Click(NodleihiPage.Map, "Begin");
+                        Click(NodleihiPage.Character, "Map"); Require(flow.Current == NodleihiPage.Map, "map page");
+                        Click(NodleihiPage.Map, "River");
+                        var mapPresentation = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
+                        if (mapPresentation) mapPresentation.Tick(2);
+                        Click(NodleihiPage.Map, "Begin");
                         // Streaming belongs to preparation, not to a single tutorial page version.
                         Click(NodleihiPage.Tutorial, "Next"); Click(NodleihiPage.Tutorial, "Previous");
                         Require(flow.Session.tutorialStep == 0, "tutorial navigation while the stage streams keeps preparation alive");

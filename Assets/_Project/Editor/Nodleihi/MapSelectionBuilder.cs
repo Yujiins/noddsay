@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Noddsay.Core;
+using Noddsay.Nodleihi.MapSelection;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using static Noddsay.Nodleihi.UI.NodleihiUi;
+using Object = UnityEngine.Object;
+
+namespace Noddsay.Nodleihi.Editor
+{
+    public static class MapSelectionBuilder
+    {
+        public const string ScenePath = "Assets/_Project/Scenes/Sandbox/Sandbox_MapSelection_Presentation.unity";
+        public const string Art = "Assets/_Project/Art/UI/MapSelection";
+        public const string WorldPath = "Assets/_Project/Prefabs/UI/Nodleihi/MapSelectionWorld.prefab";
+        public const string PagePath = "Assets/_Project/Prefabs/UI/Nodleihi/Screens/03_Map.prefab";
+        public const string Settings = "Assets/_Project/Settings/UI/MapSelection";
+        public const string Output = "Artifacts/MapSelection180";
+
+        [MenuItem("noddsay/Map Selection/Create Sandbox (only when missing)")]
+        public static void Create()
+        {
+            if (File.Exists(ScenePath)) { EditorSceneManager.OpenScene(ScenePath); return; }
+            Build();
+        }
+        public static void BuildAndReview()
+        {
+            Build();
+            MapSelectionReview.RunBootstrap();
+        }
+        public static void RebuildPageAndReview()
+        {
+            RebuildPage();
+            MapSelectionReview.RunBootstrap();
+        }
+        // Allows UI iteration without replacing an artist's world arrangement.
+        [MenuItem("noddsay/Map Selection/Rebuild UI from current assets")]
+        public static void RebuildPage()
+        {
+            if(EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play before authoring.");
+            var world=AssetDatabase.LoadAssetAtPath<MapDioramaRig>(WorldPath);
+            var destinations=new[]{AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/River.asset"),AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/Desert.asset")};
+            if(!world || destinations.Any(d=>!d)) throw new InvalidOperationException("Build the sandbox first.");
+            var page=PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                foreach(Transform child in page.transform.Cast<Transform>().ToArray()) Object.DestroyImmediate(child.gameObject);
+                foreach(var component in page.GetComponents<Component>())
+                    if(component is MapSelectionPresentation || component is MapBackdropBlur) Object.DestroyImmediate(component);
+                BuildPage(page,world,destinations);
+                PrefabUtility.SaveAsPrefabAsset(page,PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+            AssetDatabase.SaveAssets();
+            Debug.Log("[MapSelection180] Rebuilt map UI from current world and destination assets.");
+        }
+        // Explicit authoring command. Never runs on import, so artist edits are preserved.
+        public static void Build()
+        {
+            if (EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play before authoring.");
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+                if (SceneManager.GetSceneAt(i).isDirty) throw new InvalidOperationException("Save the open scene before authoring.");
+            Directory.CreateDirectory(Art + "/Fonts"); Directory.CreateDirectory(Settings); Directory.CreateDirectory(Output);
+            AssetDatabase.Refresh();
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var world = MapSelectionWorldBuilder.Build();
+            var savedWorld = PrefabUtility.SaveAsPrefabAsset(world.gameObject, WorldPath).GetComponent<MapDioramaRig>();
+            Object.DestroyImmediate(world.gameObject);
+            var river = Destination("River", "포세이돈의 물장난", "포세이돈이 삼지창은 숨겨 놓고 노 두 개만 내어준 물길. 어떻게든 집으로 가자!", "18BDA7");
+            river.stage = AssetDatabase.LoadAssetAtPath<StageDefinition>("Assets/_Project/Settings/Stages/Stage01_River.asset");
+            var desert = Destination("Desert", "헬리오스의 모래시계", "헬리오스는 퇴근했는데 모래는 아직 식지 않은 태양의 유배지. 사막에서 잠들 순 없지!", "EDAB3D");
+            desert.stage = null;
+            EditorUtility.SetDirty(river); EditorUtility.SetDirty(desert);
+            var page = PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                foreach (Transform child in page.transform.Cast<Transform>().ToArray()) Object.DestroyImmediate(child.gameObject);
+                foreach(var component in page.GetComponents<Component>())
+                    if(component is MapSelectionPresentation || component is MapBackdropBlur) Object.DestroyImmediate(component);
+                BuildPage(page, savedWorld, new[] { river, desert });
+                PrefabUtility.SaveAsPrefabAsset(page, PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+            var root = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/UI/Nodleihi/NodleihiUIRoot.prefab"));
+            var flow = root.GetComponent<NodleihiFlow>();
+            flow.startPage = NodleihiPage.Map; flow.PreviewPage(NodleihiPage.Map);
+            root.AddComponent<MapSelectionSandbox>();
+            EditorSceneManager.SaveScene(scene, ScenePath); AssetDatabase.SaveAssets();
+            Debug.Log("[MapSelection180] Authored destination presentation: " + ScenePath);
+        }
+        private static MapDestination Destination(string id,string title,string description,string accent)
+        {
+            string path=Settings+"/"+id+".asset";
+            var data=AssetDatabase.LoadAssetAtPath<MapDestination>(path);
+            if(!data) { data=ScriptableObject.CreateInstance<MapDestination>(); AssetDatabase.CreateAsset(data,path); }
+            string image=Art+"/Concepts/"+id+"Concept.png";
+            var importer=AssetImporter.GetAtPath(image) as TextureImporter;
+            if(!importer) throw new FileNotFoundException(image);
+            importer.textureType=TextureImporterType.Sprite; importer.spriteImportMode=SpriteImportMode.Single;
+            importer.mipmapEnabled=false; importer.sRGBTexture=true; importer.maxTextureSize=2048;
+            importer.textureCompression=TextureImporterCompression.CompressedHQ; importer.SaveAndReimport();
+            data.title=title; data.description=description; data.accent=Hex(accent);
+            data.conceptImage=AssetDatabase.LoadAssetAtPath<Sprite>(image); return data;
+        }
+        private static void BuildPage(GameObject page,MapDioramaRig world,MapDestination[] destinations)
+        {
+            Noddsay.Nodleihi.UI.NodleihiUi.Font=MenuFont("MalgunGothic","MapBody");
+            Heading=MenuFont("Jalnan2","MapTitle");
+            Heading.fallbackFontAssetTable=new List<TMP_FontAsset>{Noddsay.Nodleihi.UI.NodleihiUi.Font};
+            var view=page.AddComponent<MapSelectionPresentation>(); view.worldPrefab=world; view.destinations=destinations;
+            var p=page.transform;
+            var raw=Node(p,"Living world",0,0,1280,720).gameObject.AddComponent<RawImage>(); raw.raycastTarget=false; view.viewport=raw;
+            raw.rectTransform.anchorMin=raw.rectTransform.anchorMax=raw.rectTransform.pivot=new Vector2(.5f,.5f);
+            raw.rectTransform.anchoredPosition=Vector2.zero;
+            var blur=page.AddComponent<MapBackdropBlur>();
+            blur.Configure(raw,AssetDatabase.LoadAssetAtPath<Shader>(Art+"/Effects/MapNavigationBlur.shader"),AssetDatabase.LoadAssetAtPath<Shader>(Art+"/Effects/MapNavigationComposite.shader"));
+            blur.fullBlurUntil=.17f; blur.blurEndsAt=.40f; blur.radius=1.05f;
+            blur.strength=.7f; blur.downsample=2; blur.iterations=2;
+            blur.navigationWash=new Color(.98f,.99f,1,.02f); view.backdropBlur=blur;
+            var overline=Text(p,"Overline","여행 지도",42,30,270,20,12,Hex("E4FFED"),true,TextAlignmentOptions.MidlineLeft);
+            overline.characterSpacing=3; TextShadow(overline);
+            var heading=Text(p,"Heading","어디로 떠날까요?",40,60,330,43,31,Color.white,true,TextAlignmentOptions.MidlineLeft); TextShadow(heading);
+            view.cards=new Button[2]; view.cardBorders=new Graphic[2]; view.cardStates=new TMP_Text[2];
+            for(int i=0;i<2;i++)
+            {
+                var root=Node(p,i==0?"River":"Desert",40,132+i*205,288,186);
+                var visual=Node(root,"Visual",0,0,288,186);
+                var shadow=Panel(visual,"Lift shadow",1,7,288,186,new Color(.04f,.18f,.2f,.28f),22);
+                var border=Panel(visual,"Selection rim",0,0,288,186,Color.white,22); border.raycastTarget=true;
+                var face=Panel(visual,"Face",4,4,280,178,Cream,18);
+                var mask=Panel(visual,"Concept mask",7,7,274,130,Color.white,15); mask.gameObject.AddComponent<Mask>().showMaskGraphic=false;
+                Image(mask.transform,"Concept",destinations[i].conceptImage,0,-12,274,154).preserveAspect=false;
+                var tag=Panel(visual,"Region badge",17,17,68,23,new Color(.05f,.22f,.24f,.8f),11);
+                Text(tag.transform,"Region",i==0?"01  강":"02  사막",0,0,68,23,11,Color.white,true);
+                Text(visual,"Caption",destinations[i].title,16,143,256,30,20,Hex("173C49"),true,TextAlignmentOptions.MidlineLeft);
+                var state=Text(visual,"State",i==0?"물길을 따라, 집으로":"태양이 남긴 모래의 바다",17,171,250,1,0,Hex("497677"));
+                state.gameObject.SetActive(false);
+                var mark=Panel(visual,"Selected",244,-11,50,50,Hex("FFD768"),25);
+                Panel(mark.transform,"Bright rim",3,3,44,44,Color.white,22);
+                Panel(mark.transform,"Accent",6,6,38,38,Hex("18BDA7"),19);
+                Glyph(mark.transform,"Check",MapSelectionGlyph.Shape.Check,13,12,25,25,Color.white);
+                mark.gameObject.SetActive(false);
+                var shine=Panel(visual,"Press glint",7,7,274,130,new Color(1,1,1,0),15);
+                // Keep the label and badge above the transient glint.
+                var b=root.gameObject.AddComponent<Button>(); b.targetGraphic=border;
+                var feedback=root.gameObject.AddComponent<MapButtonFeedback>(); feedback.Configure(b,face,border,shadow,visual,mark.gameObject,shine);
+                feedback.normalBorder=Color.white; feedback.selectedBorder=Hex("FFD66A"); feedback.hoverBorder=Hex("FFF2A5");
+                feedback.selectedOffset=new Vector2(10,0); feedback.selectedScale=1.035f; feedback.hoverScale=1.018f;
+                feedback.normalFace=Hex("FFF9EB"); feedback.selectedFace=Hex("FFF2C7");
+                view.cards[i]=b; view.cardBorders[i]=border; view.cardStates[i]=state;
+            }
+            BuildUncharted(p);
+            Action(p,"Back","이전으로",40,652,148,44,Hex("FCF8E8"),false);
+            view.overviewButton=Action(p,"Overview","전체 풍경",1014,30,160,44,Hex("FCF8E8"),false);
+            var info=Node(p,"Info",424,516,816,170);
+            Panel(info,"Info shadow",0,7,816,170,new Color(.03f,.17f,.18f,.19f),25);
+            Panel(info,"Paper rim",0,0,816,170,Color.white,25);
+            Panel(info,"Paper",4,4,808,162,Hex("FFF9E9"),22);
+            Image(info,"Destination star",PackSprite("Icons/star golden.png"),25,13,26,26);
+            Text(info,"Eyebrow","선택한 여행지",56,16,220,22,12,Hex("A77329"),true,TextAlignmentOptions.MidlineLeft);
+            view.title=Text(info,"MapTitle","",28,43,752,43,31,Hex("173C49"),true,TextAlignmentOptions.MidlineLeft);
+            view.description=Text(info,"MapDescription","",30,100,475,52,17,Hex("41616A"),false,TextAlignmentOptions.TopLeft);
+            view.description.overflowMode=TextOverflowModes.Overflow;
+            view.details=info.gameObject.AddComponent<CanvasGroup>(); view.details.blocksRaycasts=false;
+            view.beginButton=Action(info,"Begin","이 맵으로 출발",535,101,252,51,Hex("F46D58"),true);
+            view.details.blocksRaycasts=true;
+            view.startLabel=view.beginButton.GetComponentInChildren<TMP_Text>(); view.startLabel.fontSize=19;
+            view.overviewHint=Text(p,"Overview hint","여행지를 선택하면 가까이 볼 수 있어요",460,654,710,32,18,Color.white,true); TextShadow(view.overviewHint);
+            view.details.gameObject.SetActive(false); view.beginButton.gameObject.SetActive(false);
+            string glyphs=string.Concat(page.GetComponentsInChildren<TMP_Text>(true).Select(t=>t.text))+string.Concat(destinations.Select(d=>d.title+d.description))+"선택한 여행지사막 탐험 준비 중이 맵으로 출발현재 출발할 수 없어요";
+            Noddsay.Nodleihi.UI.NodleihiUi.Font.TryAddCharacters(glyphs); Heading.TryAddCharacters(glyphs);
+            EditorUtility.SetDirty(Noddsay.Nodleihi.UI.NodleihiUi.Font); EditorUtility.SetDirty(Heading);
+        }
+        private static void BuildUncharted(Transform parent)
+        {
+            var root=Node(parent,"Uncharted",42,550,286,64);
+            var group=root.gameObject.AddComponent<CanvasGroup>(); group.interactable=false; group.blocksRaycasts=false;
+            var mist=Panel(root,"Mist",0,0,286,64,new Color(.91f,.95f,1,.33f),20);
+            for(int i=0;i<4;i++) Panel(root,"Fog wisp "+i,12+i*57,5+i%2*22,95,26,new Color(.97f,.98f,1,.12f),13);
+            Image(root,"Lock",PackSprite("Icons/lock.png"),16,16,26,30);
+            var label=Text(root,"Unknown destination","아직 발견되지 않은 곳",53,10,218,25,15,Color.white,true,TextAlignmentOptions.MidlineLeft); TextShadow(label);
+            Text(root,"Unknown hint","안개 너머, 다음 모험을 기다리며",53,35,218,19,11,new Color(.94f,.98f,1,.86f),false,TextAlignmentOptions.MidlineLeft);
+        }
+        private static Button Action(Transform parent,string name,string label,float x,float y,float w,float h,Color fill,bool primary)
+        {
+            var root=Node(parent,name,x,y,w,h); var visual=Node(root,"Visual",0,0,w,h);
+            // The asset already includes a bevel and a shadow. Only show an additional rim on focus.
+            var rim=Panel(visual,"Focus rim",-2,-2,w+4,h+4,new Color(1,1,1,0),(h+4)*.5f);
+            var normalSprite=PackSprite("Buttons/empty_buttons/"+(primary?"light red.png":"lightgrey.png"),true);
+            var face=Image(visual,"Button face",normalSprite,0,0,w,h); face.preserveAspect=false; face.type=UnityEngine.UI.Image.Type.Sliced;
+            // Keep every vertical texel and both round end caps at one uniform scale.
+            // Only the straight horizontal middle may stretch to fit the label.
+            face.pixelsPerUnitMultiplier=normalSprite.rect.height/h;
+            face.raycastTarget=true;
+            if(name=="Back") Glyph(visual,"Back arrow",MapSelectionGlyph.Shape.Back,16,(h-18)*.5f,18,18,Color.white);
+            Text(visual,"Label",label,name=="Back"?34:12,0,w-(name=="Back"?46:24),h,primary?20:15,Color.white,true);
+            var button=root.gameObject.AddComponent<Button>(); button.targetGraphic=face;
+            var feedback=root.gameObject.AddComponent<MapButtonFeedback>(); feedback.Configure(button,face,rim,null,visual);
+            feedback.normalSprite=normalSprite; feedback.disabledSprite=PackSprite("Buttons/empty_buttons/GREY.png",true);
+            feedback.normalFace=Color.white; feedback.hoverFace=Color.white; feedback.pressedFace=new Color(.81f,.9f,.93f);
+            feedback.normalBorder=new Color(1,1,1,0); feedback.hoverBorder=primary?Hex("FFE8A6"):Color.white;
+            feedback.hoverOffset=new Vector2(0,2); feedback.selectedScale=1; feedback.hoverScale=1.025f;
+            feedback.disabledFace=new Color(.9f,.94f,.94f); feedback.disabledBorder=new Color(1,1,1,0);
+            return button;
+        }
+        private static Sprite PackSprite(string relative,bool sliced=false)
+        {
+            string path="Assets/Hyper_Casual_UI/Sprites/"+relative;
+            var importer=AssetImporter.GetAtPath(path) as TextureImporter;
+            if(!importer) throw new FileNotFoundException("Import Hyper Casual UI Pack before building: "+path);
+            var capBorder=new Vector4(26,24,26,24);
+            if(sliced && (importer.spriteBorder!=capBorder || importer.textureCompression!=TextureImporterCompression.Uncompressed))
+            {
+                importer.spriteBorder=capBorder;
+                importer.textureCompression=TextureImporterCompression.Uncompressed;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+        private static void Glyph(Transform parent,string name,MapSelectionGlyph.Shape shape,float x,float y,float w,float h,Color color)
+        { var glyph=Node(parent,name,x,y,w,h).gameObject.AddComponent<MapSelectionGlyph>(); glyph.shape=shape; glyph.color=color; glyph.raycastTarget=false; }
+        private static void TextShadow(TMP_Text text)
+        { var shadow=text.gameObject.AddComponent<Shadow>(); shadow.effectColor=new Color(.03f,.17f,.22f,.42f); shadow.effectDistance=new Vector2(1,-2); }
+        private static TMP_FontAsset MenuFont(string source,string name)
+        {
+            string path=Art+"/Fonts/"+name+".asset"; var font=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+            if(!font) { AssetDatabase.CopyAsset("Assets/_Project/Art/UI/Nodleihi/Fonts/"+source+".asset",path); font=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path); }
+            return font;
+        }
+    }
+}
