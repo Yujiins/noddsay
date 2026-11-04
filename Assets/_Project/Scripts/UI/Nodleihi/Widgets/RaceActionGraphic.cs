@@ -12,6 +12,8 @@ namespace Noddsay.Nodleihi.UI
         public Shape shape;
         private int value, capacity = 10;
         private bool maximum;
+        private float glowVisibility;
+        public float GlowVisibility => glowVisibility;
         public void Present(int count, int total, bool max)
         {
             total = Mathf.Max(1, total);
@@ -19,7 +21,21 @@ namespace Noddsay.Nodleihi.UI
             if (value == count && capacity == total && maximum == max) return;
             value = count; capacity = total; maximum = max; SetVerticesDirty();
         }
-        private void Update() { if (maximum && style && style.maxShimmerSpeed > 0) SetVerticesDirty(); }
+        private void Update()
+        {
+            if (!style || shape != Shape.ComboRing) return;
+            float target = maximum && style.maxGlowEnabled ? 1f : 0f;
+            float previous = glowVisibility;
+            glowVisibility = Mathf.MoveTowards(previous, target, Time.unscaledDeltaTime / Mathf.Max(.01f, style.maxGlowFadeSeconds));
+            if (glowVisibility != previous || glowVisibility > 0 || (maximum && style.maxShimmerSpeed > 0)) SetVerticesDirty();
+        }
+        protected override void OnDisable()
+        {
+            // Returning to the race must not retain the previous match's glow.
+            glowVisibility = 0;
+            maximum = false;
+            base.OnDisable();
+        }
         protected override void OnPopulateMesh(VertexHelper vh)
         {
             vh.Clear(); if (!style) return;
@@ -34,6 +50,8 @@ namespace Noddsay.Nodleihi.UI
                 return;
             }
             float outer = Mathf.Min(r.width,r.height)*.46f;
+            if (glowVisibility > 0 && style.maxGlowSpread > 0)
+                Aura(vh, center, outer + 2);
             Ellipse(vh, center + Vector2.down*3, Vector2.one*(outer+3), style.ink);
             Ellipse(vh, center, Vector2.one*(outer+2), style.gold);
             Ellipse(vh, center, Vector2.one*(outer-1), style.ink);
@@ -45,6 +63,42 @@ namespace Noddsay.Nodleihi.UI
                 Arc(vh,center,radiusIn,radiusOut,90-i*360f/capacity-gap*.5f,90-(i+1)*360f/capacity+gap*.5f,c);
             }
             Ellipse(vh,center,Vector2.one*(radiusIn-2),maximum ? style.cream : style.ink);
+        }
+        private void Aura(VertexHelper vh, Vector2 center, float radius)
+        {
+            // Smooth vertex colour falloff keeps the aura soft without extra textures,
+            // material instances or a scene-wide post-processing dependency.
+            const int segments = 72, bands = 12;
+            float phase = Time.unscaledTime * style.maxGlowCyclesPerSecond;
+            float pulse = .88f + .12f * Mathf.Sin(phase * Mathf.PI * 2);
+            float spread = style.maxGlowSpread * pulse;
+            int first = vh.currentVertCount;
+            for (int band = 0; band <= bands; band++)
+            {
+                float distance = band / (float)bands;
+                float falloff = 1f - Mathf.SmoothStep(0, 1, distance);
+                float wave = Mathf.Exp(-Mathf.Pow((distance - Mathf.Repeat(phase, 1)) * 4f, 2)) * .14f;
+                for (int segment = 0; segment <= segments; segment++)
+                {
+                    float turn = segment / (float)segments;
+                    float angle = turn * Mathf.PI * 2;
+                    float colourPhase = Mathf.Repeat(turn + Time.unscaledTime * style.maxShimmerSpeed, 1);
+                    Color tint = style.maxSpectrum.Evaluate(colourPhase);
+                    // Join the two ends of the gradient without a visible seam.
+                    if (colourPhase > .9f) tint = Color.Lerp(tint, style.maxSpectrum.Evaluate(0), (colourPhase - .9f) * 10f);
+                    tint = Color.Lerp(tint, Color.white, .2f);
+                    tint.a = style.maxGlowOpacity * glowVisibility * falloff * (pulse + wave);
+                    float wisp = 1f + .09f * Mathf.Sin(angle * 5f - phase * Mathf.PI * 2);
+                    float extent = radius - 1 + distance * spread * wisp;
+                    vh.AddVert(center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * extent, tint, Vector2.zero);
+                }
+            }
+            for (int band = 0; band < bands; band++)
+                for (int segment = 0; segment < segments; segment++)
+                {
+                    int a = first + band * (segments + 1) + segment, b = a + segments + 1;
+                    vh.AddTriangle(a, b, b + 1); vh.AddTriangle(a, b + 1, a + 1);
+                }
         }
         private static void Arc(VertexHelper vh,Vector2 c,float inner,float outer,float from,float to,Color color)
         {

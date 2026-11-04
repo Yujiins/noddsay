@@ -61,18 +61,8 @@ namespace Noddsay.Nodleihi.Editor
                 var view=gauge.GetComponent<RaceComboView>() ?? gauge.gameObject.AddComponent<RaceComboView>();
                 view.style=style;view.ring=ring;view.valueLabel=value;view.caption=caption;
                 view.Present(0,flow.rules ? flow.rules.ComboCapacity : 1,false);views[t]=view;
-                var sos=race.Find("Sos"+t);var button=sos.GetComponent<Button>();
-                sos.GetComponent<Graphic>().enabled=false;
-                foreach(Transform child in sos)if(child.name!="Label"&&child.name!="SosBadge")child.gameObject.SetActive(false);
-                var badgeNode=sos.Find("SosBadge") as RectTransform;
-                if(!badgeNode)badgeNode=Node(sos,"SosBadge",0,0,85,55);
-                if(!badgeNode.GetComponent<CanvasRenderer>())badgeNode.gameObject.AddComponent<CanvasRenderer>();
-                var badge=badgeNode.GetComponent<RaceActionGraphic>() ?? badgeNode.gameObject.AddComponent<RaceActionGraphic>();
-                badge.style=style;badge.shape=RaceActionGraphic.Shape.SosBadge;badge.color=style.sosRed;badge.raycastTarget=true;
-                button.targetGraphic=badge;button.transition=Selectable.Transition.ColorTint;
-                var colors=button.colors;colors.normalColor=Color.white;colors.highlightedColor=style.sosHighlight;colors.pressedColor=style.sosPressed;colors.disabledColor=style.sosDisabled;button.colors=colors;
-                var label=sos.Find("Label").GetComponent<TMP_Text>();label.text=style.sosLabel;label.color=style.sosRed;label.fontSize=22;label.fontStyle=FontStyles.Bold;label.transform.SetAsLastSibling();
             }
+            ConfigureSos(flow);
             foreach(var page in new[]{NodleihiPage.Camera,NodleihiPage.Race})
                 foreach(var feed in flow.pages[(int)page].GetComponentsInChildren<RawImage>(true).Where(r=>r.name=="Feed"))
                 {
@@ -88,6 +78,65 @@ namespace Noddsay.Nodleihi.Editor
             var so=new SerializedObject(flow);var property=so.FindProperty("raceComboViews");property.arraySize=views.Length;
             for(int i=0;i<views.Length;i++)property.GetArrayElementAtIndex(i).objectReferenceValue=views[i];
             so.ApplyModifiedPropertiesWithoutUndo();EditorUtility.SetDirty(flow);
+        }
+
+        [MenuItem("noddsay/UI/Apply SOS Cooldown Widgets")]
+        public static void ApplySos()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play before editing the prefab.");
+            var root = PrefabUtility.LoadPrefabContents(RootPath);
+            try { ConfigureSos(root.GetComponent<NodleihiFlow>()); PrefabUtility.SaveAsPrefabAsset(root, RootPath); }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        private static void ConfigureSos(NodleihiFlow flow)
+        {
+            var style = AssetDatabase.LoadAssetAtPath<RaceActionStyle>(StylePath);
+            if (!style) throw new InvalidOperationException("Assign the shared RaceActions style first.");
+            NodleihiUi.Font = flow.bodyFont; Heading = flow.titleFont;
+            var race = flow.pages[(int)NodleihiPage.Race].transform;
+            var views = new RaceSosView[MatchSession.TeamCount];
+            for (int t = 0; t < views.Length; t++)
+            {
+                var sos = (RectTransform)race.Find("Sos" + t);
+                sos.anchoredPosition = new Vector2(t == 0 ? 155 : 1041, -451);
+                sos.sizeDelta = new Vector2(84, 84);
+                var button = sos.GetComponent<Button>();
+                sos.GetComponent<Graphic>().enabled = false;
+                foreach (Transform child in sos)
+                    if (child.name != "Label" && child.name != "CooldownSkill" && child.name != "CooldownHint") child.gameObject.SetActive(false);
+                var node = sos.Find("CooldownSkill") as RectTransform;
+                if (!node) node = Node(sos, "CooldownSkill", 0, 0, 72, 72);
+                node.anchorMin = Vector2.zero; node.anchorMax = Vector2.one;
+                node.offsetMin = node.offsetMax = Vector2.zero;
+                var graphic = node.GetComponent<SosCooldownGraphic>() ?? node.gameObject.AddComponent<SosCooldownGraphic>();
+                graphic.style = style; graphic.raycastTarget = true;
+                button.targetGraphic = graphic; button.transition = Selectable.Transition.ColorTint;
+                var colors = button.colors;
+                colors.normalColor = colors.disabledColor = Color.white;
+                colors.highlightedColor = new Color(1, .94f, .84f); colors.pressedColor = new Color(.8f, .8f, .8f);
+                button.colors = colors;
+                var label = sos.Find("Label").GetComponent<TMP_Text>();
+                label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = new Vector2(.5f, .5f);
+                label.rectTransform.sizeDelta = new Vector2(64, 28);
+                label.fontSize = 24; label.fontStyle = FontStyles.Bold; label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.alignment = TextAlignmentOptions.Center; label.raycastTarget = false;
+                var hintNode = sos.Find("CooldownHint");
+                var hint = hintNode ? hintNode.GetComponent<TMP_Text>() : Text(sos, "CooldownHint", style.sosLabel, 4, 12, 64, 18, 12, style.cream, true);
+                hint.rectTransform.anchorMin = hint.rectTransform.anchorMax = hint.rectTransform.pivot = new Vector2(.5f, .5f);
+                hint.rectTransform.anchoredPosition = new Vector2(0, 1);
+                hint.rectTransform.sizeDelta = new Vector2(64, 26);
+                hint.fontSize = 20; hint.fontStyle = FontStyles.Bold; hint.alignment = TextAlignmentOptions.Center;
+                hint.raycastTarget = false;
+                graphic.transform.SetAsFirstSibling(); hint.transform.SetAsLastSibling(); label.transform.SetAsLastSibling();
+                var view = sos.GetComponent<RaceSosView>() ?? sos.gameObject.AddComponent<RaceSosView>();
+                view.style = style; view.graphic = graphic; view.button = button; view.label = label; view.hint = hint;
+                view.Present(0, flow.rules ? flow.rules.EmergencyCooldownSeconds : 0, true);
+                views[t] = view;
+            }
+            var so = new SerializedObject(flow); var property = so.FindProperty("raceSosViews"); property.arraySize = views.Length;
+            for (int i = 0; i < views.Length; i++) property.GetArrayElementAtIndex(i).objectReferenceValue = views[i];
+            so.ApplyModifiedPropertiesWithoutUndo(); EditorUtility.SetDirty(flow);
         }
     }
 }

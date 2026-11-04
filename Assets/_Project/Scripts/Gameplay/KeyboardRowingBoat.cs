@@ -1,4 +1,5 @@
 using System;
+using Noddsay.Core;
 using Noddsay.EnvironmentSandbox;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -66,7 +67,8 @@ namespace Noddsay.Gameplay
         [Header("Emergency escape (E) and respawns")]
         [SerializeField, Min(0f), Tooltip("The boat blinks and cannot row for this long after an escape.")]
         private float escapeHoldSeconds = 3f;
-        [SerializeField, Min(0f)] private float escapeCooldownSeconds = 8f;
+        [SerializeField, Min(0f), Tooltip("Standalone fallback: seconds from SOS activation to its next use. Registered races use GameRules.")]
+        private float escapeCooldownSeconds = 20f;
         [SerializeField, Min(0f), Tooltip("How far behind its earned progress an escape puts the boat on the centreline.")]
         private float escapeSetback = 4f;
         [Header("Paddle visuals")]
@@ -121,6 +123,7 @@ namespace Noddsay.Gameplay
         private bool leftDucking, rightDucking, keyboardDucking;
         private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
         private float escapeHoldUntil = -100f, escapeReadyAt = -100f;
+        private GameRules emergencyRules;
         /// <summary>How long the boat has sat still out of the water; a fall that misses the pool must not strand it.</summary>
         private float strandedSeconds;
         private Renderer[] blinkRenderers;
@@ -173,6 +176,13 @@ namespace Noddsay.Gameplay
         public bool IsEscapeHeld => Time.time < escapeHoldUntil;
         public float EscapeHoldRemaining => Mathf.Max(0f, escapeHoldUntil - Time.time);
         public float EscapeCooldownRemaining => Mathf.Max(0f, escapeReadyAt - Time.time);
+        /// <summary>Total recharge time from activation; the emergency stop is part of this interval.</summary>
+        public float EscapeCooldownDuration => emergencyRules ? emergencyRules.EmergencyCooldownSeconds : Mathf.Max(0f, escapeCooldownSeconds);
+        public float EscapeReadyFraction => EscapeCooldownDuration > 0f ? Mathf.Clamp01(1f - EscapeCooldownRemaining / EscapeCooldownDuration) : 1f;
+        /// <summary>The same gate used by HUD, motion and direct keyboard escape requests.</summary>
+        public bool CanEscape => isActiveAndEnabled && Application.isPlaying && !HasFinished && !IsAirborne && !IsEscapeHeld && !IsCrocodileHeld && EscapeCooldownRemaining <= 0f;
+        /// <summary>Inject the race's shared policy without changing authored standalone tuning or the active timer.</summary>
+        public void ConfigureEmergencyReset(GameRules value) => emergencyRules = value;
         /// <summary>A visible checkpoint was earned: its index and the race time in seconds.</summary>
         public event Action<int, float> CheckpointPassed;
         /// <summary>The boat returned to its initial round state; obstacles reset their own team state.</summary>
@@ -340,7 +350,7 @@ namespace Noddsay.Gameplay
         /// </summary>
         public bool TryEscape()
         {
-            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsAirborne || IsEscapeHeld || IsCrocodileHeld || Time.time < escapeReadyAt) return false;
+            if (!CanEscape) return false;
             body = Body;
             float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
             distance = TropicalRiverCourse.EscapeDistance(distance, routeDistance);
@@ -351,8 +361,8 @@ namespace Noddsay.Gameplay
                 | RigidbodyConstraints.FreezeRotationY;
             // Teleport after changing constraints: the physics lock must use the new position.
             PlaceOnCourse(distance);
-            escapeHoldUntil = Time.time + escapeHoldSeconds;
-            escapeReadyAt = Time.time + escapeHoldSeconds + escapeCooldownSeconds;
+            escapeHoldUntil = Time.time + (emergencyRules ? emergencyRules.EmergencyStopSeconds : Mathf.Max(0f, escapeHoldSeconds));
+            escapeReadyAt = Time.time + EscapeCooldownDuration;
             EmergencyEscapes++;
             Respawned?.Invoke("ESCAPE", LastCheckpointIndex);
             return true;

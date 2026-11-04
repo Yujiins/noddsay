@@ -33,6 +33,7 @@ namespace Noddsay.Nodleihi
         public bool revealHudAfterFirstStroke = true;
         [SerializeField] private RaceRankView[] raceRanks;
         [SerializeField] private RaceComboView[] raceComboViews;
+        [SerializeField] private RaceSosView[] raceSosViews;
         [SerializeField] private Button[] raceItemSlots;
 
         /// <summary>Called once by the editor builder. Scene and screen prefabs retain actual editable uGUI elements.</summary>

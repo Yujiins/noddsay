@@ -18,8 +18,8 @@ namespace Noddsay.Core
 
         [Header("Emergency reset")]
         [SerializeField, Min(0)] private float emergencyStopSeconds = 3f;
-        [Tooltip("Temporary tuning value. Agree the final cooldown with the team.")]
-        [SerializeField, Min(0)] private float emergencyCooldownSeconds = 15f;
+        [Tooltip("Time from a successful SOS activation until the next use, including the emergency stop.")]
+        [SerializeField, Min(0)] private float emergencyCooldownSeconds = 20f;
 
         [Header("Finish rule (first across the line wins)")]
         [Tooltip("How long the slower team may still finish for its own record after the first team is in. Sandbox value; confirm with design.")]
@@ -50,8 +50,8 @@ namespace Noddsay.Core
         public float ReadyPoseSeconds => readyPoseSeconds;
         public float CountdownSeconds => countdownSeconds;
         public float TutorialSeconds => tutorialSeconds;
-        public float EmergencyStopSeconds => emergencyStopSeconds;
-        public float EmergencyCooldownSeconds => emergencyCooldownSeconds;
+        public float EmergencyStopSeconds => Mathf.Max(0f, emergencyStopSeconds);
+        public float EmergencyCooldownSeconds => Mathf.Max(0f, emergencyCooldownSeconds);
         public float SecondTeamGraceSeconds => secondTeamGraceSeconds;
         public float RaceTimeLimitSeconds => raceTimeLimitSeconds;
         public float StuckSecondsBeforeEscapePrompt => stuckSecondsBeforeEscapePrompt;

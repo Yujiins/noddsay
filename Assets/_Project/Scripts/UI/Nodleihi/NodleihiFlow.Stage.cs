@@ -473,7 +473,14 @@ namespace Noddsay.Nodleihi
                 if (inventory != null && inventory.LastAwardedAt > lastAwardShown[t]) { lastAwardShown[t] = inventory.LastAwardedAt; Callout(t, "아이템 획득: " + ItemName(inventory.LastAwardedItem) + " (효과 준비 중)", 2f); }
                 float finish = race.FinishTime(t);
                 RefreshCallout(t, race, finish);
-                var sos = TryFind<Button>(NodleihiPage.Race, "Sos" + t); if (sos) sos.interactable = race.IsRacing && finish < 0f && !boat.IsCrocodileHeld;
+                bool canEscape = race.IsRacing && finish < 0f && boat.CanEscape;
+                if (raceSosViews != null && t < raceSosViews.Length && raceSosViews[t])
+                    raceSosViews[t].Present(boat.EscapeCooldownRemaining, boat.EscapeCooldownDuration, canEscape);
+                else
+                {
+                    var sos = TryFind<Button>(NodleihiPage.Race, "Sos" + t);
+                    if (sos) sos.interactable = canEscape;
+                }
             }
             string time = NodleihiSession.TimeText(elapsed);
             SetRaceHudVisible(!revealHudAfterFirstStroke || race.HasAppliedStroke);
