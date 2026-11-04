@@ -42,7 +42,7 @@
 | `POST /web/auth/login` | 이메일 웹 로그인 및 쿠키 회전 | 쿠키·Origin·CSRF |
 | `POST /web/auth/logout` | 웹 세션과 진행 중인 인증 폐기 | 쿠키·Origin·CSRF |
 | `POST /web/auth/google/start` | 브라우저에 연결된 Google Web OAuth 시작 | 쿠키·Origin·CSRF |
-| `GET /web/auth/google/callback` | Google callback: 고정 완료 페이지로 303 이동 | 쿠키·state |
+| `GET /web/auth/google/callback` | Google callback: 성공·실패 모두 고정 완료 페이지로 303 이동, 실패는 error 코드 전달. 미연결 subject의 동일 이메일은 가입 대기 전에 거부 | 쿠키·state |
 | `POST /web/auth/google/register` | 검증된 Google 신원으로 표시 이름 등록 및 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/google/link` | 기존 계정 비밀번호 확인 후 Google 명시적 연결 | 쿠키·Origin·CSRF |
 
