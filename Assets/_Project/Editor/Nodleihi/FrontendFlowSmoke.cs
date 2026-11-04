@@ -194,10 +194,9 @@ namespace Noddsay.Nodleihi.Editor
                         Next(); break;
                     case 6:
                         if (flow.Current != NodleihiPage.Camera) return;
-                        var start = flow.Find<Button>(NodleihiPage.Camera, "StartRace");
-                        if (!start.interactable) return;
+                        if (!flow.CameraDocked) return;
                         Require(flow.CameraDocked && flow.CameraDockProgress == 1, "camera panels dock before the race can start");
-                        Click(NodleihiPage.Camera, "StartRace");
+                        Require(flow.RaceIntro && flow.RaceIntro.IsReady, "orbit and split finish before the automatic countdown");
                         if (!countdownLossChecked) { Fake.Input.SetTracking(2, TrackingState.Lost); }
                         Next(); break;
                     case 7:

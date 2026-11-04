@@ -66,6 +66,8 @@ namespace Noddsay.Nodleihi.Editor
             flow.river = root.AddComponent<RiverStage>();
             flow.stages = AssetDatabase.LoadAssetAtPath<Noddsay.Core.StageCatalog>(StageCatalogPath);
             flow.rules = AssetDatabase.LoadAssetAtPath<Noddsay.Core.GameRules>("Assets/_Project/Settings/GameRules.asset");
+            flow.raceIntroSettings = AssetDatabase.LoadAssetAtPath<Noddsay.Gameplay.RaceIntroSettings>("Assets/_Project/Settings/UI/RaceIntro.asset");
+            flow.cameraUiSettings = AssetDatabase.LoadAssetAtPath<RaceCameraUiSettings>("Assets/_Project/Settings/UI/RaceCameraUi.asset");
             if (!flow.stages || flow.stages.Count == 0) throw new IOException("Stage catalog missing: " + StageCatalogPath);
             flow.river.Stage = flow.stages.At(0);
             flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
