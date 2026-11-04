@@ -30,6 +30,12 @@ namespace Noddsay.Nodleihi
         public RiverStage river;
         public StageCatalog stages;
         public GameRules rules;
+        [Tooltip("Shared, boat-relative opening camera choreography. Required before a race can start.")]
+        public RaceIntroSettings raceIntroSettings;
+        public RaceIntroDirector RaceIntro => raceIntro;
+        private RaceIntroDirector raceIntro;
+        private Coroutine countdownRoutine;
+        private bool autoStartAttempted;
         [Tooltip("Real account/content API. Off = offline practice only (mock account, no achievements).")]
         public bool useServerAuth = true;
         [Tooltip("Empty = Resources/noddsay-api.json (same source as AppBootstrap).")]
@@ -123,7 +129,7 @@ namespace Noddsay.Nodleihi
             Bind(NodleihiPage.Tutorial, "Next", NextTutorial);
             Bind(NodleihiPage.Camera, "Back", () => Navigate(NodleihiPage.Tutorial));
             Bind(NodleihiPage.Camera, "CheckPractice", DevConfirmAll);
-            Bind(NodleihiPage.Camera, "StartRace", () => { if (CanStartRace && !countdown) StartCoroutine(Countdown(pageVersion)); });
+            Bind(NodleihiPage.Camera, "StartRace", StartCountdown);
             for (int t = 0; t < 2; t++)
             {
                 int team = t;
@@ -203,7 +209,8 @@ namespace Noddsay.Nodleihi
             if (notification) notification.text = "";
             noticeUntil = 0;
             if (RaceRunning && target != NodleihiPage.Race && target != NodleihiPage.Result) AbortRace();
-            countdown = false;
+            CancelCountdown();
+            if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
             var video = pages[(int)NodleihiPage.Tutorial].GetComponentInChildren<VideoPlayer>(true); if (video) video.Stop();
@@ -513,6 +520,16 @@ namespace Noddsay.Nodleihi
             var selected = UnityEngine.EventSystems.EventSystem.current ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
             if (selected && selected.GetComponent<TMP_InputField>()) return;
             if (kb.escapeKey.wasPressedThisFrame) optionsPanel.SetActive(!optionsPanel.activeSelf);
+        }
+        private void OnEnable()
+        {
+            if (stageReady && Current == NodleihiPage.Camera)
+            { autoStartAttempted = false; BeginCameraIntro(); }
+        }
+        private void OnDisable()
+        {
+            CancelCountdown();
+            if (raceIntro) raceIntro.Release();
         }
         private void OnDestroy()
         {

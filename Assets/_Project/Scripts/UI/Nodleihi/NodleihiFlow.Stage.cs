@@ -60,7 +60,7 @@ namespace Noddsay.Nodleihi
             SubscribeStage();
             stageReady = true;
             if (Current == NodleihiPage.Tutorial) RequestTutorialMotions();
-            else if (Current == NodleihiPage.Camera) RequestReadyPoses();
+            else if (Current == NodleihiPage.Camera) { BeginCameraIntro(); RequestReadyPoses(); }
             RefreshStageState(); RefreshCameraFeeds(); UpdateInputMode();
         }
         private void SubscribeStage()
@@ -86,6 +86,8 @@ namespace Noddsay.Nodleihi
         }
         private void ReleaseStage()
         {
+            CancelCountdown();
+            if (raceIntro) raceIntro.Release();
             if (stageLoad != null) { StopCoroutine(stageLoad); stageLoad = null; }
             CancelPageRequests();
             UnsubscribeStage();
@@ -294,11 +296,12 @@ namespace Noddsay.Nodleihi
         // ---------------------------------------------------------------- camera check
         private void EnterCamera()
         {
-            cameraDockTime = 0; CameraDocked = false; SetCameraDockLayout(0);
+            autoStartAttempted = false; CameraDocked = false; SetCameraDockLayout(0);
             Array.Clear(ready, 0, 4); CancelPageRequests();
             Set(NodleihiPage.Camera, "Countdown", ""); RefreshReady();
             foreach (var pose in pages[(int)NodleihiPage.Camera].GetComponentsInChildren<UI.NodleihiPoseGraphic>(true)) { pose.motion = 4; pose.animate = true; pose.SetVerticesDirty(); }
             EnsureStageLoading();
+            if (stageReady) BeginCameraIntro();
             RequestReadyPoses();
             RefreshStageState();
         }
@@ -319,12 +322,17 @@ namespace Noddsay.Nodleihi
             }
         }
         private bool CameraCheckReady => Current == NodleihiPage.Camera && stageReady && Race != null && ready.All(v => v) && AllTracked;
-        private bool CanStartRace => CameraCheckReady && CameraDocked;
+        private bool CanStartRace => CameraCheckReady && CameraDocked && raceIntro && raceIntro.IsReady;
+        private void BeginCameraIntro()
+        {
+            if (!Stage || !raceIntroSettings || !cameraUiSettings || cameraUiSettings.dockedPositions == null
+                || cameraUiSettings.dockedPositions.Length != Stage.TeamCount)
+            { Notify("출발 카메라·화면 배치 설정을 확인해 주세요."); return; }
+            if (!raceIntro) raceIntro = Stage.GetComponent<RaceIntroDirector>() ?? Stage.gameObject.AddComponent<RaceIntroDirector>();
+            raceIntro.Begin(Stage, raceIntroSettings);
+        }
         private void UpdateCameraCheck()
         {
-            UpdateCameraDock();
-            Find<Button>(NodleihiPage.Camera, "StartRace").interactable = CanStartRace && !countdown;
-            var practice = Find<Button>(NodleihiPage.Camera, "CheckPractice"); practice.interactable = !countdown;
             if (stageReady && Router != null)
             {
                 for (int p = 0; p < 4; p++)
@@ -335,12 +343,36 @@ namespace Noddsay.Nodleihi
                     RequestMotion(p, MotionCode.CircleO, ReadyWindowMs);
                 }
             }
+            UpdateCameraDock();
+            if (!CameraCheckReady)
+            {
+                CancelCountdown(); autoStartAttempted = false;
+            }
+            if (CanStartRace && !countdown && !autoStartAttempted) StartCountdown();
+            var start = Find<Button>(NodleihiPage.Camera, "StartRace");
+            start.gameObject.SetActive(autoStartAttempted && !countdown && CanStartRace);
+            start.interactable = CanStartRace && !countdown;
+            var practice = Find<Button>(NodleihiPage.Camera, "CheckPractice");
+            practice.interactable = !countdown && CameraDockProgress == 0;
             RefreshStageState(); UpdateStatusLine();
+        }
+        private void StartCountdown()
+        {
+            if (!CanStartRace || countdown) return;
+            autoStartAttempted = true;
+            countdownRoutine = StartCoroutine(Countdown(pageVersion));
+        }
+        private void CancelCountdown()
+        {
+            if (countdownRoutine != null) StopCoroutine(countdownRoutine);
+            countdownRoutine = null; countdown = false;
+            if (pages != null && pages.Length > (int)NodleihiPage.Camera && pages[(int)NodleihiPage.Camera])
+                Set(NodleihiPage.Camera, "Countdown", "");
         }
         private IEnumerator Countdown(int version)
         {
             countdown = true;
-            float step = rules ? Mathf.Clamp(rules.CountdownSeconds / 3f, .3f, 2f) : .8f;
+            float step = rules ? rules.CountdownSeconds / 3f : 1f;
             foreach (string s in new[] { "3", "2", "1" })
             {
                 if (!IsCurrent(version)) yield break;
@@ -350,6 +382,7 @@ namespace Noddsay.Nodleihi
             if (!IsCurrent(version)) yield break;
             if (!CanStartRace) { countdown = false; Set(NodleihiPage.Camera, "Countdown", ""); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
             Set(NodleihiPage.Camera, "Countdown", "출발!");
+            countdownRoutine = null;
             if (!BeginRace()) { countdown = false; Set(NodleihiPage.Camera, "Countdown", ""); }
         }
         private bool BeginRace()

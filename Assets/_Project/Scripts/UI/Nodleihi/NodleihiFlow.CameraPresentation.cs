@@ -9,9 +9,10 @@ namespace Noddsay.Nodleihi
     /// <summary>Camera cards: the stage's shared preview texture (IMotionPreviewSource) cropped per team/player; no webcam is opened here.</summary>
     public sealed partial class NodleihiFlow
     {
+        public RaceCameraUiSettings cameraUiSettings;
         public bool CameraDocked { get; private set; }
         public float CameraDockProgress { get; private set; }
-        private float cameraDockTime;
+        private CanvasGroup[] cameraCheckChrome;
         private readonly System.Collections.Generic.Dictionary<NodleihiPage, RawImage[]> feedCache = new System.Collections.Generic.Dictionary<NodleihiPage, RawImage[]>();
 
         private RawImage[] Feeds(NodleihiPage page)
@@ -23,33 +24,53 @@ namespace Noddsay.Nodleihi
 
         private void UpdateCameraDock()
         {
+            if (raceIntro) raceIntro.Tick(CameraCheckReady, Time.unscaledDeltaTime);
+            CameraDocked = raceIntro && raceIntro.IsReady;
+            SetCameraDockLayout(raceIntro ? raceIntro.DockProgress : 0);
             if (!CameraCheckReady)
             {
-                cameraDockTime = 0; CameraDocked = false;
-                SetCameraDockLayout(0);
                 Set(NodleihiPage.Camera, "Header/Heading", "원을 그려 주세요");
                 Set(NodleihiPage.Camera, "Instruction/Hint", "두 팔을 크게 돌려주세요\n손·팔꿈치·어깨가 화면 안에 들어오게 해주세요");
                 return;
             }
-            cameraDockTime = Mathf.Min(1.2f, cameraDockTime + Time.unscaledDeltaTime);
-            float t = Mathf.SmoothStep(0, 1, cameraDockTime / 1.2f);
-            SetCameraDockLayout(t);
-            CameraDocked = cameraDockTime >= 1.2f;
             Set(NodleihiPage.Camera, "Header/Heading", CameraDocked ? "모두 확인 완료!" : "카메라를 경기 위치로 옮겨요");
-            if (CameraDocked) Set(NodleihiPage.Camera, "Instruction/Hint", "네 명의 동작 확인이 끝났어요\n게임 시작하기를 눌러 출발해 주세요");
+            if (CameraDocked) Set(NodleihiPage.Camera, "Instruction/Hint", "곧 출발해요!\n카운트다운이 끝나면 노를 저어 주세요");
         }
 
         private void SetCameraDockLayout(float t)
         {
             CameraDockProgress = t;
+            if (!cameraUiSettings) return;
+            var layout = cameraUiSettings;
             var page = pages[(int)NodleihiPage.Camera].transform;
-            var overview = page.Find("Overview");
-            if (overview) overview.GetComponent<CanvasGroup>().alpha = 1 - t;
+            var overview = page.Find("Overview") as RectTransform;
+            if (overview)
+            {
+                overview.anchoredPosition = layout.overviewPosition;
+                overview.localScale = new Vector3(layout.overviewSize.x / overview.rect.width, layout.overviewSize.y / overview.rect.height, 1);
+                overview.GetComponent<CanvasGroup>().alpha = 1 - t;
+            }
+            if (cameraCheckChrome == null)
+            {
+                cameraCheckChrome = new[] { "Header", "Instruction", "LoadState", "CheckPractice" }
+                    .Select(name => page.Find(name)).Where(node => node)
+                    .Select(node => node.GetComponent<CanvasGroup>() ?? node.gameObject.AddComponent<CanvasGroup>()).ToArray();
+                // The overview is a single compact feed frame; its old decorative tall dividers no longer fit.
+                if (overview) foreach (Transform child in overview)
+                    if (child.name.StartsWith("Divider")) child.gameObject.SetActive(false);
+                var count = Find<TMP_Text>(NodleihiPage.Camera, "Countdown");
+                count.rectTransform.anchoredPosition = layout.countdownPosition;
+                count.rectTransform.sizeDelta = layout.countdownSize;
+                count.fontSize = layout.countdownFontSize; count.color = layout.countdownColor;
+                count.outlineColor = layout.countdownOutlineColor; count.outlineWidth = layout.countdownOutlineWidth;
+            }
+            foreach (var group in cameraCheckChrome)
+            { group.alpha = 1 - t; group.blocksRaycasts = t == 0; group.interactable = t == 0; }
             for (int team = 0; team < 2; team++)
             {
                 var panel = Find<RectTransform>(NodleihiPage.Camera, "TeamCamera" + team);
-                panel.anchoredPosition = Vector2.Lerp(new Vector2(75 + team * 570, -265), new Vector2(team == 0 ? 20 : 995, -550), t);
-                panel.localScale = Vector3.Lerp(new Vector3(560f / 480, 290f / 250, 1), new Vector3(265f / 480, 150f / 250, 1), t);
+                panel.anchoredPosition = Vector2.Lerp(layout.recognitionOrigin + team * layout.recognitionStride, layout.dockedPositions[team], t);
+                panel.localScale = Vector3.Lerp(layout.recognitionScale, layout.dockedScale, t);
                 // The large check view has one frame and four columns; individual frames appear as it docks.
                 var outer = panel.GetComponent<Graphic>(); if (outer) outer.enabled = t > .02f;
                 foreach (Transform child in panel)
@@ -63,13 +84,14 @@ namespace Noddsay.Nodleihi
                 {
                     int player = team * 2 + side;
                     var badge = Find<RectTransform>(NodleihiPage.Camera, "Ready" + player);
-                    badge.anchoredPosition = Vector2.Lerp(new Vector2(90 + player * 280, -560), new Vector2((team == 0 ? 20 : 995) + side * 134, -510), t);
-                    badge.localScale = Vector3.Lerp(new Vector3(250f / 235, .72f, 1), new Vector3(130f / 235, .64f, 1), t);
+                    badge.anchoredPosition = Vector2.Lerp(layout.badgeOrigin + player * layout.badgeStride,
+                        layout.dockedPositions[team] + layout.dockedBadgeOffset + side * layout.dockedBadgeStride, t);
+                    badge.localScale = Vector3.Lerp(layout.badgeScale, layout.dockedBadgeScale, t);
                 }
             }
-            Find<RectTransform>(NodleihiPage.Camera, "CheckPractice").anchoredPosition = Vector2.Lerp(new Vector2(365, -625), new Vector2(360, -555), t);
-            Find<RectTransform>(NodleihiPage.Camera, "StartRace").anchoredPosition = Vector2.Lerp(new Vector2(655, -625), new Vector2(655, -555), t);
-            Find<RectTransform>(NodleihiPage.Camera, "Back").anchoredPosition = Vector2.Lerp(new Vector2(25, -654), new Vector2(545, -640), t);
+            Find<RectTransform>(NodleihiPage.Camera, "CheckPractice").anchoredPosition = layout.practicePosition;
+            Find<RectTransform>(NodleihiPage.Camera, "StartRace").anchoredPosition = layout.retryPosition;
+            Find<RectTransform>(NodleihiPage.Camera, "Back").anchoredPosition = Vector2.Lerp(layout.backPosition, layout.dockedBackPosition, t);
         }
 
         private void RefreshCameraFeeds()
