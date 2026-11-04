@@ -28,6 +28,7 @@
 
 - 웹캠으로 하기: 씬을 열고 **noddsay → Motion → Use Camera Module (open scene)** → Play. 라우터가 CameraMotionSource를 보고 FakeMotionSource는 꺼진다.
 - 키보드로 돌리기: **noddsay → Motion → Use Keyboard Fake (open scene)**. 키보드 검사 도구를 쓰기 전에는 이 상태로 둔다.
+- 개발 중 경기 도중에 바꾸기: 화면 왼쪽 위 **입력: 키보드 ↔ 카메라** 버튼(F11, `Gameplay/DevInputToggle.cs`). 에디터 · 개발 빌드에서만 컴파일되고 출시 빌드에서는 빠진다(팀 협의). 에디터 맵 바로 플레이는 키보드로 시작하므로 이 버튼으로 카메라로 바꾼다.
 - 다른 씬: Vision Input(VisionInputRouter가 있는 오브젝트)이 하나 있는 씬이면 같은 메뉴로 붙인다. 모델 참조는 메뉴가 `Assets/_Project/Models/Motion/`에서 채운다.
 - 웹캠은 이 모듈이 하나만 연다. UI Flow를 같이 쓰면 `UIFlow.useWebcam=false`. 팀 화면 영상은 `IMotionPreviewSource`로 같은 그림을 나눠 쓴다(별도 캡처 없음).
 - 웹캠 이름(`webcamName`)을 비우면 이 PC에서 마지막으로 `UseDevice` · `UseNextDevice`로 고른 장치(PlayerPrefs `noddsay.camera.device`), 없으면 첫 번째 장치를 쓴다. 개인 PC 장치 이름으로 분기하지 않는다.
