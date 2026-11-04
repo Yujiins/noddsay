@@ -190,3 +190,8 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 - 순위 HUD 후속을 포함한 Bootstrap → 결과 → 다시하기 3회 검사 247개와 MotionSignal 78개 통과.
 
 이 결과는 가짜 입력 기반의 Editor 검사다. 실제 웹캠과 Windows 플레이어 실행 결과로 간주하지 않는다.
+
+## 콤보 HUD 후속 작업
+
+콤보 판정은 `RaceSession`과 `KeyboardRowingBoat`, 수치는 `GameRules.asset`, 디자인은 `Settings/UI/RaceActions.asset`에서 관리한다.
+새 맵도 공통 HUD를 재사용한다. [콤보 HUD 안내](unity-combo-hud.md)의 집중 검사와 등록된 맵의 직접 Play를 확인한다.

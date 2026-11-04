@@ -379,7 +379,7 @@ namespace Noddsay.Nodleihi
             for (int t = 0; t < 2; t++)
             {
                 lastAwardShown[t] = -100f; Callout(t, "출발!", 1.2f);
-                Set(NodleihiPage.Race, "Gauge" + t + "/Caption", "수면 부스터");
+
                 for (int s = 0; s < RaceItems.MaximumHeld; s++) raceItemSlots[t * RaceItems.MaximumHeld + s].interactable = false;
             }
             Find<RectTransform>(NodleihiPage.Race, "PhotoNotice").gameObject.SetActive(false);
@@ -403,7 +403,8 @@ namespace Noddsay.Nodleihi
                 var boat = root.Boat(t);
                 if (boat == null) continue;
                 raceRanks[t].SetRank(leader == t ? 1 : 2);
-                Set(NodleihiPage.Race, "Gauge" + t + "/Value", boat.IsRiverBoostActive ? boat.RiverBoostSecondsRemaining.ToString("0.0") + "s" : boat.IsEscapeHeld ? "SOS" : "—");
+                if (raceComboViews != null && t < raceComboViews.Length && raceComboViews[t])
+                    raceComboViews[t].Present(race.ComboCount(t), race.ComboCapacity, boat.IsComboBoostActive);
                 var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = 18 + boat.Progress * 536; marker.anchoredPosition = pos;
                 var inventory = root.Inventory(t);
                 for (int s = 0; s < RaceItems.MaximumHeld; s++)

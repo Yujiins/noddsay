@@ -29,6 +29,45 @@ namespace Noddsay.Gameplay
         private readonly float[] stuckSince = { -1f, -1f };
         private float startedAt = -1f, frozenElapsed;
         private bool subscribed;
+        private readonly RowingCombo[] combos = new RowingCombo[VisionPlayerState.TeamCount];
+        private readonly KeyboardRowingBoat[] comboBoats = new KeyboardRowingBoat[VisionPlayerState.TeamCount];
+        private readonly float[] comboRespawnAt = new float[VisionPlayerState.TeamCount];
+        public int ComboCapacity => rules ? rules.ComboCapacity : 1;
+        public int ComboCount(int team) => team >= 0 && team < combos.Length ? combos[team]?.Count ?? 0 : 0;
+        private void ResetCombos()
+        {
+            for (int t = 0; t < combos.Length; t++)
+            {
+                if (comboBoats[t]) comboBoats[t].StrokeAccepted -= OnAcceptedStroke;
+                comboBoats[t] = stage ? stage.Boat(t) : null;
+                combos[t] = rules ? new RowingCombo(rules.ComboCapacity, rules.ComboPairWindowSeconds) : null;
+                if (!comboBoats[t]) continue;
+                comboRespawnAt[t] = comboBoats[t].LastRespawnTime;
+                comboBoats[t].StrokeAccepted += OnAcceptedStroke;
+            }
+        }
+        private void OnAcceptedStroke(KeyboardRowingBoat boat, KeyboardRowingBoat.OarSide side, KeyboardRowingBoat.StrokeDirection direction)
+        {
+            if (!IsRacing || !rules) return;
+            int team = Array.IndexOf(comboBoats, boat);
+            if (team < 0 || combos[team] == null) return;
+            var combo = combos[team];
+            if (boat.IsComboBoostActive) { combo.ClearPending(); return; }
+            if (comboRespawnAt[team] != boat.LastRespawnTime) { combo.Reset(); comboRespawnAt[team] = boat.LastRespawnTime; }
+            if (combo.Accept(side == KeyboardRowingBoat.OarSide.Left ? 0 : 1, direction == KeyboardRowingBoat.StrokeDirection.Forward, Time.time)
+                && boat.TryStartComboBoost(rules.ComboBoostSpeedMultiplier, rules.ComboBoostDurationSeconds)) combo.Reset();
+        }
+        private void TickCombo(int team, KeyboardRowingBoat boat)
+        {
+            var combo = combos[team]; if (combo == null) return;
+            if (comboRespawnAt[team] != boat.LastRespawnTime || boat.HasFinished)
+            { combo.Reset(); comboRespawnAt[team] = boat.LastRespawnTime; return; }
+            // Pause pairing across stun, gesture requests and lost tracking; never join stale strokes.
+            var router = Router;
+            bool ready = router != null && router.IsPlayerSignalLive(router.Player(team * 2)) && router.IsPlayerSignalLive(router.Player(team * 2 + 1));
+            if (boat.IsStunned || boat.IsEscapeHeld || !ready || (stage.Passage && stage.Passage.IsPassing(team))) combo.ClearPending();
+            else combo.Tick(Time.time);
+        }
 
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
@@ -59,8 +98,17 @@ namespace Noddsay.Gameplay
             if (stage == null) stage = GetComponent<RaceStageRoot>();
         }
 
-        private void OnEnable() => Subscribe();
-        private void OnDisable() { Unsubscribe(); CancelEscapePrompts(); }
+        private void OnEnable()
+        {
+            Subscribe();
+            foreach (var boat in comboBoats)
+                if (boat) { boat.StrokeAccepted -= OnAcceptedStroke; boat.StrokeAccepted += OnAcceptedStroke; }
+        }
+        private void OnDisable()
+        {
+            Unsubscribe(); CancelEscapePrompts();
+            foreach (var boat in comboBoats) if (boat) boat.StrokeAccepted -= OnAcceptedStroke;
+        }
 
         private void Subscribe()
         {
@@ -82,6 +130,7 @@ namespace Noddsay.Gameplay
         {
             Subscribe();
             CancelEscapePrompts();
+            ResetCombos();
             State = RaceState.Holding;
             HasAppliedStroke = false;
             frozenElapsed = 0f; startedAt = -1f;
@@ -116,6 +165,7 @@ namespace Noddsay.Gameplay
             finishTimes[0] = finishTimes[1] = -1f;
             if (Router != null) Router.SetRound(RoundState.Start);
             if (stage.Driver != null) stage.Driver.StrokesEnabled = true;
+            ResetCombos();
             startedAt = Time.time;
             HasAppliedStroke = false;
             State = RaceState.Racing;
@@ -162,6 +212,7 @@ namespace Noddsay.Gameplay
                     CancelEscapePrompt(team);
                     Notice?.Invoke(team, "도착!");
                 }
+                TickCombo(team, boat);
                 MeasureTogether(team);
                 UpdateEscapePrompt(team, boat);
             }

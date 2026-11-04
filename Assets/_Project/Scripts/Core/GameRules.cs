@@ -33,6 +33,16 @@ namespace Noddsay.Core
         [Tooltip("Window of the escape request; rowing of that team is suppressed only during this window.")]
         [SerializeField, Min(1f)] private float escapePromptWindowSeconds = 4f;
 
+        [Header("Synchronized rowing combo")]
+        [SerializeField, Min(1)] private int comboCapacity = 10;
+        [SerializeField, Min(.01f)] private float comboPairWindowSeconds = .25f;
+        [SerializeField, Min(1f)] private float comboBoostSpeedMultiplier = 1.5f;
+        [SerializeField, Min(.1f)] private float comboBoostDurationSeconds = 3f;
+        public int ComboCapacity => Mathf.Max(1, comboCapacity);
+        public float ComboPairWindowSeconds => Mathf.Max(.01f, comboPairWindowSeconds);
+        public float ComboBoostSpeedMultiplier => Mathf.Max(1f, comboBoostSpeedMultiplier);
+        public float ComboBoostDurationSeconds => Mathf.Max(.1f, comboBoostDurationSeconds);
+
         public int PlayersPerTeam => playersPerTeam;
         public int TeamsPerRace => teamsPerRace;
         public int PlayerCount => playersPerTeam * teamsPerRace;
