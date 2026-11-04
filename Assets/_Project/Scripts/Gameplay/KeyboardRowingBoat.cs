@@ -127,6 +127,7 @@ namespace Noddsay.Gameplay
         private bool[] previousRenderingOff;
         private bool blinkHidden;
         private RigidbodyConstraints? constraintsBeforeEscape;
+        private RigidbodyConstraints? constraintsBeforeCrocodile;
         /// <summary>Internal gates every 5% of the course that stop shortcuts; the visible respawn checkpoints are coarser.</summary>
         private const int RouteCheckpointCount = 20;
 
@@ -174,6 +175,8 @@ namespace Noddsay.Gameplay
         public float EscapeCooldownRemaining => Mathf.Max(0f, escapeReadyAt - Time.time);
         /// <summary>A visible checkpoint was earned: its index and the race time in seconds.</summary>
         public event Action<int, float> CheckpointPassed;
+        /// <summary>The boat returned to its initial round state; obstacles reset their own team state.</summary>
+        public event Action Restarted;
         /// <summary>Raised only after this boat accepts a stroke, including direct development input.</summary>
         public event Action<KeyboardRowingBoat, OarSide, StrokeDirection> StrokeAccepted;
         /// <summary>The boat was put back on the course: the race log reason (ESCAPE or OUT_OF_BOUNDS) and the checkpoint index it returned to (-1 = the start).</summary>
@@ -204,7 +207,9 @@ namespace Noddsay.Gameplay
         public float RightStrokeLift => StrokeLift(rightOarPose);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
-        public bool IsStunned => Time.time < stunnedUntil || IsEscapeHeld;
+        public bool IsStunned => Time.time < stunnedUntil || IsEscapeHeld || IsCrocodileHeld;
+        /// <summary>True while a crocodile holds the hull: no strokes, no escape, no boost until the team claps free.</summary>
+        public bool IsCrocodileHeld { get; private set; }
         /// <summary>Water level under the hull, following the rapids climb, sky river and cave drop.</summary>
         public float SurfaceHeight => SurfaceAt(Body.position);
         public bool IsAfloat
@@ -299,6 +304,35 @@ namespace Noddsay.Gameplay
         }
 
         /// <summary>
+        /// A crocodile (CrocodileEncounter) grabs or frees the hull. Planar motion and yaw are frozen on top of the
+        /// current constraints and restored exactly on release; buoyancy keeps working. Queued strokes are dropped on
+        /// both edges so nothing fires the moment the raft is free.
+        /// </summary>
+        public void SetCrocodileHeld(bool held)
+        {
+            if (held == IsCrocodileHeld) return;
+            body = Body;
+            IsCrocodileHeld = held;
+            pendingLeft = pendingRight = 0;
+            if (held)
+            {
+                constraintsBeforeCrocodile = body.constraints;
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = new Vector3(0f, body.linearVelocity.y, 0f);
+                    body.angularVelocity = Vector3.zero;
+                }
+                body.constraints |= RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ
+                    | RigidbodyConstraints.FreezeRotationY;
+            }
+            else if (constraintsBeforeCrocodile.HasValue)
+            {
+                body.constraints = constraintsBeforeCrocodile.Value;
+                constraintsBeforeCrocodile = null;
+            }
+        }
+
+        /// <summary>
         /// Emergency escape for a stuck or wedged boat: back onto the centreline a few metres behind
         /// its earned progress, stopped and blinking for the hold time. Inside the one-way sections
         /// (rapids current, lip run, the plunge) it goes to that section's safe water instead. Returns
@@ -306,7 +340,7 @@ namespace Noddsay.Gameplay
         /// </summary>
         public bool TryEscape()
         {
-            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsAirborne || IsEscapeHeld || Time.time < escapeReadyAt) return false;
+            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsAirborne || IsEscapeHeld || IsCrocodileHeld || Time.time < escapeReadyAt) return false;
             body = Body;
             float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
             distance = TropicalRiverCourse.EscapeDistance(distance, routeDistance);
@@ -365,7 +399,7 @@ namespace Noddsay.Gameplay
         /// </summary>
         private void Bounce(Collision collision)
         {
-            if (!Application.isPlaying || HasFinished || IsEscapeHeld || Time.time < wallHitImmunityUntil) return;
+            if (!Application.isPlaying || HasFinished || IsEscapeHeld || IsCrocodileHeld || Time.time < wallHitImmunityUntil) return;
             body = Body;
             Vector3 normal = Vector3.zero, contact = Vector3.zero;
             for (int i = 0; i < collision.contactCount; i++)
@@ -585,6 +619,7 @@ namespace Noddsay.Gameplay
         public void Restart()
         {
             riverBoostUntil = comboBoostUntil = -1f;
+            SetCrocodileHeld(false);
             ReleaseEscapeConstraints();
             body = Body;
             body.position = startPosition;
@@ -609,6 +644,7 @@ namespace Noddsay.Gameplay
             escapeHoldUntil = escapeReadyAt = LastRespawnTime = -100f;
             Blink();
             ResetRouteState();
+            Restarted?.Invoke();
         }
 
         private float StartDistance => TropicalRiverCourse.Project(startPosition).Distance;
@@ -800,6 +836,7 @@ namespace Noddsay.Gameplay
         {
             pendingLeft = pendingRight = 0;
             escapeHoldUntil = -100f;
+            SetCrocodileHeld(false);
             ReleaseEscapeConstraints();
             RestoreVisibility();
         }

@@ -50,13 +50,18 @@ namespace Noddsay.Nodleihi
             {
                 overview.anchoredPosition = layout.overviewPosition;
                 overview.localScale = new Vector3(layout.overviewSize.x / overview.rect.width, layout.overviewSize.y / overview.rect.height, 1);
-                overview.GetComponent<CanvasGroup>().alpha = 1 - t;
+                if (!overview.TryGetComponent<CanvasGroup>(out var overviewGroup)) overviewGroup = overview.gameObject.AddComponent<CanvasGroup>();
+                overviewGroup.alpha = 1 - t;
             }
-            if (cameraCheckChrome == null)
+            if (cameraCheckChrome == null || cameraCheckChrome.Any(group => !group))
             {
                 cameraCheckChrome = new[] { "Header", "Instruction", "LoadState", "CheckPractice" }
                     .Select(name => page.Find(name)).Where(node => node)
-                    .Select(node => node.GetComponent<CanvasGroup>() ?? node.gameObject.AddComponent<CanvasGroup>()).ToArray();
+                    .Select(node =>
+                    {
+                        if (!node.TryGetComponent<CanvasGroup>(out var group)) group = node.gameObject.AddComponent<CanvasGroup>();
+                        return group;
+                    }).ToArray();
                 // The overview is a single compact feed frame; its old decorative tall dividers no longer fit.
                 if (overview) foreach (Transform child in overview)
                     if (child.name.StartsWith("Divider")) child.gameObject.SetActive(false);

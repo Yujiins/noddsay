@@ -40,6 +40,7 @@ namespace Noddsay.Motion
         public int AllocateRequestId() => Core.AllocateRequestId();
         public void ReleasePlayerInput(int player) => Core.ReleasePlayerInput(player);
         public void Cancel(int requestId) => Core.Cancel(requestId);
+        public bool IsRequestPending(int requestId) => Core.IsRequestPending(requestId);
         public void ReportApplied(int player, AppliedInput input, bool held) => Core.ReportApplied(player, input, held);
         public AppliedInput DisplayedInput(VisionPlayerState p) => Core.DisplayedInput(p);
         public bool IsPlayerSignalLive(VisionPlayerState p) => Core.IsPlayerSignalLive(p);
