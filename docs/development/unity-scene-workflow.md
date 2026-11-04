@@ -159,8 +159,8 @@ Sandbox 씬은 제품 빌드에서 제외한다. 파일 삭제와 빌드 제외�
 
 ## 작업 전후 필수 확인
 
-공통 설정은 `NodleihiUIRoot`의 `FrontendSettingsView` 하나를 사용한다. 시작부터 맵 선택까지
-원형 톱니 버튼을 유지하고, 제품 설정 항목은 소리·실제 카메라 장치·게임 종료다.
+공통 설정은 `NodleihiUIRoot`의 `FrontendSettingsView` 하나를 사용한다. 시작부터 맵 선택까지와
+경기 화면에 원형 톱니 버튼을 표시하고, 제품 설정 항목은 소리·실제 카메라 장치·게임 종료다.
 개발용 키보드 테스트는 맵의 기본 Play로 진입한다. 설정 창에 테스트 입력을 추가하지 않는다.
 카메라 선택은 `CameraDevicePreference`를 통해 기존 캡처 소유자에 전달하며 HUD에서 웹캠을 새로 열지 않는다.
 설정의 적용·검증은 [공통 설정 안내](unity-frontend-settings.md)를 따른다. 시작 영상 교체 시 `TitleCornerPatch`도 확인한다.
