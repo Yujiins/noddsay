@@ -238,6 +238,14 @@ HUD 프리팹·디자인 설정과 계정 없는 시작 코드는 develop 원본
 탈출 후 또는 잡힘 중 보트 재시작은 해당 팀만 초기화한다. Editor 스크립트 재로딩에서도 이 연결이 유지되도록
 재시작·리스폰 콜백을 OnEnable에서 준비하고 동일 대상에서 구독을 해제한다.
 
+추가 develop `05b07ab`의 카메라 인트로 병합 후에는 준비·출발 집중 검사 148개가 통과했다.
+`noddsay > Product > Run Frontend Preparation Smoke (Bootstrap)` 또는 파일 명령 `flow-preparation`은
+기존 전체 스모크의 계정 없는 시작·튜토리얼·인식 소실 복귀·자동 출발·첫 입력과 HUD 표시를 검사한다.
+결과는 `Artifacts/Frontend195/preparation-smoke.txt`이며 전체 3회 경기 보고서와 분리한다.
+Editor의 누락 CanvasGroup 참조는 TryGetComponent로 보완했고 UI 프리팹·디자인 설정은 그대로 유지했다.
+같은 병합본에서 등록된 맵의 직접 Play도 검사해 공통 HUD·두 팀 이동·단일 입력/리스너/EventSystem을 확인했다.
+Windows 추가 빌드는 셰이더 컴파일 장기 소요로 중단했으며 성공 결과로 간주하지 않는다.
+
 실행하지 못한 것: 실제 웹캠 4인 `CrocClap` 인식, Windows 플레이어 빌드·실행.
 
 ## 콤보 HUD 후속 작업

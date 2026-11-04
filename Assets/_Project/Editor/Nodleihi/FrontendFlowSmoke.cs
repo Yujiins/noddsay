@@ -28,7 +28,11 @@ namespace Noddsay.Nodleihi.Editor
     public static class FrontendFlowSmoke
     {
         public const string Report = "Artifacts/Frontend195/flow-smoke.txt";
+        public const string PreparationReport = "Artifacts/Frontend195/preparation-smoke.txt";
         private const string Key = "Noddsay.FrontendFlowSmoke.Requested";
+        private const string PreparationKey = Key + ".PreparationOnly";
+        private static bool preparationOnly;
+        private static string ActiveReport => preparationOnly ? PreparationReport : Report;
         private const int Rounds = 3;
         private const float RoundTimeout = 260f;
         private static int state, round, tutorialStep, cycles;
@@ -53,14 +57,21 @@ namespace Noddsay.Nodleihi.Editor
         static FrontendFlowSmoke() { EditorApplication.playModeStateChanged += PlayModeChanged; }
 
         [MenuItem("noddsay/Product/Run Frontend Flow Smoke (Bootstrap)")]
-        public static void Run()
+        public static void Run() => Run(false);
+
+        [MenuItem("noddsay/Product/Run Frontend Preparation Smoke (Bootstrap)")]
+        public static void RunPreparation() => Run(true);
+
+        private static void Run(bool onlyPreparation)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) throw new InvalidOperationException("Save or discard the open scene first.");
             EditorSceneManager.OpenScene(Noddsay.Editor.StagePromotion.BootstrapScenePath, OpenSceneMode.Single);
-            Directory.CreateDirectory(Path.GetDirectoryName(Report));
-            File.WriteAllText(Report, "RUNNING\n");
+            preparationOnly = onlyPreparation;
+            Directory.CreateDirectory(Path.GetDirectoryName(ActiveReport));
+            File.WriteAllText(ActiveReport, "RUNNING\n");
             SessionState.SetBool(Key, true);
+            SessionState.SetBool(PreparationKey, preparationOnly);
             EditorApplication.EnterPlaymode();
         }
         private static void PlayModeChanged(PlayModeStateChange change)
@@ -71,6 +82,8 @@ namespace Noddsay.Nodleihi.Editor
         private static void Begin()
         {
             SessionState.SetBool(Key, false);
+            preparationOnly = SessionState.GetBool(PreparationKey, false);
+            SessionState.EraseBool(PreparationKey);
             state = round = tutorialStep = cycles = 0; stateAt = EditorApplication.timeSinceStartup;
             nextProgressAt = 0;
             passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
@@ -125,7 +138,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (now >= nextProgressAt)
                 {
                     nextProgressAt = now + 10;
-                    File.WriteAllText(Report, "RUNNING " + Progress(now) + "\n");
+                    File.WriteAllText(ActiveReport, "RUNNING " + Progress(now) + "\n");
                 }
                 switch (state)
                 {
@@ -248,6 +261,14 @@ namespace Noddsay.Nodleihi.Editor
                             Check(!router.IsRecognized(router.Player(2)) && router.DisplayedInput(router.Player(2)) == AppliedInput.None && flow.RaceRunning, "tracking loss releases that player's input without pausing the race");
                             Fake.Input.SetTracking(3, TrackingState.Tracked);
                             lossChecked = true;
+                        }
+                        if (preparationOnly && lossChecked)
+                        {
+                            Require(Stage.Boat(0).Progress > startProgress[0] && Stage.Boat(1).Progress > startProgress[1], "both boats move after the intro releases input");
+                            Require(Stage.Crocodile != null && Stage.Crocodile.State(0) == CrocodileTeamState.Idle && Stage.Crocodile.State(1) == CrocodileTeamState.Idle,
+                                "crocodile challenges remain idle during preparation and initial rowing");
+                            Require(flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceComboView>(true).Length == Stage.TeamCount, "develop combo HUD retained after automatic start");
+                            Finish(null);
                         }
                         return;
                     case 9:
@@ -389,13 +410,13 @@ namespace Noddsay.Nodleihi.Editor
         {
             active = false; EditorApplication.update -= Tick;
             SceneManager.activeSceneChanged -= CaptureStageLighting;
-            Directory.CreateDirectory(Path.GetDirectoryName(Report));
+            Directory.CreateDirectory(Path.GetDirectoryName(ActiveReport));
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine((error == null && failed.Count == 0 ? "PASS" : "FAIL") + " frontend flow smoke · rounds=" + round + " passed=" + passed.Count + " failed=" + failed.Count);
+            sb.AppendLine((error == null && failed.Count == 0 ? "PASS" : "FAIL") + (preparationOnly ? " frontend preparation smoke" : " frontend flow smoke") + " · rounds=" + round + " passed=" + passed.Count + " failed=" + failed.Count);
             foreach (var p in passed) sb.AppendLine("PASS " + p);
             foreach (var f in failed) sb.AppendLine("FAIL " + f);
             if (error != null) sb.AppendLine("ERROR " + error);
-            File.WriteAllText(Report, sb.ToString());
+            File.WriteAllText(ActiveReport, sb.ToString());
             if (error == null && failed.Count == 0) Debug.Log("[FlowSmoke] passed: " + passed.Count + " checks over " + round + " rounds"); else Debug.LogError("[FlowSmoke] failed: " + (error ?? failed.Count + " checks"));
             EditorApplication.isPlaying = false;
         }

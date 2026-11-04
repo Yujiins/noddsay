@@ -91,6 +91,7 @@ namespace Noddsay.Editor
                 case "promote-scenes": return StagePromotion.All();
                 case "hazard-report": return StagePromotion.HazardReport();
                 case "flow-smoke": FrontendFlowSmoke.Run(); return "play mode started from Bootstrap; report in " + FrontendFlowSmoke.Report;
+                case "flow-preparation": FrontendFlowSmoke.RunPreparation(); return "preparation review started; report in " + FrontendFlowSmoke.PreparationReport;
                 case "flow-report": return File.Exists(FrontendFlowSmoke.Report) ? File.ReadAllText(FrontendFlowSmoke.Report) : "no report yet";
                 case "verify-stage-playtest": StagePlaytestLauncher.Verify(); return "checking shared HUD and both boats";
                 case "update-race-ranks": NodleihiSandboxBuilder.UpdateRaceRanks(); return "shared rank presentation updated";
