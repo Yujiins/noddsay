@@ -4,6 +4,8 @@ import com.noddsay.backend.common.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,6 +29,17 @@ public final class WebAuthPolicy {
     public String origin() { return origin; }
     public String callback() { return origin + PREFIX + "auth/google/callback"; }
     public String completion() { return origin + "/auth/google/complete"; }
+    boolean isGoogleCallback(HttpServletRequest request) {
+        return "GET".equals(request.getMethod()) && (PREFIX + "auth/google/callback").equals(request.getServletPath());
+    }
+    void googleFailure(HttpServletResponse response, String code) {
+        // Only server-generated error codes belong here, never Google's raw error/error_description.
+        String callbackCode = "AUTHENTICATION_REQUIRED".equals(code) ? "GOOGLE_FLOW_EXPIRED" : code;
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("Referrer-Policy", "no-referrer");
+        response.setStatus(303);
+        response.setHeader("Location", completion() + "?error=" + URLEncoder.encode(callbackCode, StandardCharsets.UTF_8));
+    }
     public String cookieName() { return secure ? "__Host-noddsay-web" : "noddsay-web-dev"; }
     public String cookie(HttpServletRequest request) {
         String value = null;

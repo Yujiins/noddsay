@@ -25,12 +25,16 @@ public final class WebAuthFilter extends OncePerRequestFilter {
                     throw new ApiException(429, "RATE_LIMITED", "잠시 후 다시 시도해주세요.");
                 }
                 // Google returns via a cross-site top-level GET; state + HttpOnly browser cookie bind that callback.
-                if (!request.getServletPath().equals(WebAuthPolicy.PREFIX + "auth/google/callback")) policy.checkOrigin(request, false);
+                if (!policy.isGoogleCallback(request)) policy.checkOrigin(request, false);
             } else {
                 policy.checkOrigin(request, true);
                 sessions.csrf(request);
             }
-        } catch (ApiException error) { errors.write(request, response, error.status(), error.code(), error.getMessage()); return; }
+        } catch (ApiException error) {
+            if (policy.isGoogleCallback(request)) policy.googleFailure(response, error.code());
+            else errors.write(request, response, error.status(), error.code(), error.getMessage());
+            return;
+        }
         catch (DataAccessException error) { errors.write(request, response, 503, "SERVICE_UNAVAILABLE", "일시적으로 요청을 처리할 수 없습니다."); return; }
         chain.doFilter(request, response);
     }
