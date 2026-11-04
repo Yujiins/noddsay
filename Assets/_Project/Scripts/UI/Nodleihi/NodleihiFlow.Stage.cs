@@ -20,8 +20,10 @@ namespace Noddsay.Nodleihi
     {
         private VisionInputRouter subscribedRouter;
         private RaceSession subscribedRace;
+        private CrocodileEncounter subscribedCrocodile;
         private string stageLoadError;
         private readonly float[] calloutUntil = new float[2], lastAwardShown = { -100f, -100f };
+        private readonly string[] transientCallout = new string[2], crocodileHeldText = new string[2];
         private float nextStatusAt;
         private static readonly string[] ItemNames = { "날개", "사이렌", "번개 화살" };
 
@@ -73,6 +75,9 @@ namespace Noddsay.Nodleihi
                 subscribedRouter.RowStateChanged += OnRowState; subscribedRouter.StrokeReceived += OnStrokeEvent;
             }
             if (subscribedRace != null) { subscribedRace.Finished += OnRaceFinished; subscribedRace.Notice += OnRaceNotice; }
+            subscribedCrocodile = Stage ? Stage.Crocodile : null;
+            if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged += OnCrocodileTeamChanged; subscribedCrocodile.Notice += OnCrocodileNotice; }
+            for (int t = 0; t < 2; t++) crocodileHeldText[t] = null;
         }
         private void UnsubscribeStage()
         {
@@ -82,7 +87,8 @@ namespace Noddsay.Nodleihi
                 subscribedRouter.RowStateChanged -= OnRowState; subscribedRouter.StrokeReceived -= OnStrokeEvent;
             }
             if (subscribedRace != null) { subscribedRace.Finished -= OnRaceFinished; subscribedRace.Notice -= OnRaceNotice; }
-            subscribedRouter = null; subscribedRace = null;
+            if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged -= OnCrocodileTeamChanged; subscribedCrocodile.Notice -= OnCrocodileNotice; }
+            subscribedRouter = null; subscribedRace = null; subscribedCrocodile = null;
         }
         private void ReleaseStage()
         {
@@ -378,7 +384,7 @@ namespace Noddsay.Nodleihi
             if (fake) fake.SimulatedGesture = MotionCode.Bow; // the low-log passages ask for Bow during the race
             for (int t = 0; t < 2; t++)
             {
-                lastAwardShown[t] = -100f; Callout(t, "출발!", 1.2f);
+                lastAwardShown[t] = -100f; crocodileHeldText[t] = null; Callout(t, "출발!", 1.2f);
                 Set(NodleihiPage.Race, "Gauge" + t + "/Caption", "수면 부스터");
                 for (int s = 0; s < RaceItems.MaximumHeld; s++) raceItemSlots[t * RaceItems.MaximumHeld + s].interactable = false;
             }
@@ -387,10 +393,27 @@ namespace Noddsay.Nodleihi
         }
         private void Callout(int team, string message, float seconds = 1.4f)
         {
-            Set(NodleihiPage.Race, "Callout" + team, message);
+            transientCallout[team] = message;
             calloutUntil[team] = Time.unscaledTime + seconds;
+            if (Race != null) RefreshCallout(team, Race, Race.FinishTime(team));
+        }
+        /// <summary>Callout priority: finish line, then the crocodile hold (stays until the team claps free), grace countdown, then the latest transient notice.</summary>
+        private void RefreshCallout(int t, RaceSession race, float finish)
+        {
+            string text = finish >= 0f ? "도착! " + NodleihiSession.TimeText(finish)
+                : crocodileHeldText[t] ?? (race.GraceRemaining > 0f ? "완주까지 " + Mathf.CeilToInt(race.GraceRemaining) + "초"
+                : Time.unscaledTime <= calloutUntil[t] ? transientCallout[t] ?? "" : "");
+            Set(NodleihiPage.Race, "Callout" + t, text);
         }
         private void OnRaceNotice(int team, string message) { if (Current == NodleihiPage.Race) Callout(team, message, 2f); }
+        private void OnCrocodileNotice(int team, string message) { if (Current == NodleihiPage.Race) Callout(team, message, 2f); }
+        /// <summary>Rebuilt only when the encounter reports a change, so the race HUD allocates nothing per frame for it.</summary>
+        private void OnCrocodileTeamChanged(int team)
+        {
+            var croc = subscribedCrocodile;
+            crocodileHeldText[team] = croc != null && croc.State(team) == CrocodileTeamState.Held
+                ? "악어에게 잡혔어요! 둘 다 악어 박수 " + croc.Claps(team) + "/" + croc.Required : null;
+        }
         private static string ItemName(RaceItemType item) => (int)item >= 0 && (int)item < ItemNames.Length ? ItemNames[(int)item] : "—";
         private void UpdateRace()
         {
@@ -403,7 +426,7 @@ namespace Noddsay.Nodleihi
                 var boat = root.Boat(t);
                 if (boat == null) continue;
                 raceRanks[t].SetRank(leader == t ? 1 : 2);
-                Set(NodleihiPage.Race, "Gauge" + t + "/Value", boat.IsRiverBoostActive ? boat.RiverBoostSecondsRemaining.ToString("0.0") + "s" : boat.IsEscapeHeld ? "SOS" : "—");
+                Set(NodleihiPage.Race, "Gauge" + t + "/Value", boat.IsRiverBoostActive ? boat.RiverBoostSecondsRemaining.ToString("0.0") + "s" : boat.IsEscapeHeld ? "SOS" : boat.IsCrocodileHeld ? "악어" : "—");
                 var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = 18 + boat.Progress * 536; marker.anchoredPosition = pos;
                 var inventory = root.Inventory(t);
                 for (int s = 0; s < RaceItems.MaximumHeld; s++)
@@ -413,10 +436,8 @@ namespace Noddsay.Nodleihi
                 }
                 if (inventory != null && inventory.LastAwardedAt > lastAwardShown[t]) { lastAwardShown[t] = inventory.LastAwardedAt; Callout(t, "아이템 획득: " + ItemName(inventory.LastAwardedItem) + " (효과 준비 중)", 2f); }
                 float finish = race.FinishTime(t);
-                if (finish >= 0f) Set(NodleihiPage.Race, "Callout" + t, "도착! " + NodleihiSession.TimeText(finish));
-                else if (race.GraceRemaining > 0f) Set(NodleihiPage.Race, "Callout" + t, "완주까지 " + Mathf.CeilToInt(race.GraceRemaining) + "초");
-                else if (Time.unscaledTime > calloutUntil[t]) Set(NodleihiPage.Race, "Callout" + t, "");
-                var sos = TryFind<Button>(NodleihiPage.Race, "Sos" + t); if (sos) sos.interactable = race.IsRacing && finish < 0f;
+                RefreshCallout(t, race, finish);
+                var sos = TryFind<Button>(NodleihiPage.Race, "Sos" + t); if (sos) sos.interactable = race.IsRacing && finish < 0f && !boat.IsCrocodileHeld;
             }
             string time = NodleihiSession.TimeText(elapsed);
             SetRaceHudVisible(!revealHudAfterFirstStroke || race.HasAppliedStroke);

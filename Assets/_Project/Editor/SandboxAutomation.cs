@@ -89,6 +89,7 @@ namespace Noddsay.Editor
                 case "prepare-rowers": RowerCatalogBuilder.Prepare(); return "rower catalog prepared; Artifacts/Vision179/characters.txt";
                 case "setup-vision-race": VisionRaceSetup.SetupRiverSandbox(); return State();
                 case "promote-scenes": return StagePromotion.All();
+                case "hazard-report": return StagePromotion.HazardReport();
                 case "flow-smoke": FrontendFlowSmoke.Run(); return "play mode started from Bootstrap; report in " + FrontendFlowSmoke.Report;
                 case "flow-report": return File.Exists(FrontendFlowSmoke.Report) ? File.ReadAllText(FrontendFlowSmoke.Report) : "no report yet";
                 case "verify-stage-playtest": StagePlaytestLauncher.Verify(); return "checking shared HUD and both boats";
@@ -114,6 +115,8 @@ namespace Noddsay.Editor
                 case "rebuild-boat": KeyboardBoatSetup.Rebuild(); return AssetBounds(KeyboardBoatSetup.PrefabPath) + "\n" + State();
                 case "rebuild-gates": TropicalRiverSandboxBuilder.RebuildCheckpointGates(); return GateReport() + "\n" + State();
                 default:
+                    if (command.StartsWith("place-crocodile ", StringComparison.Ordinal))
+                        return StagePromotion.PlaceCrocodile(float.Parse(command.Substring(16).Trim(), System.Globalization.CultureInfo.InvariantCulture));
                     if (command.StartsWith("open-scene ", StringComparison.Ordinal))
                     {
                         if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");

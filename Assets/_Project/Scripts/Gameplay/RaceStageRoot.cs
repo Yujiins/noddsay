@@ -29,6 +29,8 @@ namespace Noddsay.Gameplay
         [SerializeField, Tooltip("Real webcam module. May be absent on machines without the camera module.")]
         private CameraMotionSource cameraSource;
         [SerializeField] private RaceSession race;
+        [SerializeField, Tooltip("Crocodile obstacle of this stage (optional; a stage may have none).")]
+        private CrocodileEncounter crocodile;
 
         public VisionInputRouter Router => router;
         public VisionTeamBoatDriver Driver => driver;
@@ -36,6 +38,7 @@ namespace Noddsay.Gameplay
         public VisionCameraFeed Feed => feed;
         public VisionRaceView View => view;
         public RaceSession Race => race;
+        public CrocodileEncounter Crocodile => crocodile;
         public FakeMotionSource KeyboardSource => keyboardSource;
         public CameraMotionSource CameraSource => cameraSource;
         public int TeamCount => VisionPlayerState.TeamCount;
@@ -116,10 +119,11 @@ namespace Noddsay.Gameplay
         /// <summary>Editor wiring helper; runtime code never searches for these.</summary>
         public void Configure(KeyboardRowingBoat[] teamBoats, BoatFollowCamera[] teamCameras, VisionInputRouter inputRouter,
             VisionTeamBoatDriver boatDriver, VisionLowLogPassage logPassage, VisionCameraFeed cameraFeed, VisionRaceView raceView,
-            VisionInputHud overlay, FakeMotionSource fake, CameraMotionSource camera, RaceSession session)
+            VisionInputHud overlay, FakeMotionSource fake, CameraMotionSource camera, RaceSession session, CrocodileEncounter crocodileObstacle = null)
         {
             boats = teamBoats; cameras = teamCameras; router = inputRouter; driver = boatDriver; passage = logPassage;
             feed = cameraFeed; view = raceView; debugOverlay = overlay; keyboardSource = fake; cameraSource = camera; race = session;
+            crocodile = crocodileObstacle;
         }
     }
 }

@@ -159,6 +159,8 @@ namespace Noddsay.Motion
         public void Cancel(int requestId) { if (pending.Remove(requestId)) Source?.Cancel(requestId); }
         private void CancelAll() { foreach (int id in new List<int>(pending.Keys)) Cancel(id); }
         private bool IsRequested(int slot) { foreach (var p in pending.Values) if (Targets(p.Request, slot)) return true; return false; }
+        /// <summary>Whether a request id is still pending here; false once it succeeded, expired, was cancelled or the source/round changed.</summary>
+        public bool IsRequestPending(int requestId) => requestId > 0 && pending.ContainsKey(requestId);
         private static bool Targets(MotionRequest r, int slot) => r.playerSlot > 0 ? r.playerSlot == slot : (slot - 1) / 2 == (int)r.team;
         private void OnGesture(GestureEvent e)
         {

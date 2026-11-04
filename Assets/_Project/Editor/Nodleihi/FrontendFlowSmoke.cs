@@ -41,6 +41,12 @@ namespace Noddsay.Nodleihi.Editor
         private static bool active, lossChecked, countdownLossChecked;
         private static float[] startProgress = new float[2];
         private static int pickupsSeen, bowsSeen, photosSeen;
+        private static int crocClapsSeen, crocHoldsSeen, crocEscapesSeen, crocCrossInterference, crocHoldMismatches, crocHudMisses;
+        private static float crocMaxHeldDrift;
+        private static CrocodileEncounter trackedCrocodile;
+        private static readonly CrocodileTeamState[] crocPrevState = new CrocodileTeamState[2];
+        private static readonly float[] crocHeldAt = new float[2], nextClap = new float[2];
+        private static readonly int[] crocHeldFrames = new int[2];
         private static Color expectedStageAmbient, expectedHomeAmbient;
         private static float expectedStageIntensity;
         private static bool stageLightingCaptured;
@@ -68,6 +74,7 @@ namespace Noddsay.Nodleihi.Editor
             state = round = tutorialStep = cycles = 0; stateAt = EditorApplication.timeSinceStartup;
             nextProgressAt = 0;
             passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
+            crocClapsSeen = crocHoldsSeen = crocEscapesSeen = crocCrossInterference = crocHoldMismatches = crocHudMisses = 0; crocMaxHeldDrift = 0f; trackedCrocodile = null;
             expectedHomeAmbient = RenderSettings.ambientSkyColor;
             stageLightingCaptured = false;
             SceneManager.activeSceneChanged -= CaptureStageLighting;
@@ -255,6 +262,20 @@ namespace Noddsay.Nodleihi.Editor
                         Check(bowsSeen > 0, "low-log bow passages were requested and answered through the router (" + bowsSeen + ")");
                         Check(pickupsSeen > 0, "mystery boxes were collected into the real inventories (" + pickupsSeen + ")");
                         Check(flow.PhotoCount > 0, "race photos captured from the stage camera (" + flow.PhotoCount + ")");
+                        var croc = Stage.Crocodile;
+                        Check(croc != null, "stage root references the crocodile obstacle");
+                        if (croc != null)
+                        {
+                            int rounds = round + 1;
+                            Check(crocHoldsSeen >= 2 * rounds && crocEscapesSeen >= 2 * rounds, "both teams were caught by the crocodile and clapped free every round (holds " + crocHoldsSeen + ", escapes " + crocEscapesSeen + ")");
+                            Check(crocClapsSeen >= 2 * croc.Required * rounds, "CrocClap requests were answered per seat through the router (" + crocClapsSeen + " accepted)");
+                            Check(crocMaxHeldDrift < 1.5f, "held rafts stayed in the jaws while fake strokes kept coming (max drift " + crocMaxHeldDrift.ToString("0.00") + "m)");
+                            Check(crocCrossInterference == 0, "one team's escape left the other team's hold untouched");
+                            Check(crocHoldMismatches == 0, "the boat hold followed the challenge state exactly");
+                            Check(crocHudMisses == 0, "the shared HUD kept the crocodile notice up for a held team");
+                            Check(Object.FindObjectsByType<CrocodileEncounter>(FindObjectsSortMode.None).Length == 1 && Object.FindObjectsByType<CrocodilePresenter>(FindObjectsSortMode.None).Length == 1, "one shared crocodile model in the stage");
+                            Check(!Stage.Boat(0).IsCrocodileHeld && !Stage.Boat(1).IsCrocodileHeld && croc.State(0) != CrocodileTeamState.Held && croc.State(1) != CrocodileTeamState.Held, "no raft is held once the race is over");
+                        }
                         var stageObj = Object.FindObjectsByType<NodleihiVictoryStage>(FindObjectsSortMode.None).FirstOrDefault(v => v.isActiveAndEnabled);
                         Check(race.Winner < 0 || (stageObj && stageObj.WinnerTeam == race.Winner && stageObj.DancerCount == 2), "victory presentation shows the winning pair");
                         Require(Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(a => a.isActiveAndEnabled) == 1, "still one AudioListener at the result");
@@ -268,6 +289,8 @@ namespace Noddsay.Nodleihi.Editor
                         Require(Stage.Race.State == RaceState.Holding && Stage.Race.Elapsed == 0f && Stage.Race.FinishTime(0) < 0f, "retry starts a fresh race session");
                         Require(Stage.Inventory(0).Count == 0 && Stage.Inventory(1).Count == 0 && !Stage.Inventory(0).IsRouletteRolling, "inventories are empty after a retry");
                         Require(Object.FindObjectsByType<ItemPickupZone>(FindObjectsSortMode.None).All(z => !z.IsClaimed), "item gates are unclaimed after a retry");
+                        Require(Stage.Crocodile != null && Stage.Crocodile.State(0) == CrocodileTeamState.Idle && Stage.Crocodile.State(1) == CrocodileTeamState.Idle && !Stage.Crocodile.IsSurfaced
+                            && !Stage.Boat(0).IsCrocodileHeld && !Stage.Boat(1).IsCrocodileHeld, "crocodile is hidden and idle after a retry");
                         Require(Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(a => a.isActiveAndEnabled) == 1 && Object.FindObjectsByType<RaceStageRoot>(FindObjectsSortMode.None).Length == 1, "retry reloads one stage without duplicates");
                         Click(NodleihiPage.Camera, "CheckPractice");
                         state = 6; stateAt = now; break;
@@ -295,6 +318,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (boat.HasFinished) continue;
                 var inventory = Stage.Inventory(team);
                 if (inventory != null && inventory.LastAwardedAt > raceStartedAt && inventory.LastAwardedAt > lastLog) pickupsSeen++;
+                if (Stage.Crocodile != null && DriveCrocodile(Stage.Crocodile, team, boat)) continue; // in the jaws: claps answer the requests, rowing must be ignored
                 if (passage != null && passage.IsPassing(team))
                 {
                     for (int seat = 0; seat < 2; seat++)
@@ -318,10 +342,49 @@ namespace Noddsay.Nodleihi.Editor
             lastLog = Time.time;
         }
 
+        /// <summary>
+        /// Crocodile autopilot and probe: while a team is held it keeps sending forward strokes (which must do nothing) and answers each
+        /// seat's pending CrocClap request through the fake source with a human-ish cadence; it records holds, escapes, drift, HUD text
+        /// and whether the other team's state changed in the frame a team escaped. Returns true while the team is held.
+        /// </summary>
+        private static bool DriveCrocodile(CrocodileEncounter croc, int team, KeyboardRowingBoat boat)
+        {
+            if (croc != trackedCrocodile)
+            {
+                trackedCrocodile = croc;
+                for (int t = 0; t < 2; t++) { crocPrevState[t] = croc.State(t); crocHeldFrames[t] = 0; nextClap[t] = 0f; }
+            }
+            var current = croc.State(team);
+            float distance = TropicalRiverCourse.Project(boat.Body.position).Distance;
+            if (current != crocPrevState[team])
+            {
+                int other = 1 - team;
+                if (current == CrocodileTeamState.Held) { crocHoldsSeen++; crocHeldAt[team] = distance; crocHeldFrames[team] = 0; }
+                else if (crocPrevState[team] == CrocodileTeamState.Held)
+                {
+                    crocEscapesSeen++;
+                    crocMaxHeldDrift = Mathf.Max(crocMaxHeldDrift, Mathf.Abs(distance - crocHeldAt[team]));
+                    if (boat.IsCrocodileHeld) crocHoldMismatches++;
+                    if (crocPrevState[other] == CrocodileTeamState.Held && croc.State(other) != CrocodileTeamState.Held) crocCrossInterference++;
+                }
+                crocPrevState[team] = current;
+            }
+            if (current != CrocodileTeamState.Held) return false;
+            crocHeldFrames[team]++;
+            if (!boat.IsCrocodileHeld) crocHoldMismatches++;
+            if (crocHeldFrames[team] > 3 && flow.Current == NodleihiPage.Race && !flow.Find<TMPro.TMP_Text>(NodleihiPage.Race, "Callout" + team).text.Contains("악어")) crocHudMisses++;
+            Fake.Input.Stroke(team * 2 + 1, StrokeDirection.Forward);
+            if (Time.time >= nextClap[team])
+                for (int seat = 0; seat < 2; seat++)
+                    if (croc.PendingRequest(team, seat) > 0 && Fake.Input.DetectGesture(team * 2 + seat + 1, MotionCode.CrocClap) > 0) { crocClapsSeen++; nextClap[team] = Time.time + .45f; break; }
+            return true;
+        }
+
         private static string Progress(double now) => "state=" + state + " round=" + (round + 1)
             + " gameSeconds=" + (state == 8 ? Time.time - raceStartedAt : 0f).ToString("F1")
             + " editorSeconds=" + (now - stateAt).ToString("F1")
-            + (flow && Stage ? " progress=" + Stage.Boat(0).Progress.ToString("F2") + "/" + Stage.Boat(1).Progress.ToString("F2") : "");
+            + (flow && Stage ? " progress=" + Stage.Boat(0).Progress.ToString("F2") + "/" + Stage.Boat(1).Progress.ToString("F2") : "")
+            + (flow && Stage && Stage.Crocodile ? " croc=" + Stage.Crocodile.State(0) + "/" + Stage.Crocodile.State(1) + " claps=" + crocClapsSeen : "");
 
         private static void Finish(string error)
         {

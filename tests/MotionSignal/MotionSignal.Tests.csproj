@@ -15,6 +15,16 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/VisionInputCore.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/HeldRowRepeater.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/RaceOutcome.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/CrocodileChallenge.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraMotionCore.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MotionBrain.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MoveRules.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/PairRules.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/PoseTypes.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/RowingJudge.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MiniJson.cs" />
+    <Compile Include="CameraCrocodileChecks.cs" />
     <Compile Include="Program.cs" />
+    <None Include="../../Assets/_Project/Models/Motion/rowing-model.json" Link="rowing-model.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

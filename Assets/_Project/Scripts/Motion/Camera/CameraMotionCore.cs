@@ -19,6 +19,7 @@ namespace Noddsay.Motion
             public MotionRequest req;
             public double until;
             public int soloMask; // 한 사람 모션을 팀에 요청했을 때 두 사람 중 누가 했나(비트)
+            public long[] crocAfter; // only cycles started after this request can answer it
         }
 
         readonly MotionBrain m_Brain;
@@ -64,7 +65,14 @@ namespace Noddsay.Motion
         {
             if (request == null || request.motionCodes == null || request.motionCodes.Length == 0) return;
             if (request.playerSlot < 0 || request.playerSlot > 4) return;
-            m_Requests[request.requestId] = new Pending { req = request, until = m_Clock() + request.windowMs + k_GraceMs };
+            var pending = new Pending { req = request, until = m_Clock() + request.windowMs + k_GraceMs };
+            if (Array.IndexOf(request.motionCodes, MotionCode.CrocClap) >= 0)
+            {
+                pending.crocAfter = new long[MotionBrain.Seats];
+                for (int slot = 1; slot <= MotionBrain.Seats; slot++)
+                    if (Targets(request, slot)) pending.crocAfter[slot - 1] = m_Brain.Solo(slot).CrocSequence;
+            }
+            m_Requests[request.requestId] = pending;
             // 요청이 걸린 사람의 노 젓기는 요청 동안 판정하지 않는다(규격 6항)
             for (var slot = 1; slot <= 4; slot++)
                 if (Targets(request, slot)) Row(slot, RowState.None, m_LastFrameMs);
@@ -103,7 +111,11 @@ namespace Noddsay.Motion
                     Row(slot, RowState.None, capturedAtMs);
                     m_Brain.ResetRowing(slot);
                     foreach (var p in m_Requests.Values)
-                        if (p.req.playerSlot == 0 && Targets(p.req, slot)) p.soloMask = 0;
+                        if (Targets(p.req, slot))
+                        {
+                            if (p.req.playerSlot == 0) p.soloMask = 0;
+                            if (p.crocAfter != null) p.crocAfter[slot - 1] = m_Brain.Solo(slot).CrocSequence;
+                        }
                 }
                 TrackingChanged?.Invoke(new TrackingEvent { playerSlot = slot, state = state, confidence01 = state == TrackingState.Tracked ? Confidence(slot) : 0, capturedAtMs = (long)capturedAtMs });
             }
@@ -174,7 +186,7 @@ namespace Noddsay.Motion
             {
                 if (m_Tracking[r.playerSlot - 1] != TrackingState.Tracked) return null;
                 foreach (var c in r.motionCodes)
-                    if (IsPairCode(c) ? PairOn(MotionBrain.TeamOfSlot(r.playerSlot), c) : SoloOn(r.playerSlot, c)) return c;
+                    if (IsPairCode(c) ? PairOn(MotionBrain.TeamOfSlot(r.playerSlot), c) : SoloOn(p, r.playerSlot, c)) return c;
                 return null;
             }
             int first = (int)r.team * 2 + 1, second = first + 1;
@@ -186,8 +198,8 @@ namespace Noddsay.Motion
                     if (PairOn((int)r.team, c)) return c; // 상상도 못한 정체를 팀에 요청하면 둘이 1초 안에 각자(두 명 판정)
                     continue;
                 }
-                if (SoloOn(first, c)) p.soloMask |= 1;
-                if (SoloOn(second, c)) p.soloMask |= 2;
+                if (SoloOn(p, first, c)) p.soloMask |= 1;
+                if (SoloOn(p, second, c)) p.soloMask |= 2;
                 if (p.soloMask == 3) return c;
             }
             return null;
@@ -209,13 +221,14 @@ namespace Noddsay.Motion
             };
         }
 
-        bool SoloOn(int slot, MotionCode c)
+        bool SoloOn(Pending pending, int slot, MotionCode c)
         {
             var j = m_Brain.Solo(slot);
             return c switch
             {
                 MotionCode.EscapeX => j.Escape,
-                MotionCode.CrocClap => j.On[(int)MoveKind.Croc],
+                MotionCode.CrocClap => j.On[(int)MoveKind.Croc] && pending.crocAfter != null
+                    && j.CrocSequence > pending.crocAfter[slot - 1],
                 MotionCode.DodgeLeft => j.On[(int)MoveKind.DodgeLeft],
                 MotionCode.DodgeRight => j.On[(int)MoveKind.DodgeRight],
                 MotionCode.Bow => j.On[(int)MoveKind.Bow],

@@ -127,6 +127,8 @@ namespace Noddsay.Motion
         double m_CrocUntil = double.NegativeInfinity;
 
         public readonly bool[] On = new bool[MoveRules.KindCount];
+        /// <summary>Advances only for a new open-close cycle, independently of the held detection flag.</summary>
+        public long CrocSequence { get; private set; }
         public bool Escape { get; private set; }
         public bool Any { get; private set; }
 
@@ -182,6 +184,7 @@ namespace Noddsay.Motion
             if (m_OpenT != null && t - m_OpenT.Value < MoveRules.CrocSeqMs && shut >= recent / 2.0)
             {
                 m_CrocUntil = t + MoveRules.CrocHoldMs;
+                CrocSequence++;
                 m_OpenT = null;
                 m_Armed = false;
             }

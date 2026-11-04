@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Noddsay.Core;
+using Noddsay.EnvironmentSandbox;
 using Noddsay.Gameplay;
 using Noddsay.Motion;
 using Noddsay.Nodleihi;
@@ -27,6 +28,7 @@ namespace Noddsay.Editor
         public const string StageScenePath = TropicalRiverSandboxBuilder.ScenePath;
         public const string BootstrapScenePath = ProjectSetup.BootstrapScene;
         private const string RulesPath = "Assets/_Project/Settings/GameRules.asset";
+        public const string CrocodilePrefabPath = "Assets/_Project/Prefabs/Obstacles/CrocodileObstacle.prefab";
 
         [MenuItem("noddsay/Product/Wire Stage Root (open stage scene)")]
         public static void WireOpenStage()
@@ -97,16 +99,84 @@ namespace Noddsay.Editor
             }
             var root = rootGo.GetComponent<RaceStageRoot>() ?? Undo.AddComponent<RaceStageRoot>(rootGo);
             var race = rootGo.GetComponent<RaceSession>() ?? Undo.AddComponent<RaceSession>(rootGo);
+            var crocodile = roots.SelectMany(o => o.GetComponentsInChildren<CrocodileEncounter>(true)).FirstOrDefault();
             root.Configure(boats, follows, router, driver[0], rig.GetComponent<VisionLowLogPassage>(), rig.GetComponent<VisionCameraFeed>(), view,
-                rig.GetComponent<VisionInputHud>(), rig.GetComponent<FakeMotionSource>(), rig.GetComponent<CameraMotionSource>(), race);
+                rig.GetComponent<VisionInputHud>(), rig.GetComponent<FakeMotionSource>(), rig.GetComponent<CameraMotionSource>(), race, crocodile);
             var so = new SerializedObject(race);
             so.FindProperty("stage").objectReferenceValue = root;
             so.FindProperty("rules").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameRules>(RulesPath);
             so.ApplyModifiedPropertiesWithoutUndo();
+            if (crocodile != null)
+            {
+                var cso = new SerializedObject(crocodile);
+                cso.FindProperty("stage").objectReferenceValue = root;
+                cso.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(crocodile);
+            }
             EditorUtility.SetDirty(root); EditorUtility.SetDirty(race);
             EditorSceneManager.MarkSceneDirty(scene);
             string camera = rig.GetComponent<CameraMotionSource>() ? "camera module present" : "no camera module component";
-            return "STAGE_ROOT_READY " + scene.path + ": boats=" + boats[0].name + " | " + boats[1].name + "; cameras=" + cameras[0].name + " | " + cameras[1].name + "; " + camera + "; complete=" + root.IsComplete;
+            string croc = crocodile ? "crocodile@" + crocodile.RouteDistance.ToString("0.0") + "m" : "no crocodile";
+            return "STAGE_ROOT_READY " + scene.path + ": boats=" + boats[0].name + " | " + boats[1].name + "; cameras=" + cameras[0].name + " | " + cameras[1].name + "; " + camera + "; " + croc + "; complete=" + root.IsComplete;
+        }
+
+        /// <summary>
+        /// Puts the crocodile of the stage at a travelled course distance (river centre, on the water, facing the approaching rafts)
+        /// and wires it into the stage root; instantiates the prefab when the scene has none. The automation runner calls this
+        /// ("place-crocodile &lt;metres&gt;"). The placement lives in the saved scene; runtime code never moves it.
+        /// </summary>
+        public static string PlaceCrocodile(float distance)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) throw new InvalidOperationException("Save or discard the open scene first.");
+            var stage = EditorSceneManager.OpenScene(StageScenePath, OpenSceneMode.Single);
+            var encounter = stage.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<CrocodileEncounter>(true)).FirstOrDefault();
+            if (encounter == null)
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(CrocodilePrefabPath) ?? throw new InvalidOperationException("Missing " + CrocodilePrefabPath);
+                var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, stage);
+                Undo.RegisterCreatedObjectUndo(instance, "Add crocodile");
+                encounter = instance.GetComponent<CrocodileEncounter>() ?? throw new InvalidOperationException("Crocodile prefab has no CrocodileEncounter.");
+            }
+            Vector3 centre = TropicalRiverCourse.CenterAtDistance(distance);
+            centre.y = TropicalRiverCourse.SurfaceHeightAtDistance(distance);
+            Vector3 upstream = -Vector3.ProjectOnPlane(TropicalRiverCourse.Project(centre).Tangent, Vector3.up).normalized;
+            Undo.RecordObject(encounter.transform, "Place crocodile");
+            encounter.transform.SetPositionAndRotation(centre, Quaternion.LookRotation(upstream, Vector3.up));
+            var so = new SerializedObject(encounter);
+            so.FindProperty("routeDistance").floatValue = distance;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(encounter);
+            string report = "CROCODILE_PLACED " + distance.ToString("0.0") + "m at " + centre.ToString("0.00") + "\n" + EnsureStageRoot(stage) + "\n" + HazardReport(stage);
+            EditorSceneManager.SaveScene(stage);
+            EditorSceneManager.OpenScene(BootstrapScenePath, OpenSceneMode.Single);
+            return report;
+        }
+
+        /// <summary>Travelled course distance of every placed hazard of the saved stage, so the crocodile can be put clear of them.</summary>
+        public static string HazardReport()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) throw new InvalidOperationException("Save or discard the open scene first.");
+            string report = HazardReport(EditorSceneManager.OpenScene(StageScenePath, OpenSceneMode.Single));
+            EditorSceneManager.OpenScene(BootstrapScenePath, OpenSceneMode.Single);
+            return report;
+        }
+
+        public static string HazardReport(Scene scene)
+        {
+            var roots = scene.GetRootGameObjects();
+            var lines = new System.Collections.Generic.List<(float distance, string text)>();
+            void Add<T>(string label) where T : Component
+            {
+                foreach (var hazard in roots.SelectMany(o => o.GetComponentsInChildren<T>(true)))
+                {
+                    float d = TropicalRiverCourse.Project(hazard.transform.position).Distance;
+                    lines.Add((d, label + " " + hazard.name + " @ " + d.ToString("0.0") + "m"));
+                }
+            }
+            Add<LowLogObstacle>("low-log"); Add<ItemPickupZone>("item"); Add<CheckpointGate>("checkpoint"); Add<RiverBoostPad>("boost"); Add<CrocodileEncounter>("crocodile");
+            return "HAZARDS " + scene.path + " (course metres)\n" + string.Join("\n", lines.OrderBy(l => l.distance).Select(l => "  " + l.text));
         }
 
         /// <summary>Applies the runtime-ensured login/options controls to the Frontend prefab instance and its prefab asset.</summary>
