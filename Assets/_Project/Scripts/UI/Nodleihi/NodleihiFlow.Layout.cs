@@ -31,6 +31,7 @@ namespace Noddsay.Nodleihi
         [Tooltip("Hide ranks and item slots until the race session records its first accepted stroke.")]
         public bool revealHudAfterFirstStroke = true;
         [SerializeField] private RaceRankView[] raceRanks;
+        [SerializeField] private RaceComboView[] raceComboViews;
         [SerializeField] private Button[] raceItemSlots;
 
         /// <summary>Called once by the editor builder. Scene and screen prefabs retain actual editable uGUI elements.</summary>

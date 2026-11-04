@@ -53,7 +53,9 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 
 ## HUD·결과가 읽는 실제 상태
 
-진행도·순위는 `KeyboardRowingBoat.Progress`/완주 시각, 경기 시간은 `RaceSession.Elapsed`(두 팀 공통), 부스터 칸은 수면 부스터 잔여 시간(`IsRiverBoostActive`), 아이템 칸은 `ItemInventory`(룰렛 중/보유 아이템: 날개·사이렌·번개 화살, 효과 미구현), 인식·적용 입력은 라우터 값이다. 콤보·싱크율 임시 로직은 제거했다. 결과의 "함께 젓기 n%"는 두 사람의 적용 입력이 동시에 있던 시간 비율이다. 사진은 선두 팀의 실제 경기 카메라로 찍는다. 업적 저장 상태는 결과 화면 케미 칸 두 번째 줄에 표시한다(오프라인은 저장 안 함).
+진행도·순위는 `KeyboardRowingBoat.Progress`/완주 시각, 경기 시간은 `RaceSession.Elapsed`(두 팀 공통), 부스터 칸은 `RaceSession.ComboCount`와 보트의 `IsComboBoostActive`, 아이템 칸은 `ItemInventory`(룰렛 중/보유 아이템: 날개·사이렌·번개 화살, 효과 미구현), 인식·적용 입력은 라우터 값이다. 결과의 "함께 젓기 n%"는 두 사람의 적용 입력이 동시에 있던 시간 비율이다. 사진은 선두 팀의 실제 경기 카메라로 찍는다. 계정 관련 정책은 이 문서 상단의 최신 사용자 흐름을 따른다.
+
+상세 구현·조정·검증은 [콤보 HUD 안내](../../../../../docs/development/unity-combo-hud.md)를 따른다.
 
 ## 리소스 구조
 

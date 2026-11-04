@@ -174,6 +174,8 @@ namespace Noddsay.Gameplay
         public float EscapeCooldownRemaining => Mathf.Max(0f, escapeReadyAt - Time.time);
         /// <summary>A visible checkpoint was earned: its index and the race time in seconds.</summary>
         public event Action<int, float> CheckpointPassed;
+        /// <summary>Raised only after this boat accepts a stroke, including direct development input.</summary>
+        public event Action<KeyboardRowingBoat, OarSide, StrokeDirection> StrokeAccepted;
         /// <summary>The boat was put back on the course: the race log reason (ESCAPE or OUT_OF_BOUNDS) and the checkpoint index it returned to (-1 = the start).</summary>
         public event Action<string, int> Respawned;
         public int LogHits { get; private set; }
@@ -344,6 +346,7 @@ namespace Noddsay.Gameplay
                 rightStrokeTime = Time.time; rightStrokeDirection = direction; rightOarFrom = rightOarPose; pendingRight += sign; RightStrokes++;
                 if (sign < 0) RightBackstrokes++;
             }
+            StrokeAccepted?.Invoke(this, side, direction);
             return true;
         }
 
@@ -435,6 +438,18 @@ namespace Noddsay.Gameplay
 
         private float riverBoostSpeed, riverBoostStartHeading, riverBoostUntil = -1f;
         private bool riverBoostReverse;
+        private float comboBoostUntil = -1f, comboBoostSpeed;
+        public bool IsComboBoostActive => Time.time < comboBoostUntil && !HasFinished && !IsStunned && !IsEscapeHeld;
+        public float ComboBoostSecondsRemaining => Mathf.Max(0f, comboBoostUntil - Time.time);
+        public bool TryStartComboBoost(float multiplier, float duration)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat || IsEscapeHeld) return false;
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            comboBoostSpeed = maximumSpeed * Mathf.Max(1f, multiplier);
+            comboBoostUntil = Time.time + Mathf.Max(.01f, duration);
+            return true;
+        }
+        private Vector3 ComboBoostVelocity() => Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized * comboBoostSpeed;
 
         public bool IsRiverBoostActive => Time.time < riverBoostUntil && !HasFinished && !IsStunned;
         public float RiverBoostTargetSpeed => riverBoostSpeed;
@@ -496,8 +511,8 @@ namespace Noddsay.Gameplay
                 float ahead = Vector3.Dot(velocity, forward) * Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
                 // Exponential drag alone never reaches zero; a small constant deceleration lets the boat come to rest.
                 ahead = Mathf.MoveTowards(ahead, 0f, restingDeceleration * Time.fixedDeltaTime);
-                bool onBoost = IsRiverBoostActive;
-                float speedLimit = onBoost ? Mathf.Max(maximumSpeed, riverBoostSpeed) : maximumSpeed;
+                bool onBoost = IsRiverBoostActive || IsComboBoostActive;
+                float speedLimit = IsRiverBoostActive ? Mathf.Max(maximumSpeed, riverBoostSpeed) : IsComboBoostActive ? comboBoostSpeed : maximumSpeed;
                 Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, speedLimit);
                 body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
@@ -521,7 +536,8 @@ namespace Noddsay.Gameplay
                 }
                 if (onBoost)
                 {
-                    planar = RiverBoostVelocity(projection.Tangent);
+                    // Course pads retain their direction/priority while active; combo never multiplies their speed.
+                    planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : ComboBoostVelocity();
                     body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
                 }
                 lastPlanarVelocity = planar;
@@ -568,7 +584,7 @@ namespace Noddsay.Gameplay
 
         public void Restart()
         {
-            riverBoostUntil = -1f;
+            riverBoostUntil = comboBoostUntil = -1f;
             ReleaseEscapeConstraints();
             body = Body;
             body.position = startPosition;
@@ -716,7 +732,7 @@ namespace Noddsay.Gameplay
 
         private void PlaceAt(Vector3 position, Quaternion rotation, float distance)
         {
-            riverBoostUntil = -1f;
+            riverBoostUntil = comboBoostUntil = -1f;
             body.position = position;
             body.rotation = rotation;
             body.linearVelocity = body.angularVelocity = Vector3.zero;

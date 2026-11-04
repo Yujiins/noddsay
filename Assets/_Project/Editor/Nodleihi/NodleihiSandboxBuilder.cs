@@ -73,6 +73,7 @@ namespace Noddsay.Nodleihi.Editor
             flow.BuildScreens();
             flow.EnsureAccountControls(flow.pages[(int)NodleihiPage.Login]);
             NodleihiFlow.EnsureOptionsControls(flow.optionsPanel);
+            RaceActionHudInstaller.Configure(flow);
             var allText = string.Concat(root.GetComponentsInChildren<TMP_Text>(true).Select(t => t.text));
             flow.bodyFont.TryAddCharacters(allText); flow.titleFont.TryAddCharacters(allText);
             foreach (var page in flow.pages)
