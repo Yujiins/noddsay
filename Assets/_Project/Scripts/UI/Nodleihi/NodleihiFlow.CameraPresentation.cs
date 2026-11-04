@@ -15,6 +15,8 @@ namespace Noddsay.Nodleihi
         private CanvasGroup[] cameraCheckChrome;
         private readonly System.Collections.Generic.Dictionary<NodleihiPage, RawImage[]> feedCache = new System.Collections.Generic.Dictionary<NodleihiPage, RawImage[]>();
 
+        private readonly System.Collections.Generic.Dictionary<RawImage, UI.CameraPlayerDivider> dividerCache = new System.Collections.Generic.Dictionary<RawImage, UI.CameraPlayerDivider>();
+
         private RawImage[] Feeds(NodleihiPage page)
         {
             if (!feedCache.TryGetValue(page, out var feeds) || feeds.Any(f => !f))
@@ -119,6 +121,25 @@ namespace Noddsay.Nodleihi
             raw.gameObject.SetActive(live); raw.texture = live ? source : null;
             foreach (var pose in raw.transform.parent.GetComponentsInChildren<UI.NodleihiPoseGraphic>(true))
                 pose.gameObject.SetActive(!live);
+            if (!dividerCache.TryGetValue(raw, out var divider))
+                dividerCache[raw] = divider = raw.transform.parent.GetComponentInChildren<UI.CameraPlayerDivider>(true);
+            if (divider)
+            {
+                // The preparation card animates from a large viewport into the team HUD.
+                var rect = divider.rectTransform; var sourceRect = raw.rectTransform;
+                rect.anchorMin = sourceRect.anchorMin; rect.anchorMax = sourceRect.anchorMax;
+                rect.pivot = sourceRect.pivot; rect.anchoredPosition = sourceRect.anchoredPosition; rect.sizeDelta = sourceRect.sizeDelta;
+                float boundary = .5f;
+                if (router != null)
+                {
+                    var area = router.TeamRegionMirrorView(team);
+                    var left = router.PlayerRegionMirrorView(first);
+                    var right = router.PlayerRegionMirrorView(first + 1);
+                    if (left.HasValue && right.HasValue && area.width > 0)
+                        boundary = ((left.Value.xMax + right.Value.xMin) * .5f - area.xMin) / area.width;
+                }
+                divider.SetSplit(boundary);
+            }
             if (!live) return;
             Rect teamRegion = router.TeamRegionMirrorView(team);
             Rect region = teamRegion;

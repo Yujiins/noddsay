@@ -32,7 +32,7 @@ namespace Noddsay.Motion
             if (WebCamTexture.devices.Length == 0) { webcamError = "웹캠 장치 없음"; return; }
             try
             {
-                localWebcam = new WebCamTexture(WebCamTexture.devices[0].name, localWebcamWidth, localWebcamHeight, localWebcamFps);
+                localWebcam = new WebCamTexture(CameraDevicePreference.Resolve(WebCamTexture.devices), localWebcamWidth, localWebcamHeight, localWebcamFps);
                 localWebcam.Play();
             }
             catch (System.Exception e) { webcamError = "웹캠 열기 실패: " + e.Message; StopWebcam(); }

@@ -8,6 +8,7 @@ using System.Linq;
 using Noddsay.Core;
 using Noddsay.Gameplay;
 using Noddsay.Motion;
+using Noddsay.Nodleihi.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -90,9 +91,11 @@ namespace Noddsay.Nodleihi
         {
             StartCoroutine(Watchdog());
             yield return Until(() => (flow = FindFirstObjectByType<NodleihiFlow>()) != null, "Frontend loaded");
+            yield return null;
             AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
-            flow.Find<Button>(NodleihiPage.Login, "PracticeLogin").onClick.Invoke();
-            yield return Until(() => flow.Current == NodleihiPage.Character, "offline practice");
+            Check(flow.frontendSettings && flow.frontendSettings.launcher.gameObject.activeInHierarchy, "shared settings available on title");
+            flow.Find<Button>(NodleihiPage.Title, "Start").onClick.Invoke();
+            yield return Until(() => flow.Current == NodleihiPage.Character && flow.IsOffline, "account-free start reaches character selection");
             foreach (int index in Enumerable.Range(0, flow.characters.Length).Where(i => flow.characters[i] && flow.characters[i].rowerPrefab).Take(4))
             { flow.PreviewCharacter(index); flow.ConfirmCharacter(); }
             flow.Find<Button>(NodleihiPage.Character, "Map").onClick.Invoke();
@@ -101,6 +104,9 @@ namespace Noddsay.Nodleihi
             for (int step = 0; step < 4; step++) flow.NextTutorial();
             yield return null;
             Check(flow.raceIntroSettings && flow.RaceIntro, "serialized intro profile connected");
+            Check(!flow.frontendSettings.launcher.gameObject.activeSelf, "shared settings hidden during recognition and intro");
+            Check(flow.pages[(int)NodleihiPage.Camera].GetComponentsInChildren<CameraPlayerDivider>(true).Length == Stage.TeamCount,
+                "develop camera player dividers retained alongside intro");
             Front("initial recognition");
             CheckRelativeFraming();
             Check(FindObjectsByType<AudioListener>().Count(a => a.isActiveAndEnabled) == 1, "one AudioListener");
@@ -133,6 +139,8 @@ namespace Noddsay.Nodleihi
             yield return Until(() => flow.RaceRunning, "race begins automatically");
             Check(Stage.Camera(0).rect.width == .5f && Stage.Camera(1).rect.x == .5f, "gameplay preserves split");
             Check(Stage.Follow(0).enabled && Stage.Follow(1).enabled && Stage.Driver.StrokesEnabled, "chase cameras and input handed back");
+            Check(flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceComboView>(true).Length == Stage.TeamCount,
+                "develop combo HUD retained on both teams after intro");
             Vector3 before0 = Stage.Boat(0).transform.position, before1 = Stage.Boat(1).transform.position;
             for (int beat = 0; beat < 6; beat++)
             {

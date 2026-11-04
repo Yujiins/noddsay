@@ -19,7 +19,7 @@ using UnityEngine.Video;
 namespace Noddsay.Nodleihi
 {
     /// <summary>
-    /// Product front end: title, account, selection, tutorial, camera check, race HUD and result on one canvas.
+    /// Product front end: title, selection, tutorial, camera check, race HUD and result on one canvas.
     /// It shows real state and forwards user intent. Physics, item pickup, checkpoints and the finish rule live in
     /// the stage (<see cref="RaceSession"/>); account/content/round state lives in <see cref="MatchService"/>;
     /// motion input reaches the boats only through the stage's <see cref="VisionInputRouter"/>.
@@ -36,10 +36,6 @@ namespace Noddsay.Nodleihi
         private RaceIntroDirector raceIntro;
         private Coroutine countdownRoutine;
         private bool autoStartAttempted;
-        [Tooltip("Real account/content API. Off = offline practice only (mock account, no achievements).")]
-        public bool useServerAuth = true;
-        [Tooltip("Empty = Resources/noddsay-api.json (same source as AppBootstrap).")]
-        public string apiUrl = "";
         [Tooltip("Used when the Frontend runs without Bootstrap (editor). Keyboard is accepted only in the editor/development builds.")]
         public MotionInputMode editorInputMode = MotionInputMode.Keyboard;
         public NodleihiPage startPage = NodleihiPage.Title;
@@ -58,7 +54,7 @@ namespace Noddsay.Nodleihi
         public int PhotoCount => photos.Count;
         public bool KeyboardInput => Stage && Stage.IsKeyboardInput;
 
-        private MatchService serverService, offlineService;
+        private MatchService offlineService;
         private readonly bool[] ready = new bool[4];
         private readonly int[] pendingRequests = new int[4];
         private readonly List<Texture2D> photos = new List<Texture2D>();
@@ -67,7 +63,7 @@ namespace Noddsay.Nodleihi
         private int pageVersion, photoIndex, nextPhoto, selectedStage;
         private int editingPlayer = -1;
         private float noticeUntil;
-        private bool countdown, stageReady, contentLoaded, contentLoading, signupMode, signingOut;
+        private bool countdown, stageReady, contentLoaded, contentLoading;
         private string contentError;
         private Coroutine stageLoad;
         private CancellationTokenSource pageLifetime;
@@ -82,14 +78,13 @@ namespace Noddsay.Nodleihi
 
         private void Awake()
         {
-            string url = string.IsNullOrWhiteSpace(apiUrl) ? AppBootstrap.ResolveApiBaseUrl() : apiUrl.Trim();
             var match = new MatchSession();
-            serverService = useServerAuth ? new MatchService(new ServerAuthService(url), true, false, match) : null;
+            // The product starts without an account. Local catalogs remain available in every input mode.
             offlineService = new MatchService(new MockAuthService(), false, true, match);
-            Service = serverService ?? offlineService;
+            Service = offlineService;
             Session = new NodleihiSession(match);
             if (stages == null || stages.Count == 0) Debug.LogError("[Nodleihi] Stage catalog is empty: assign Settings/Stages/StageCatalog.", this);
-            EnsureAccountControls(pages[(int)NodleihiPage.Login]);
+            DisableLegacyAccountPage(pages[(int)NodleihiPage.Login]);
             EnsureOptionsControls(optionsPanel);
             Wire();
         }
@@ -97,18 +92,8 @@ namespace Noddsay.Nodleihi
 
         private void Wire()
         {
-            Bind(NodleihiPage.Title, "Start", () => Navigate(Service.IsLoggedIn || Service == offlineService ? NodleihiPage.Character : NodleihiPage.Login));
+            Bind(NodleihiPage.Title, "Start", () => Navigate(NodleihiPage.Character));
             Bind(NodleihiPage.Title, "Ranking", () => Notify("랭킹 화면은 아직 연결되지 않았어요."));
-            Bind(NodleihiPage.Title, "Sound", ToggleSound);
-            Bind(NodleihiPage.Title, "Settings", () => optionsPanel.SetActive(true));
-            Bind(NodleihiPage.Login, "PracticeLogin", EnterOffline);
-            Bind(NodleihiPage.Login, "LoginSubmit", SubmitLogin);
-            Bind(NodleihiPage.Login, "GoogleLogin", SubmitGoogle);
-            Bind(NodleihiPage.Login, "KeepLogin", () => SetKeepLogin(!KeepLogin));
-            Bind(NodleihiPage.Login, "SignupMode", () => SetSignupMode(!signupMode));
-            Bind(NodleihiPage.Login, "Consent", () => SetConsent(!consent));
-            Bind(NodleihiPage.Login, "SignupSubmit", SubmitSignup);
-            Bind(NodleihiPage.Login, "AuthBack", () => Navigate(NodleihiPage.Title));
             for (int i = 0; i < 8; i++) { int c = i; Bind(NodleihiPage.Character, "Card" + i, () => PreviewCharacter(c)); }
             for (int i = 0; i < 4; i++)
             {
@@ -147,7 +132,6 @@ namespace Noddsay.Nodleihi
                 if (b.name == "Mute") b.onClick.AddListener(ToggleSound);
                 if (b.name == "Close") b.onClick.AddListener(() => optionsPanel.SetActive(false));
                 if (b.name == "Practice") b.onClick.AddListener(ToggleInputMode);
-                if (b.name == "Logout") b.onClick.AddListener(Logout);
             }
         }
         private void Bind(NodleihiPage p, string name, Action action)
@@ -205,6 +189,8 @@ namespace Noddsay.Nodleihi
 
         public void Navigate(NodleihiPage target)
         {
+            // Preserve serialized page indices while making old login links safe.
+            if (target == NodleihiPage.Login) target = NodleihiPage.Character;
             editingPlayer = -1;
             if (notification) notification.text = "";
             noticeUntil = 0;
@@ -220,7 +206,6 @@ namespace Noddsay.Nodleihi
             if (!keepsStage && river && (river.IsLoaded || river.IsLoading)) ReleaseStage();
             switch (target)
             {
-                case NodleihiPage.Login: SetSignupMode(false); StartCoroutine(LoginRoutine(pageVersion)); break;
                 case NodleihiPage.Character: EnterCharacters(); break;
                 case NodleihiPage.Map: RefreshMap(); break;
                 case NodleihiPage.Tutorial: EnterTutorial(); break;
@@ -229,114 +214,6 @@ namespace Noddsay.Nodleihi
                 case NodleihiPage.Result: ShowResult(); break;
             }
             RefreshCameraFeeds(); UpdateInputMode();
-        }
-
-        // ---------------------------------------------------------------- account
-        private IEnumerator LoginRoutine(int version)
-        {
-            var panel = Find<RectTransform>(NodleihiPage.Login, "AuthPanel"); panel.gameObject.SetActive(false);
-            var token = pageLifetime.Token;
-            var task = IsOffline ? null : Service.Auth.TryRestoreAsync(token);
-            float start = Time.unscaledTime;
-            while (Time.unscaledTime - start < 1.2f || (task != null && !task.IsCompleted))
-            {
-                if (!IsCurrent(version)) yield break;
-                float value = Mathf.Min(.9f, (Time.unscaledTime - start) / 1.2f);
-                Find<RectTransform>(NodleihiPage.Login, "ProgressFill").SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 480 * value);
-                Set(NodleihiPage.Login, "Status", IsOffline ? "오프라인 연습 준비 중…" : "로그인 확인 중… " + Mathf.RoundToInt(value * 100) + "%");
-                yield return null;
-            }
-            if (!IsCurrent(version)) yield break;
-            bool restored = task != null && task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && task.Result;
-            if (IsOffline && Service == offlineService && serverService == null) { Notify("오프라인 연습 · 업적은 저장되지 않아요."); Navigate(NodleihiPage.Character); yield break; }
-            if (restored) { Notify(Service.Auth.DisplayName + "님, 다시 오셨네요!"); Navigate(NodleihiPage.Character); yield break; }
-            Set(NodleihiPage.Login, "Status", "");
-            panel.gameObject.SetActive(true);
-            RefreshAccountControls();
-        }
-        private void EnterOffline()
-        {
-            Service = offlineService;
-            Notify("오프라인 연습 · 계정 없이 진행하며 업적은 저장되지 않아요.");
-            Navigate(NodleihiPage.Character);
-        }
-        private async void SubmitLogin()
-        {
-            if (IsOffline || signingOut) return;
-            int version = pageVersion; var token = pageLifetime.Token;
-            var button = Find<Button>(NodleihiPage.Login, "LoginSubmit"); button.interactable = false;
-            try
-            {
-                var response = await Service.Auth.LoginAsync(Find<TMP_InputField>(NodleihiPage.Login, "Email").text, Find<TMP_InputField>(NodleihiPage.Login, "Password").text, KeepLogin, token);
-                if (!IsCurrent(version)) return;
-                Find<TMP_InputField>(NodleihiPage.Login, "Password").text = "";
-                if (response.ok) Navigate(NodleihiPage.Character); else Notify(response.message);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception e) { if (IsCurrent(version)) Notify(MatchService.Describe(e)); }
-            finally { if (button) button.interactable = true; }
-        }
-        private async void SubmitGoogle()
-        {
-            if (IsOffline || signingOut) return;
-            int version = pageVersion; var token = pageLifetime.Token;
-            var button = Find<Button>(NodleihiPage.Login, "GoogleLogin"); button.interactable = false;
-            try
-            {
-                AppSession.KeepLogin = KeepLogin;
-                Notify("브라우저에서 Google 로그인을 완료해 주세요.");
-                var response = await Service.Auth.SocialLoginAsync("구글", token);
-                if (!IsCurrent(version)) return;
-                if (response.ok && Service.Auth.GoogleRegistrationRequired) { SetSignupMode(true); Notify("Google 인증 완료 · 표시 이름을 입력해 가입하거나, 같은 이메일 계정으로 로그인해 연결하세요."); }
-                else if (response.ok) Navigate(NodleihiPage.Character);
-                else Notify(response.message);
-            }
-            catch (OperationCanceledException) { if (IsCurrent(version)) Notify("Google 로그인을 취소했어요."); }
-            catch (Exception e) { if (IsCurrent(version)) Notify(MatchService.Describe(e)); }
-            finally { if (button) button.interactable = true; }
-        }
-        private async void SubmitSignup()
-        {
-            if (IsOffline || signingOut) return;
-            string email = Find<TMP_InputField>(NodleihiPage.Login, "Email").text, nickname = Find<TMP_InputField>(NodleihiPage.Login, "Nickname").text;
-            string password = Find<TMP_InputField>(NodleihiPage.Login, "Password").text, confirm = Find<TMP_InputField>(NodleihiPage.Login, "PasswordConfirm").text;
-            bool google = Service.Auth.GoogleRegistrationRequired;
-            if (!consent) { Notify("이용약관과 개인정보 처리에 동의해 주세요."); return; }
-            if (!Noddsay.Networking.AccountInput.DisplayName(nickname)) { Notify("표시 이름은 2~40자예요."); return; }
-            if (!google && !Noddsay.Networking.AccountInput.Email(email)) { Notify("올바른 이메일을 입력해 주세요."); return; }
-            if (!google && !Noddsay.Networking.AccountInput.Password(password)) { Notify("비밀번호는 12~128자예요."); return; }
-            if (!google && password != confirm) { Notify("비밀번호가 서로 달라요."); return; }
-            int version = pageVersion; var token = pageLifetime.Token;
-            var button = Find<Button>(NodleihiPage.Login, "SignupSubmit"); button.interactable = false;
-            try
-            {
-                var response = await Service.Auth.SignupAsync(new SignupForm { id = email.Trim(), email = email.Trim(), nickname = nickname, password = password }, token);
-                if (!IsCurrent(version)) return;
-                Find<TMP_InputField>(NodleihiPage.Login, "Password").text = Find<TMP_InputField>(NodleihiPage.Login, "PasswordConfirm").text = "";
-                if (response.ok) Navigate(NodleihiPage.Character); else Notify(response.message);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception e) { if (IsCurrent(version)) Notify(MatchService.Describe(e)); }
-            finally { if (button) button.interactable = true; }
-        }
-        private async void Logout()
-        {
-            if (signingOut) return;
-            optionsPanel.SetActive(false);
-            if (Service == offlineService)
-            {
-                Service = serverService ?? offlineService;
-                Match.ResetRace(); Match.ResetPicks();
-                Navigate(NodleihiPage.Title);
-                return;
-            }
-            if (!Service.IsLoggedIn) { Navigate(NodleihiPage.Title); return; }
-            signingOut = true;
-            if (RaceRunning) AbortRace();
-            if (river && (river.IsLoaded || river.IsLoading)) ReleaseStage();
-            try { await Service.LogoutAsync(); }
-            catch (Exception) { Notify("이 기기에서 로그아웃했어요. 서버 연결을 확인해 주세요."); }
-            finally { if (this) { signingOut = false; Navigate(NodleihiPage.Title); } }
         }
 
         // ---------------------------------------------------------------- characters
@@ -468,8 +345,8 @@ namespace Noddsay.Nodleihi
         private void RefreshMap()
         {
             var stage = SelectedStage;
-            string registration = stage == null ? "맵 설정 없음" : IsOffline ? "오프라인 연습" : Service.FindMap(stage.serverSceneKey) != null ? "서버 맵 연결됨" : stage.IsRegisteredOnServer ? "서버에 활성 맵이 없어요" : "서버 맵 미등록 (sceneKey 없음)";
-            Set(NodleihiPage.Map, "Info/MapInfo", stage == null ? "선택할 수 있는 맵이 없어요" : $"선택한 맵  {stage.displayName}\n{stage.courseNote}  ·  {registration}");
+            string registration = stage == null ? "맵 설정 없음" : IsOffline ? "" : Service.FindMap(stage.serverSceneKey) != null ? "서버 맵 연결됨" : stage.IsRegisteredOnServer ? "서버에 활성 맵이 없어요" : "서버 맵 미등록 (sceneKey 없음)";
+            Set(NodleihiPage.Map, "Info/MapInfo", stage == null ? "선택할 수 있는 맵이 없어요" : $"선택한 맵  {stage.displayName}\n{stage.courseNote}{(string.IsNullOrEmpty(registration) ? "" : "  ·  " + registration)}");
             Set(NodleihiPage.Map, "River/Caption", stage == null ? "강" : stage.displayName + " · 선택됨");
             Find<Button>(NodleihiPage.Map, "Begin").interactable = stage != null;
         }
@@ -504,14 +381,6 @@ namespace Noddsay.Nodleihi
         private void Update()
         {
             if (notification && Time.unscaledTime > noticeUntil) notification.text = "";
-            if (Service != null && Service.SessionLost && Current >= NodleihiPage.Character && !signingOut)
-            {
-                if (RaceRunning) AbortRace();
-                ReleaseStage();
-                Service.ResetAfterSessionLoss();
-                Navigate(NodleihiPage.Login); Notify("로그인이 만료됐어요. 다시 로그인해 주세요.");
-                return;
-            }
             if (Current == NodleihiPage.Tutorial) UpdateTutorial();
             if (Current == NodleihiPage.Camera) UpdateCameraCheck();
             if (Current == NodleihiPage.Race) UpdateRace();
@@ -519,7 +388,7 @@ namespace Noddsay.Nodleihi
             var kb = Keyboard.current; if (kb == null) return;
             var selected = UnityEngine.EventSystems.EventSystem.current ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
             if (selected && selected.GetComponent<TMP_InputField>()) return;
-            if (kb.escapeKey.wasPressedThisFrame) optionsPanel.SetActive(!optionsPanel.activeSelf);
+            if (kb.escapeKey.wasPressedThisFrame && frontendSettings) frontendSettings.Toggle();
         }
         private void OnEnable()
         {

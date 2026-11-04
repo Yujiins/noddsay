@@ -71,10 +71,12 @@ namespace Noddsay.Nodleihi.Editor
             if (!flow.stages || flow.stages.Count == 0) throw new IOException("Stage catalog missing: " + StageCatalogPath);
             flow.river.Stage = flow.stages.At(0);
             flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
-            flow.useServerAuth = true; flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
+            flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
-            flow.EnsureAccountControls(flow.pages[(int)NodleihiPage.Login]);
+            FrontendSettingsInstaller.Configure(flow);
+            NodleihiFlow.DisableLegacyAccountPage(flow.pages[(int)NodleihiPage.Login]);
             NodleihiFlow.EnsureOptionsControls(flow.optionsPanel);
+            RaceActionHudInstaller.Configure(flow);
             var allText = string.Concat(root.GetComponentsInChildren<TMP_Text>(true).Select(t => t.text));
             flow.bodyFont.TryAddCharacters(allText); flow.titleFont.TryAddCharacters(allText);
             foreach (var page in flow.pages)
