@@ -96,6 +96,17 @@ namespace Noddsay.Gameplay
         private void Awake()
         {
             if (stage == null) stage = GetComponent<RaceStageRoot>();
+            ApplyEmergencyRules();
+        }
+
+        private void ApplyEmergencyRules()
+        {
+            if (!stage || !rules) return;
+            for (int team = 0; team < VisionPlayerState.TeamCount; team++)
+            {
+                var boat = stage.Boat(team);
+                if (boat) boat.ConfigureEmergencyReset(rules);
+            }
         }
 
         private void OnEnable()
@@ -128,6 +139,7 @@ namespace Noddsay.Gameplay
         /// <summary>Preparation: rafts parked at the start line, motion requests allowed, no stroke reaches a boat.</summary>
         public void Hold()
         {
+            ApplyEmergencyRules();
             Subscribe();
             CancelEscapePrompts();
             ResetCombos();
@@ -151,6 +163,7 @@ namespace Noddsay.Gameplay
         public bool Begin()
         {
             if (State != RaceState.Holding || stage == null || !stage.IsComplete) return false;
+            ApplyEmergencyRules();
             Subscribe();
             for (int team = 0; team < VisionPlayerState.TeamCount; team++)
             {
@@ -253,8 +266,8 @@ namespace Noddsay.Gameplay
             if (router == null || !router.HasSource) return;
             float promptAfter = rules != null ? rules.StuckSecondsBeforeEscapePrompt : 2.5f;
             bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
-            bool wedged = finishTimes[team] < 0f && boat.IsAfloat && !boat.IsAirborne && !boat.IsStunned && !passing
-                && boat.EscapeCooldownRemaining <= 0f && boat.Speed < stuckSpeed
+            bool wedged = finishTimes[team] < 0f && boat.CanEscape && boat.IsAfloat && !boat.IsStunned && !passing
+                && boat.Speed < stuckSpeed
                 && Time.time - lastStrokeAt[team] <= promptAfter;
             if (!wedged) stuckSince[team] = -1f;
             else if (stuckSince[team] < 0f) stuckSince[team] = Time.time;
