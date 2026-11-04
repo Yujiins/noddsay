@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 namespace Noddsay.Nodleihi.UI
 {
-    /// <summary>Shared pre-game settings. Device enumeration never starts a second capture.</summary>
+    /// <summary>Shared menu and race settings. Device enumeration never starts a second capture.</summary>
     public sealed class FrontendSettingsView : MonoBehaviour
     {
         public Button launcher, close, soundOn, soundOff, previousCamera, nextCamera, quit;
@@ -30,7 +30,7 @@ namespace Noddsay.Nodleihi.UI
         }
         public void SetPage(NodleihiPage page)
         {
-            available = page == NodleihiPage.Title || page == NodleihiPage.Character || page == NodleihiPage.Map;
+            available = page == NodleihiPage.Title || page == NodleihiPage.Character || page == NodleihiPage.Map || page == NodleihiPage.Race;
             launcher.gameObject.SetActive(available); Close();
         }
         public void Toggle() { if (modal.activeSelf) Close(); else Open(); }

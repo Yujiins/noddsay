@@ -26,7 +26,13 @@ namespace Noddsay.Nodleihi.Editor
             foreach (var page in flow.pages)
                 foreach (var button in page.GetComponentsInChildren<Button>(true))
                     if (button.name == "Sound" || button.name == "Settings") button.gameObject.SetActive(false);
-            if (flow.frontendSettings) { ConfigureLauncher(flow, flow.frontendSettings); return; }
+            if (flow.frontendSettings)
+            {
+                ConfigureLauncher(flow, flow.frontendSettings);
+                var subtitle = flow.frontendSettings.modal.transform.Find("SettingsBoard/Subtitle");
+                if (subtitle) subtitle.GetComponent<TMP_Text>().text = "게임 환경을 설정하세요";
+                return;
+            }
             var view = flow.gameObject.AddComponent<FrontendSettingsView>();
             flow.frontendSettings = view;
             ConfigureLauncher(flow, view);
@@ -36,7 +42,7 @@ namespace Noddsay.Nodleihi.Editor
             Panel(modal, "Shade", 0, 0, 1280, 720, new Color(.02f, .08f, .13f, .72f), 0).raycastTarget = true;
             var board = Board(modal, "SettingsBoard", 330, 125, 620, 470);
             Text(board, "Title", "설정", 60, 25, 500, 52, 36, Navy, true);
-            Text(board, "Subtitle", "모험을 떠나기 전에 준비해요", 50, 76, 520, 30, 18);
+            Text(board, "Subtitle", "게임 환경을 설정하세요", 50, 76, 520, 30, 18);
             view.close = Button(board, "Dismiss", "×", 546, 24, 50, 50);
             Panel(board, "SoundRow", 32, 126, 556, 85, Hex("F1DEBA"), 14);
             Text(board, "SoundLabel", "소리", 52, 141, 180, 52, 25, Navy, true, TextAlignmentOptions.MidlineLeft);
@@ -57,7 +63,7 @@ namespace Noddsay.Nodleihi.Editor
 
         private static void ConfigureLauncher(NodleihiFlow flow, FrontendSettingsView view)
         {
-            if (view.launcher) Object.DestroyImmediate(view.launcher.gameObject);
+            if (view.launcher) { ConfigureRaceHeader(flow, view); return; }
             var root = Panel(flow.canvasRoot, "SharedSettings", 1194, 20, 68, 68, Navy, 34).rectTransform;
             Panel(root, "Shadow", 0, 4, 68, 68, new Color(.03f, .12f, .25f, .45f), 34);
             Panel(root, "GoldRim", 2, 1, 64, 64, Gold, 32);
@@ -68,6 +74,7 @@ namespace Noddsay.Nodleihi.Editor
             foreach (var p in root.GetComponentsInChildren<Noddsay.StartScreen.RoundedPanel>()) p.cornerSegments = 20;
             Image(root, "Gear", flow.settingsIcon, 11, 10, 46, 46).color = Navy;
             view.launcher = root.gameObject.AddComponent<Button>(); view.launcher.targetGraphic = face;
+            ConfigureRaceHeader(flow, view);
             var colors = view.launcher.colors; colors.highlightedColor = Hex("FFF0A5"); colors.pressedColor = Hex("9FDEF0"); view.launcher.colors = colors;
             var title = flow.pages[(int)NodleihiPage.Title].transform;
             var patchNode = title.Find("CleanVideoCorner") as RectTransform;
@@ -78,6 +85,16 @@ namespace Noddsay.Nodleihi.Editor
             patch.sourceRegion = new Rect(1090f / 1280, 605f / 720, 190f / 1280, 115f / 720);
             patch.raycastTarget = false; patchNode.SetAsLastSibling();
             EditorUtility.SetDirty(view);
+        }
+
+        private static void ConfigureRaceHeader(NodleihiFlow flow, FrontendSettingsView view)
+        {
+            // Reserve the existing round launcher's space; keep layout authored in the prefab.
+            var rank = flow.pages[(int)NodleihiPage.Race].transform.Find("Rank1") as RectTransform;
+            if (!rank) return;
+            var button = (RectTransform)view.launcher.transform;
+            const float gap = 20;
+            rank.anchoredPosition = new Vector2(button.anchoredPosition.x - rank.sizeDelta.x - gap, rank.anchoredPosition.y);
         }
     }
 }
