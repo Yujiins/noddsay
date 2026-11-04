@@ -17,20 +17,61 @@ namespace Noddsay.Motion
         [SerializeField] ModelAsset poseLandmarker;
         [SerializeField] TextAsset anchorsCsv;
         [SerializeField, Tooltip("실험실 train-model.mjs가 만든 노 젓기 모델(rowing-model.json)")] TextAsset rowingModel;
-        [SerializeField, Tooltip("비우면 첫 번째 웹캠")] string webcamName = "";
+        [SerializeField, Tooltip("설정 화면에서 고른 웹캠(CameraDevicePreference)이 없을 때 쓸 장치 이름, 비우면 첫 번째 웹캠")] string webcamName = "";
         [SerializeField] int requestWidth = 1280, requestHeight = 720, requestFps = 30;
+
+        // 웹캠이 느리면 해상도를 낮춘다: Logitech C920은 Unity에서 1280×720을 압축 안 된 형식으로 받아 10 fps뿐이고 800×448부터 30 fps(2026-11-04 측정).
+        // 첫 장면부터 3초 동안 15 fps가 안 나오면 다음 단계로 다시 연다(켤 때마다 다시 잰다, 저장하지 않음). 노트북 내장 카메라는 1280×720 30 fps.
+        // (느린 형식은 10 fps, 정상은 27~31 fps. 켜진 직후 노출을 맞추는 동안 잠깐 느려서 20 fps로 보면 800×448에서도 내려갔다.)
+        // 장면 수는 게임 Update에서 세므로 게임이 느린 동안(초당 25번 미만, 에디터 멈칫 · 화면 저장 등)은 재지 않고 다시 센다.
+        static readonly Vector2Int[] k_Fallback = { new(800, 448), new(640, 360) };
+        const float k_MinCameraFps = 15f, k_FpsCheckSeconds = 3f, k_MinGameFps = 25f;
 
         CameraMotionCore m_Core;
         PoseTracker4 m_Tracker;
         WebCamTexture m_Cam;
         string m_Error;
+        int m_Level, m_CamFrames, m_GameFrames;
+        CameraMotionLog m_Log;
+        readonly bool[] m_WasPresent = new bool[4];
+        float m_LogFlushAt;
+        readonly double[] m_Redetect = new double[4];
+        const double k_RedetectMs = 1000; // 뒷사람 · 앉은 사람으로 걸러진 칸은 1초마다 사람을 다시 찾는다(추적기는 한 번 잡은 사람을 놓칠 때까지 따라가서)
+        float m_OpenedAt;
+        bool m_SpeedChecked;
 
         CameraMotionCore Core => m_Core ??= new CameraMotionCore(RowingModel.FromJson(rowingModel.text), Now);
         static double Now() => Time.realtimeSinceStartupAsDouble * 1000;
 
         public string Error => m_Error;
         public WebCamTexture Webcam => m_Cam;
+        public string CurrentDevice => m_Cam != null ? m_Cam.deviceName : null;
+        public static string[] DeviceNames => Array.ConvertAll(WebCamTexture.devices, d => d.name);
+
+        // 웹캠 바꾸기: 고른 장치를 설정 화면과 같은 곳(CameraDevicePreference)에 기억해 다음 실행에도 쓴다. 사람 찾기는 새 장면부터 다시 한다.
+        public bool UseDevice(string deviceName)
+        {
+            if (Array.IndexOf(DeviceNames, deviceName) < 0) return false;
+            CameraDevicePreference.Select(deviceName);
+            if (isActiveAndEnabled && m_Tracker != null)
+            {
+                CloseCamera();
+                m_Level = 0;
+                OpenCamera();
+            }
+            return true;
+        }
+
+        // 다음 웹캠으로(카메라 확인 화면의 '카메라 바꾸기' 버튼용). 바꾼 장치 이름, 장치가 없으면 null.
+        public string UseNextDevice()
+        {
+            var names = DeviceNames;
+            if (names.Length == 0) return null;
+            var next = names[(Array.IndexOf(names, CurrentDevice) + 1) % names.Length];
+            return UseDevice(next) ? next : null;
+        }
         public MotionBrain Brain => Core.Brain;
+        public SeatGate Gate => Core.Gate; // 자리 거르기 판정(칸 순서 = 원본 영상 왼쪽부터, 화면 거울로는 4 - 칸번호 자리)
         public SeatPose[] Seats => m_Tracker?.Seats;
 
         // ---- IMotionSource: 이벤트는 CameraMotionCore가 낸다 ----
@@ -40,31 +81,30 @@ namespace Noddsay.Motion
         public event Action<TrackingEvent> TrackingChanged { add => Core.TrackingChanged += value; remove => Core.TrackingChanged -= value; }
         public MotionStatus Status => Core.Status;
         public TrackingState GetTracking(int playerSlot) => Core.GetTracking(playerSlot);
-        public void Request(MotionRequest request) => Core.Request(request);
-        public void Cancel(int requestId) => Core.Cancel(requestId);
-        public void SetRound(RoundState state) => Core.SetRound(state);
+        public void Request(MotionRequest request)
+        {
+            if (request != null && request.motionCodes != null)
+                m_Log?.Event("REQ", request.requestId + "," + request.playerSlot + "," + request.team + "," + string.Join("|", request.motionCodes) + "," + request.windowMs);
+            Core.Request(request);
+        }
+        public void Cancel(int requestId) { m_Log?.Event("CANCEL", requestId.ToString()); Core.Cancel(requestId); }
+        public void SetRound(RoundState state) { m_Log?.Event("ROUND", state.ToString()); Core.SetRound(state); }
+        public string LogPath => m_Log?.Path; // 개발용 인식 기록 파일(에디터 · 개발 빌드), 없으면 null
+        public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
 
         // ---- IMotionPreviewSource: 인식에 쓰는 같은 웹캠 그림(원본, 거울 아님) ----
         public Texture PreviewTexture => m_Cam != null && m_Cam.isPlaying && m_Cam.width > 16 ? m_Cam : null;
         public bool PreviewMirrored => false;
 
-        // 자리 영역: 잡힌 사람 관절(보임 0.3 이상)을 감싼 상자, 거울 화면 · 왼쪽 위 원점 · 0~1
+        // 자리 영역(거울 화면, 왼쪽 위 원점, 0~1): 가로는 화면 4등분 고정 자리(1P = 왼쪽 끝, 인식이 사람을 찾는 칸 몫과 같음),
+        // 세로는 머리 · 든 손 ~ 엉덩이만(화면 위 2~77%, 다리는 뺌). 녹화 4명 영상에서 코 · 든 손목은 위 8% 아래, 엉덩이는 77% 위였다.
+        // 화면에 보여 주는 범위일 뿐 인식은 화면 전체를 쓴다. 사람 관절 상자로 주면 움직일 때마다 팀 영상이 확대 · 축소돼서(2026-11-03) 고정한다.
+        const float k_RegionTop = 0.02f, k_RegionBottom = 0.77f;
         public bool TryGetPlayerRegion(int playerSlot, out Rect region)
         {
             region = default;
-            if (playerSlot < 1 || playerSlot > 4 || m_Core == null) return false;
-            var lm = m_Core.Brain.Landmarks(playerSlot);
-            if (lm == null) return false;
-            double x0 = 1, y0 = 1, x1 = 0, y1 = 0;
-            foreach (var p in lm)
-            {
-                if (p.visibility < 0.3) continue;
-                x0 = Math.Min(x0, 1 - p.x); x1 = Math.Max(x1, 1 - p.x);
-                y0 = Math.Min(y0, p.y); y1 = Math.Max(y1, p.y);
-            }
-            if (x1 <= x0 || y1 <= y0) return false;
-            const double pad = 0.03;
-            region = Rect.MinMaxRect((float)Math.Max(0, x0 - pad), (float)Math.Max(0, y0 - pad), (float)Math.Min(1, x1 + pad), (float)Math.Min(1, y1 + pad));
+            if (playerSlot < 1 || playerSlot > 4) return false;
+            region = new Rect((playerSlot - 1) / 4f, k_RegionTop, 0.25f, k_RegionBottom - k_RegionTop);
             return true;
         }
 
@@ -76,7 +116,17 @@ namespace Noddsay.Motion
                 if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
                     throw new InvalidOperationException("모델 · anchors.csv · rowing-model.json 참조가 비었어요");
                 _ = Core;
+                // 개발 중에는 관절 보기 창을 붙인다(F10으로 켜고 끔, 출시 빌드에는 안 붙음)
+                if ((Application.isEditor || UnityEngine.Debug.isDebugBuild) && GetComponent<CameraDebugView>() == null) gameObject.AddComponent<CameraDebugView>();
+                m_Log = CameraMotionLog.Open(); // 개발용 인식 기록(Logs/camera)
+                if (m_Log != null)
+                {
+                    Core.RowStateChanged += LogRow;
+                    Core.TrackingChanged += LogTracking;
+                    Core.GestureDetected += LogGesture;
+                }
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+                m_Level = 0;
                 OpenCamera();
             }
             catch (Exception e)
@@ -86,25 +136,87 @@ namespace Noddsay.Motion
             }
         }
 
+        // 쓸 웹캠: 설정 화면(CameraDevicePreference)에서 고른 장치 → Inspector의 webcamName → 첫 번째 장치
         void OpenCamera()
         {
             var devices = WebCamTexture.devices;
             if (devices.Length == 0) throw new InvalidOperationException("웹캠을 찾지 못했어요");
-            var name = CameraDevicePreference.Resolve(devices, webcamName);
-            m_Cam = new WebCamTexture(name, requestWidth, requestHeight, requestFps);
+            var name = CameraDevicePreference.Resolve(devices, webcamName); // 설정 화면에서 고른 장치 → Inspector webcamName → 첫 번째
+            var size = m_Level == 0 ? new Vector2Int(requestWidth, requestHeight) : k_Fallback[m_Level - 1];
+            m_Cam = new WebCamTexture(name, size.x, size.y, requestFps);
             m_Cam.Play();
+            m_OpenedAt = Time.unscaledTime;
+            m_CamFrames = m_GameFrames = 0;
+            m_SpeedChecked = false;
+        }
+
+        // 첫 장면부터 3초 동안 들어온 장면 수로 웹캠 속도를 보고, 느리면 한 단계 낮은 해상도로 다시 연다.
+        void CheckCameraSpeed()
+        {
+            if (m_SpeedChecked) return;
+            var elapsed = Time.unscaledTime - m_OpenedAt;
+            if (elapsed < k_FpsCheckSeconds) return;
+            if (m_GameFrames / elapsed < k_MinGameFps)
+            {
+                m_OpenedAt = Time.unscaledTime; // 게임이 느려 웹캠 장면을 다 못 셌다: 처음부터 다시 잰다
+                m_CamFrames = m_GameFrames = 0;
+                return;
+            }
+            m_SpeedChecked = true;
+            var fps = m_CamFrames / elapsed;
+            if (fps >= k_MinCameraFps || m_Level >= k_Fallback.Length) return;
+            UnityEngine.Debug.Log($"CameraMotionSource: {m_Cam.deviceName} {m_Cam.width}×{m_Cam.height} {fps:0} fps라 {k_Fallback[m_Level].x}×{k_Fallback[m_Level].y}로 다시 열어요");
+            m_Level++;
+            CloseCamera();
+            OpenCamera();
+        }
+
+        void CloseCamera()
+        {
+            if (m_Cam == null) return;
+            m_Cam.Stop();
+            Destroy(m_Cam);
+            m_Cam = null;
         }
 
         void Update()
         {
             if (m_Tracker == null || m_Cam == null) return;
+            if (m_CamFrames > 0) m_GameFrames++;
             if (!m_Cam.isPlaying || !m_Cam.didUpdateThisFrame || m_Cam.width < 100) return;
+            if (m_CamFrames++ == 0) { m_OpenedAt = Time.unscaledTime; m_GameFrames = 0; } // 첫 장면부터 잰다(웹캠이 켜지는 시간은 빼고)
+            CheckCameraSpeed();
+            if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
             var t = Now(); // 이 장면을 받은 시각
             var sw = Stopwatch.StartNew();
             m_Tracker.Process(m_Cam, t, m_Cam.videoVerticallyMirrored);
             sw.Stop();
             Core.Process(t, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, (float)sw.Elapsed.TotalMilliseconds);
+            if (m_Log != null)
+            {
+                // 추적기가 사람을 놓친 순간과 까닭(presence · share · detect · same · forget), 그때 어깨 가운데 x(원본 영상 비율)
+                for (var tile = 0; tile < 4; tile++)
+                {
+                    var now = m_Tracker.Seats[tile].present;
+                    if (m_WasPresent[tile] && !now) m_Log.Event("LOST", MotionBrain.SlotOfTile(tile) + "," + (m_Tracker.LostReason[tile] ?? "?") + "," + m_Tracker.CenterX[tile].ToString("0.000"));
+                    m_WasPresent[tile] = now;
+                }
+                m_Log.Frame(Core, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width);
+                if (Time.unscaledTime > m_LogFlushAt) { m_Log.Flush(); m_LogFlushAt = Time.unscaledTime + 2f; }
+            }
+            for (var tile = 0; tile < 4; tile++)
+            {
+                var v = Core.Gate.Verdict[tile];
+                if ((v != SeatVerdict.Background && v != SeatVerdict.NotStanding) || t - m_Redetect[tile] < k_RedetectMs) continue;
+                m_Redetect[tile] = t;
+                m_Tracker.Forget(tile);
+                Core.Gate.Redetected(tile); // 다른 사람을 잡으면 거르기 기록을 처음부터(같은 사람이면 이어 씀)
+            }
         }
+
+        void LogRow(RowStateEvent e) => m_Log?.Event("ROW", e.playerSlot + "," + e.state);
+        void LogTracking(TrackingEvent e) => m_Log?.Event("TRK", e.playerSlot + "," + e.state);
+        void LogGesture(GestureEvent e) => m_Log?.Event("GES", e.requestId + "," + e.playerSlot + "," + e.motionCode);
 
         void OnDisable()
         {
@@ -114,11 +226,14 @@ namespace Noddsay.Motion
                 m_Core.SetRound(RoundState.End);
                 m_Core.LoseAll(Now());
             }
-            if (m_Cam != null)
+            CloseCamera();
+            if (m_Log != null)
             {
-                m_Cam.Stop();
-                Destroy(m_Cam);
-                m_Cam = null;
+                Core.RowStateChanged -= LogRow;
+                Core.TrackingChanged -= LogTracking;
+                Core.GestureDetected -= LogGesture;
+                m_Log.Dispose();
+                m_Log = null;
             }
             m_Tracker?.Dispose();
             m_Tracker = null;

@@ -264,6 +264,12 @@ namespace Noddsay.Motion
     public sealed class RowingLive
     {
         public const double MinConf = 0.6, BackConf = 0.8; // 후진은 빡빡하게(앞으로 저었는데 뒤로 가는 게 가장 치명적)
+        // 움직임 문턱: 최근 1.2초 손 위아래 움직임(SDY, 어깨너비 단위)이 이보다 커야 젓기로 본다(2026-11-04 실제 웹캠 시험).
+        // 예전(실험실 learn.mjs)에는 SDY > 0.08 또는 3D 앞뒤(SDZ) > 0.04였는데, 가만히 있는 사람의 3D 깊이 짐작 떨림(SDY 0.03~0.06, SDZ 0.05~0.12)이
+        // SDZ 쪽으로 문턱을 넘어 '앞으로'가 깜빡였다(가만히 3분 44초에 1P 노 34번). 직접 저을 때 SDY는 0.62~0.74.
+        // 0.2로 내린 뒤 꼼수 시험(정석이 아닌 손 흔들기 · 한 손 · 손목 등, SDY 중간값 0.14)에서 '앞으로'가 7%였고 그 순간 SDY는 0.21~0.27이라 0.3으로 올렸다:
+        // 꼼수 7 → 3%, 정석 앞으로 45%(그대로) · 뒤로 49 → 48%. 녹화 5개(4명): 전진 맞음 79.2 → 76.5%, 후진 49.3% 그대로, 안 젓는데 젓기 11.2 → 6.8%.
+        public const double MinMoveSdy = 0.3;
         const int BackVotes = 2, BackNeed = 2;             // 최근 판정 2번 중 2번 후진이어야 후진
         const double KeepMs = 2500, WindowMs = 1200, StepMs = 100;
 
@@ -274,6 +280,12 @@ namespace Noddsay.Motion
         double m_LastPred = -1e9;
 
         public RowDir Current { get; private set; } = RowDir.None;
+        // 기록 · 조정용: 마지막 판정의 섞인 확률(앞 · 뒤 · 안 함, 없으면 -1)과 움직임 크기(손 위아래 SDY · 3D 앞뒤 SDZ, 어깨너비 단위, 없으면 -1)
+        public double LastFwd { get; private set; } = -1;
+        public double LastBack { get; private set; } = -1;
+        public double LastNone { get; private set; } = -1;
+        public double LastSdy { get; private set; } = -1;
+        public double LastSdz { get; private set; } = -1;
         public bool Left { get; private set; } // 두 손이 본인 왼쪽(원본 영상 x+)에서 저었나 — 쪽은 자리로 정해서 게임에는 안 보낸다
 
         public RowingLive(RowingModel model) => m_Model = model;
@@ -290,6 +302,7 @@ namespace Noddsay.Motion
             var x = RowingFeatures.Window(win);
             if (x == null)
             {
+                LastFwd = LastBack = LastNone = LastSdy = LastSdz = -1;
                 m_Probs = null;
                 m_Recent.Clear();
                 Current = RowDir.None;
@@ -299,6 +312,8 @@ namespace Noddsay.Motion
             if (m_Probs != null)
                 for (var c = 0; c < p.Length; c++) p[c] = 0.6 * m_Probs[c] + 0.4 * p[c];
             m_Probs = p;
+            LastFwd = p[m_Model.FwdIndex]; LastBack = p[m_Model.BackIndex]; LastNone = p[m_Model.NoneIndex];
+            LastSdy = x[RowingFeatures.SDY]; LastSdz = x[RowingFeatures.SDZ];
             var d = Judge(p, x);
             m_Recent.Enqueue(d);
             if (m_Recent.Count > BackVotes) m_Recent.Dequeue();
@@ -316,7 +331,7 @@ namespace Noddsay.Motion
         // learn.mjs judgeProbs(minConf 0.6, backConf 0.8)
         RowDir Judge(double[] p, double[] x)
         {
-            if (!(x[RowingFeatures.SDY] > 0.08 || x[RowingFeatures.SDZ] > 0.04)) return RowDir.None; // 거의 안 움직임
+            if (!(x[RowingFeatures.SDY] > MinMoveSdy)) return RowDir.None; // 손이 위아래로 거의 안 움직임
             var best = 0;
             for (var c = 1; c < p.Length; c++) if (p[c] > p[best]) best = c;
             if (best == m_Model.NoneIndex) return RowDir.None;

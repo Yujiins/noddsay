@@ -35,6 +35,7 @@ namespace Noddsay.Motion
         public MoveJudge Solo(int slot) => m_Solo[TileOfSlot(slot)];
         public PairJudge Pair(int team) => m_Pair[team];
         public RowDir Row(int slot) => m_Row[TileOfSlot(slot)].Current;
+        public RowingLive RowJudge(int slot) => m_Row[TileOfSlot(slot)]; // 기록 · 조정용(확률 · 움직임 크기)
         public PoseLandmark[] Landmarks(int slot) => m_Lm[TileOfSlot(slot)];
 
         // 이 자리 노 젓기 판정을 처음부터(사람을 놓쳤다 다시 잡았을 때 놓치기 전 움직임으로 젓기를 이어 가지 않게)

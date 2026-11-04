@@ -146,15 +146,45 @@ namespace Noddsay.Nodleihi
                 divider.SetSplit(boundary);
             }
             if (!live) return;
+            // A team card never shows the other team's half: the router pads team regions, so clamp to this team's exact half.
             Rect teamRegion = router.TeamRegionMirrorView(team);
+            teamRegion = Rect.MinMaxRect(Mathf.Max(teamRegion.xMin, team * .5f), teamRegion.yMin, Mathf.Min(teamRegion.xMax, team * .5f + .5f), teamRegion.yMax);
             Rect region = teamRegion;
             if (page == NodleihiPage.Tutorial)
             {
                 var own = router.PlayerRegionMirrorView(first);
                 region = own ?? new Rect(teamRegion.x + (first % 2) * teamRegion.width * .5f, teamRegion.y, teamRegion.width * .5f, teamRegion.height);
             }
-            raw.uvRect = VisionCameraFeed.ToUv(region, feed.IsMirrored);
+            var crop = FitToCard(region, raw, source);
+            raw.uvRect = VisionCameraFeed.ToUv(crop, feed.IsMirrored);
             raw.color = Color.white;
+            // The team divider (CameraPlayerDivider) was split over the padded team region above; re-split it over the crop actually shown.
+            if (divider && page != NodleihiPage.Tutorial && crop.width > 0)
+            {
+                var left = router.PlayerRegionMirrorView(first);
+                var right = router.PlayerRegionMirrorView(first + 1);
+                if (left.HasValue && right.HasValue) divider.SetSplit(Mathf.Clamp01(((left.Value.xMax + right.Value.xMin) * .5f - crop.xMin) / crop.width));
+            }
+        }
+
+        /// <summary>
+        /// Crops the region around its center to the card's on-screen aspect (cover), so the webcam is never stretched.
+        /// Uses world corners because the camera cards are scaled non-uniformly while docking.
+        /// </summary>
+        private static Rect FitToCard(Rect region, RawImage raw, Texture source)
+        {
+            var corners = new Vector3[4];
+            raw.rectTransform.GetWorldCorners(corners);
+            float width = Vector3.Distance(corners[0], corners[3]), height = Vector3.Distance(corners[0], corners[1]);
+            if (width <= 0 || height <= 0 || region.width <= 0 || region.height <= 0 || source.height <= 0) return region;
+            float card = width / height, current = region.width * source.width / (region.height * source.height);
+            if (current > card)
+            {
+                float w = region.width * card / current;
+                return new Rect(region.center.x - w / 2, region.y, w, region.height);
+            }
+            float h = region.height * current / card;
+            return new Rect(region.x, region.center.y - h / 2, region.width, h);
         }
     }
 }

@@ -17,6 +17,11 @@ namespace Noddsay.Motion
     {
         const int k_NumAnchors = 2254, k_DetectorSize = 224, k_LandmarkerSize = 256, k_Points = 39;
         const float k_ScoreThreshold = 0.3f, k_PresenceThreshold = 0.3f; // 녹화 도구 · 4명 시험과 같은 기준
+        // 칸 몫 여유(2026-11-04 실제 웹캠): 칸 경계 가까이 선 사람이 노를 저으며 몸이 경계를 넘나들 때마다 놓쳐서(1분에 14~15번, 젓는 시간의 15~25%)
+        // 이미 따라가던 사람은 어깨 가운데가 몫을 이만큼 넘어도 계속 따라간다. 새로 찾을 때는 몫 안만(칸 그림은 몫보다 0.065 넓어 여유 안쪽이 다 보인다).
+        const float k_KeepMargin = 0.05f;
+        // 같은 사람: 이웃 두 칸이 잡은 사람의 어깨 가운데가 가로 · 세로 모두 이만큼 안이면 한 사람으로 보고, 어깨 가운데가 몫 밖인 칸 쪽을 놓는다.
+        const float k_SameMan = 0.04f;
 
         // 화면 4자리(원본 영상 왼쪽부터): x0, x1, 몫 [이상, 미만)
         static readonly float[][] k_Tiles =
@@ -64,15 +69,36 @@ namespace Noddsay.Motion
             for (var i = 0; i < 4; i++) m_State[i] = new SeatState();
         }
 
+        // 그 칸에서 따라가던 사람을 놓고 다음 장면에 다시 찾는다(뒷사람을 잡고 있는 동안 플레이어가 들어오면 찾을 수 있게).
+        public void Forget(int tile) { m_State[tile].Lose(); LostReason[tile] = "forget"; }
+
+        // 마지막으로 놓친 까닭(기록용): presence(사람 확률 낮음) · share(어깨 가운데가 칸 몫 + 여유 밖) · detect(새로 찾았는데 없음) · same(옆 칸과 같은 사람) · forget
+        public readonly string[] LostReason = new string[4];
+        // 마지막 장면의 어깨 가운데(원본 영상 비율, 사람이 없으면 마지막 값)
+        public readonly float[] CenterX = new float[4], CenterY = new float[4];
+
         // 한 장면 처리. frame = 카메라 원본(거울 아님), timeMs = 그 장면을 받은 시각(필터가 씀), flipY = 웹캠 그림이 위아래로 뒤집혀 오면 true.
         public void Process(Texture frame, double timeMs, bool flipY = false)
         {
             for (var i = 0; i < 4; i++)
                 Seats[i].present = Track(i, frame, timeMs / 1000.0, flipY);
+            // 이웃 칸이 같은 사람을 잡았으면(여유 때문에 생길 수 있음) 그 사람이 몫 밖인 칸 쪽을 놓는다
+            for (var i = 0; i < 3; i++)
+            {
+                if (!Seats[i].present || !Seats[i + 1].present) continue;
+                if (Mathf.Abs(CenterX[i] - CenterX[i + 1]) > k_SameMan || Mathf.Abs(CenterY[i] - CenterY[i + 1]) > k_SameMan) continue;
+                var drop = InShare(i, CenterX[i]) ? i + 1 : i;
+                m_State[drop].Lose();
+                Seats[drop].present = false;
+                LostReason[drop] = "same";
+            }
         }
+
+        static bool InShare(int i, float cx) => cx >= k_Tiles[i][2] && cx < k_Tiles[i][3];
 
         bool Track(int i, Texture frame, double timeSec, bool flipY)
         {
+            var fresh = false;
             var st = m_State[i];
             float W = frame.width, H = frame.height;
             var tile = k_Tiles[i];
@@ -90,7 +116,11 @@ namespace Noddsay.Motion
             {
                 DetectorCalls++;
                 if (!Detect(img, out var a, out var b))
+                {
+                    if (LostReason[i] == null) LostReason[i] = "detect";
                     return false;
+                }
+                fresh = true;
                 st.kp1 = a;
                 st.kp2 = b;
             }
@@ -99,14 +129,21 @@ namespace Noddsay.Motion
             if (presence < k_PresenceThreshold)
             {
                 st.Lose();
+                LostReason[i] = "presence";
                 return false;
             }
             var cx = (x0 + 0.5f * (pts[2 * 11] + pts[2 * 12])) / W;
-            if (cx < tile[2] || cx >= tile[3])
+            var margin = fresh ? 0f : k_KeepMargin; // 새로 찾은 사람은 몫 안만, 따라가던 사람은 여유까지
+            if (cx < tile[2] - margin || cx >= tile[3] + margin)
             {
                 st.Lose(); // 칸 몫 밖(옆 사람을 잡음) → 다음 장면에 다시 찾기
+                LostReason[i] = "share";
+                CenterX[i] = cx;
                 return false;
             }
+            CenterX[i] = cx;
+            CenterY[i] = 1f - 0.5f * (pts[2 * 11 + 1] + pts[2 * 12 + 1]) / H;
+            LostReason[i] = null;
 
             if (m_Smooth)
             {
