@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Noddsay.Motion
@@ -29,6 +30,8 @@ namespace Noddsay.Motion
         public event Action<VisionPlayerState> TrackingChanged { add => Core.TrackingChanged += value; remove => Core.TrackingChanged -= value; }
         public event Action<GestureEvent> GestureReceived { add => Core.GestureReceived += value; remove => Core.GestureReceived -= value; }
         public event Action<int> RequestExpired { add => Core.RequestExpired += value; remove => Core.RequestExpired -= value; }
+        /// <summary>Pending motion prompts changed; the UI reads a snapshot without owning inference requests.</summary>
+        public event Action RequestsChanged { add => Core.RequestsChanged += value; remove => Core.RequestsChanged -= value; }
         private void OnEnable() => Core.SetRound(initialRoundState);
         // A future CameraMotionSource may initialize in Awake/OnEnable. Bind after all scene Awake calls.
         private void Start() => BindSource();
@@ -41,6 +44,7 @@ namespace Noddsay.Motion
         public void ReleasePlayerInput(int player) => Core.ReleasePlayerInput(player);
         public void Cancel(int requestId) => Core.Cancel(requestId);
         public bool IsRequestPending(int requestId) => Core.IsRequestPending(requestId);
+        public void CopyPendingRequestsTo(List<MotionRequest> destination) => Core.CopyPendingRequestsTo(destination);
         public void ReportApplied(int player, AppliedInput input, bool held) => Core.ReportApplied(player, input, held);
         public AppliedInput DisplayedInput(VisionPlayerState p) => Core.DisplayedInput(p);
         public bool IsPlayerSignalLive(VisionPlayerState p) => Core.IsPlayerSignalLive(p);

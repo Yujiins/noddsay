@@ -32,6 +32,23 @@ namespace Noddsay.Motion
         public event Action<GestureEvent> GestureReceived;
         public event Action<int> RequestExpired;
         public event Action SourceChanged;
+        /// <summary>
+        /// Invalidates a presentation's pending-request snapshot. Read the latest state with
+        /// CopyPendingRequestsTo; a source may complete a request synchronously before Request returns.
+        /// Consumers should observe this event rather than issuing a second request for their guide UI.
+        /// </summary>
+        public event Action RequestsChanged;
+
+        /// <summary>
+        /// Replaces the caller-owned list with defensive snapshots of the currently pending requests.
+        /// Neither the returned requests nor their motion-code arrays can modify input routing state.
+        /// </summary>
+        public void CopyPendingRequestsTo(List<MotionRequest> destination)
+        {
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            destination.Clear();
+            foreach (var entry in pending.Values) destination.Add(Copy(entry.Request));
+        }
 
         public VisionInputCore(Func<float> clock)
         {
@@ -151,12 +168,20 @@ namespace Noddsay.Motion
             var copy = Copy(request);
             pending.Add(copy.requestId, new Pending { Request = copy, Deadline = clock() + copy.windowMs / 1000f });
             foreach (var p in Players) if (Targets(copy, p.PlayerSlot)) Release(p);
-            Source.Request(Copy(copy));
+            // Notify after dispatch: a source is allowed to answer synchronously, and gesture listeners
+            // may issue the next request reentrantly. Observers always read the final pending state.
+            try { Source.Request(Copy(copy)); }
+            finally { RequestsChanged?.Invoke(); }
             return true;
         }
         private static MotionRequest Copy(MotionRequest r) => new MotionRequest { requestId = r.requestId, playerSlot = r.playerSlot,
             team = r.team, windowMs = r.windowMs, motionCodes = (MotionCode[])r.motionCodes.Clone() };
-        public void Cancel(int requestId) { if (pending.Remove(requestId)) Source?.Cancel(requestId); }
+        public void Cancel(int requestId)
+        {
+            if (!pending.Remove(requestId)) return;
+            try { Source?.Cancel(requestId); }
+            finally { RequestsChanged?.Invoke(); }
+        }
         private void CancelAll() { foreach (int id in new List<int>(pending.Keys)) Cancel(id); }
         private bool IsRequested(int slot) { foreach (var p in pending.Values) if (Targets(p.Request, slot)) return true; return false; }
         /// <summary>Whether a request id is still pending here; false once it succeeded, expired, was cancelled or the source/round changed.</summary>

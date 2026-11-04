@@ -263,7 +263,15 @@ namespace Noddsay.Gameplay
         private void UpdateEscapePrompt(int team, KeyboardRowingBoat boat)
         {
             var router = Router;
-            if (router == null || !router.HasSource) return;
+            if (router == null) return;
+            // Source/round changes cancel requests without expiration or gesture callbacks.
+            // Do not keep waiting on a discarded id; require a fresh stuck interval before retrying.
+            if (escapeRequests[team] > 0 && !router.IsRequestPending(escapeRequests[team]))
+            {
+                escapeRequests[team] = 0;
+                stuckSince[team] = -1f;
+            }
+            if (!router.HasSource) return;
             float promptAfter = rules != null ? rules.StuckSecondsBeforeEscapePrompt : 2.5f;
             bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
             bool wedged = finishTimes[team] < 0f && boat.CanEscape && boat.IsAfloat && !boat.IsStunned && !passing

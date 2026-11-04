@@ -48,12 +48,16 @@ namespace Noddsay.Nodleihi.Editor
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
             var definitions = RegisteredStages(scenePath);
             if (definitions.Length != 1) throw new InvalidOperationException("카탈로그에 등록된 맵 정의가 하나여야 합니다: " + scenePath);
+            string definitionPath = AssetDatabase.GetAssetPath(definitions[0]);
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             for (int i = 0; i < SceneManager.sceneCount; i++)
                 if (SceneManager.GetSceneAt(i).isDirty) throw new InvalidOperationException("맵의 변경 내용을 저장한 후 다시 실행하세요.");
             if (SceneManager.GetActiveScene().path != scenePath) EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
 
-            PrepareLaunch(definitions[0]);
+            // Opening another scene can unload the catalog's previously loaded definition asset.
+            var definition = AssetDatabase.LoadAssetAtPath<StageDefinition>(definitionPath);
+            if (!definition) throw new InvalidOperationException("맵 정의를 다시 불러올 수 없습니다: " + definitionPath);
+            PrepareLaunch(definition);
             try { EditorApplication.EnterPlaymode(); }
             catch { Restore(); throw; }
         }

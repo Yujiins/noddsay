@@ -32,6 +32,8 @@ namespace Noddsay.Nodleihi
         public GameRules rules;
         [Tooltip("Shared, boat-relative opening camera choreography. Required before a race can start.")]
         public RaceIntroSettings raceIntroSettings;
+        [Tooltip("Team-local translucent guidance observing the stage's existing motion requests.")]
+        public RaceMotionGuideOverlay raceMotionGuide;
         public RaceIntroDirector RaceIntro => raceIntro;
         private RaceIntroDirector raceIntro;
         private Coroutine countdownRoutine;
