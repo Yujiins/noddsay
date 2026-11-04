@@ -172,9 +172,17 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 - Git diff에 동적 폰트 캐시·검토용 캡처·빌드 결과 등 자동 생성물이 섞이지 않았는지 확인한다.
   검사 결과는 기존 `Artifacts/`, `Builds/` 등 ignored 출력 경로에 둔다.
 
-현재 남은 연결은 서버 맵·캐릭터 콘텐츠 매핑, 아이템 효과, 악어 장애물의 제품 연결이다.
+현재 남은 연결은 서버 맵·캐릭터 콘텐츠 매핑과 아이템 효과다.
 실카메라 4인 플레이와 배포 Windows 빌드의 검증은 별도로 수행한다.
-악어 `.unitypackage`에는 이전 공통 보트 코드가 들어 있으므로 전체 Import로 최신 코드를 덮어쓰지 않는다.
+악어 장애물은 `Stage01_River`에 배치된 `Prefabs/Obstacles/CrocodileObstacle` 인스턴스와
+`Race | stage root`의 `crocodile` 참조로 연결되어 있다. 위치는 씬에 저장된 값이 기준이며
+`place-crocodile <코스 m>` 자동화 명령(또는 `StagePromotion.PlaceCrocodile`)이 강 중앙 수면에 놓고
+`promote-scenes`가 참조를 다시 맺는다. `hazard-report`는 통나무·아이템·체크포인트·부스터·악어의
+코스 거리를 나열하므로 다른 요소와 겹치지 않게 둔다. 현재 배치는 코스 100 m(통나무 2 80.6 m와
+통나무 3 116.3 m 사이, 등장 거리 18 m·포획 4 m가 모두 그 사이에 든다)다. 패키지가 권장한 180 m는
+부스트 패드 172 m·194.7 m 사이라 쓰지 않았다. 책임 구조와 요청 규칙은 Nodleihi README에 있다.
+146 악어 `.unitypackage`(`Art/Characters/CrocodileObstacle`)에는 이전 공통 보트 코드가 들어 있으므로
+전체 Import로 최신 코드를 덮어쓰지 않는다. 필요한 에셋은 이미 `Art/Obstacles/Crocodile`에 있다.
 
 ## 자동 Play 진입 변경의 검증 범위
 
@@ -190,3 +198,27 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 - 순위 HUD 후속을 포함한 Bootstrap → 결과 → 다시하기 3회 검사 247개와 MotionSignal 78개 통과.
 
 이 결과는 가짜 입력 기반의 Editor 검사다. 실제 웹캠과 Windows 플레이어 실행 결과로 간주하지 않는다.
+
+## 악어 장애물 통합의 검증 범위
+
+2026-11-04, Unity 6000.6.7f1 Editor에서 다음을 확인했다(203).
+
+- `hazard-report` → `place-crocodile 100`으로 `Stage01_River`에 프리팹 인스턴스를 두고 스테이지 루트
+  `crocodile` 참조를 맺었다. 씬 diff는 프리팹 인스턴스·참조·씬 루트 항목뿐이다.
+- Bootstrap → 결과 → 다시하기 3회 스모크 276개 통과. 악어 항목: 두 팀 각각 잡힘·탈출(6/6),
+  좌석별 `CrocClap` 요청 응답 18회, 잡힌 동안 가짜 스트로크를 받아도 이동 0.00 m, 한 팀의 탈출이
+  다른 팀의 잡힘을 풀지 않음, 보트 잡힘 상태와 챌린지 상태 일치, 공통 HUD 잡힘 알림 유지,
+  공유 악어 모델 하나, 경기 종료 후 잡힌 보트 없음, 다시하기 후 숨김·Idle.
+- 기존 항목(통나무 숙이기 요청, 아이템 상자, 순위·아이템 슬롯 표시 정책, 리스너·카메라·EventSystem 수,
+  조명 복구, 선택으로 복귀)은 그대로 통과했다.
+- 맵 기본 Play(`stage-playtest`) 검증 통과: 공통 HUD, 오프라인 키보드 입력, 두 보트 이동, 리스너 하나.
+- MotionSignal 102개 통과(`CrocodileChallenge` 상태·요청·박수 합산과 개발 제스처 키의 요청 코드 응답 포함).
+- Editor 로그에 컴파일 오류·예외 없음(Unity AI Assistant 모델 조회 실패 로그는 프로젝트 코드와 무관).
+
+리뷰 후속으로 실제 카메라 판정의 박수 회차를 요청 시작 시점과 비교해 같은 동작의 중복 집계를 막았다.
+MotionSignal 112개에는 한 번의 박수·반복 요청·네 좌석·인식 복구를 합성 관절 데이터로 검증하는 항목이 포함된다.
+동일 씬의 보트 재시작은 `Restarted` 이벤트로 해당 팀의 악어 상태·요청·통과 충돌을 초기화한다.
+등장 곡선과 물결 연출은 CrocodilePresenter의 Inspector에서, 물보라는 프리팹의 ParticleSystem에서 조절한다.
+물결·물보라의 `CrocodileSplash` 재질은 프리팹이 직접 참조하며 런타임 셰이더 검색을 사용하지 않는다.
+
+실행하지 못한 것: 실제 웹캠 4인 `CrocClap` 인식, Windows 플레이어 빌드·실행.
