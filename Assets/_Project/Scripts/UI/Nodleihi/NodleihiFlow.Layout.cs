@@ -357,11 +357,12 @@ namespace Noddsay.Nodleihi
 #endif
                 for (int i = 0; i < RaceItems.MaximumHeld; i++)
                     raceItemSlots[t * RaceItems.MaximumHeld + i] = Button(p, "Item" + t + "_" + i, "—", x + i * 70, 120, 65, 60);
-                var gauge = Board(p, "Gauge" + t, t == 0 ? 20 : 1135, 442, 125, 95, true);
+                var gauge = Board(p, "Gauge" + t, t == 0 ? 20 : 1135, 395, 125, 95, true);
                 Text(gauge, "Value", "0/10", 10, 10, 105, 42, 29, Cream, true);
                 Text(gauge, "Caption", "부스터 콤보", 10, 54, 105, 27, 14, Cream);
-                Button(p, "Sos" + t, "SOS", t == 0 ? 155 : 1035, 477, 85, 55);
-                CameraCard(p, "RaceCamera" + t, t * 2, 2, t == 0 ? 20 : 995, 550, 265, 150);
+                Button(p, "Sos" + t, "SOS", t == 0 ? 155 : 1035, 430, 85, 55);
+                // 팀 카메라: 노 젓는 캐릭터를 가리지 않게 낮게, 팀 몫(웹캠 화면 절반)의 머리~엉덩이를 늘이지 않고 보이게(영상 칸 202×152)
+                CameraCard(p, "RaceCamera" + t, t * 2, 2, t == 0 ? 20 : 1030, 500, 230, 200);
                 Text(p, "Callout" + t, "", t * 640 + 60, 190, 520, 50, 23, Cream, true);
             }
             var timer = Board(p, "Timer", 510, 620, 260, 80);
