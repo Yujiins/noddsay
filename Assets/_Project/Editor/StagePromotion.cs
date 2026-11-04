@@ -179,7 +179,7 @@ namespace Noddsay.Editor
             return "HAZARDS " + scene.path + " (course metres)\n" + string.Join("\n", lines.OrderBy(l => l.distance).Select(l => "  " + l.text));
         }
 
-        /// <summary>Applies the runtime-ensured login/options controls to the Frontend prefab instance and its prefab asset.</summary>
+        /// <summary>Applies the account-free options layout to the Frontend prefab instance and its prefab asset.</summary>
         public static string BakeFrontend(Scene scene)
         {
             var flow = scene.GetRootGameObjects().SelectMany(o => o.GetComponentsInChildren<NodleihiFlow>(true)).FirstOrDefault();
@@ -187,14 +187,13 @@ namespace Noddsay.Editor
             if (!flow.stages) flow.stages = AssetDatabase.LoadAssetAtPath<StageCatalog>(NodleihiSandboxBuilder.StageCatalogPath);
             if (!flow.rules) flow.rules = AssetDatabase.LoadAssetAtPath<GameRules>(RulesPath);
             if (flow.river && !flow.river.Stage && flow.stages) flow.river.Stage = flow.stages.At(0);
-            flow.EnsureAccountControls(flow.pages[(int)NodleihiPage.Login]);
+            NodleihiFlow.DisableLegacyAccountPage(flow.pages[(int)NodleihiPage.Login]);
             NodleihiFlow.EnsureOptionsControls(flow.optionsPanel);
             foreach (var c in flow.GetComponentsInChildren<Component>(true)) EditorUtility.SetDirty(c);
             var instanceRoot = PrefabUtility.GetOutermostPrefabInstanceRoot(flow.gameObject);
             if (instanceRoot != null) PrefabUtility.ApplyPrefabInstance(instanceRoot, InteractionMode.AutomatedAction);
             EditorSceneManager.MarkSceneDirty(scene);
-            var login = flow.pages[(int)NodleihiPage.Login].transform.Find("AuthPanel");
-            return "FRONTEND_READY " + scene.path + ": stages=" + (flow.stages ? flow.stages.Count : 0) + " controls=" + (login && login.Find("GoogleLogin") ? "baked" : "missing") + " serverAuth=" + flow.useServerAuth;
+            return "FRONTEND_READY " + scene.path + ": stages=" + (flow.stages ? flow.stages.Count : 0) + " account-free";
         }
 
         /// <summary>Batch entry: -executeMethod Noddsay.Editor.StagePromotion.Verify (exit 0/1).</summary>

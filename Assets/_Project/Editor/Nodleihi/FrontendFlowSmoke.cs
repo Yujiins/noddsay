@@ -18,7 +18,7 @@ using Object = UnityEngine.Object;
 namespace Noddsay.Nodleihi.Editor
 {
     /// <summary>
-    /// Product flow smoke test from Bootstrap: title → offline account → four picks → map → tutorial (stage loads) →
+    /// Product flow smoke test from Bootstrap: title → four picks → map → tutorial (stage loads) →
     /// camera check → countdown → full race driven through the real input path (FakeMotionSource → router → driver)
     /// → result → retry, three rounds in a row. It checks scene ownership (one listener, two race cameras, one
     /// EventSystem), that both rafts move, that bow passages, pickups and photos happen, and that a retry starts clean.
@@ -139,15 +139,15 @@ namespace Noddsay.Nodleihi.Editor
                         Require(flow.Current == NodleihiPage.Title, "starts on the title");
                         Click(NodleihiPage.Title, "Start"); Next(); break;
                     case 1:
-                        if (flow.Current == NodleihiPage.Character) { Next(); break; }
-                        if (flow.Current != NodleihiPage.Login) return;
-                        var practice = flow.TryFind<Button>(NodleihiPage.Login, "PracticeLogin");
-                        if (!practice || !practice.gameObject.activeInHierarchy) return;
-                        Require(flow.TryFind<Button>(NodleihiPage.Login, "GoogleLogin") && flow.TryFind<Button>(NodleihiPage.Login, "SignupMode"), "login keeps Google and sign-up entry points");
-                        Click(NodleihiPage.Login, "PracticeLogin"); Next(); break;
+                        Require(flow.Current == NodleihiPage.Character, "game start goes directly to character selection without login");
+                        Require(!flow.pages[(int)NodleihiPage.Login].activeSelf, "legacy login page stays hidden");
+                        Require(!flow.optionsPanel.GetComponentsInChildren<Button>(true).Any(b => b.name == "Logout" && b.gameObject.activeSelf), "settings has no logout action");
+                        flow.Navigate(NodleihiPage.Login);
+                        Require(flow.Current == NodleihiPage.Character, "legacy login navigation redirects to character selection");
+                        Next(); break;
                     case 2:
                         if (flow.Current != NodleihiPage.Character) return;
-                        Require(flow.IsOffline, "offline practice uses the mock account (no achievements)");
+                        Require(flow.IsOffline, "account-free match uses local content");
                         Require(!flow.Find<Button>(NodleihiPage.Character, "Map").interactable, "map locked before picks");
                         int[] choices = { 1, 0, 3, 5 };
                         foreach (int c in choices) { Click(NodleihiPage.Character, "Card" + c); Click(NodleihiPage.Character, "Confirm"); }
