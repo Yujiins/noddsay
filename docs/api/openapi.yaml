@@ -13,6 +13,7 @@ x-backend:
   - S15P31A206-134
   - S15P31A206-126
   - S15P31A206-201
+  - S15P31A206-215
   auth:
     tokenStorage: PostgreSQL SHA-256 digests of random opaque tokens; no Redis
     accessTtlDefault: PT15M
@@ -29,7 +30,7 @@ x-backend:
 info:
   title: noddsay 로컬 4인 API
   version: 0.8.0
-  description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적 요약만 서버와 통신한다. 방·경기 로그·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
+  description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적 요약과 사용자 선택에 따른 카메라 진단을 서버와 통신한다. 이전 방·경기 로그·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
 servers:
 - url: https://api.example.invalid/api/v1
   description: 문서용 자리표시자. 실제 배포 주소 아님.
@@ -45,7 +46,149 @@ tags:
 - name: Achievements
 - name: WebAuth
 - name: DesktopLaunch
+- name: CameraDiagnostics
 paths:
+  /users/me/camera-logs/{eventId}:
+    put:
+      operationId: submitCameraLog
+      tags:
+      - CameraDiagnostics
+      summary: 경기 카메라 진단 요약 및 선택적 gzip 원본 저장
+      description: '수집 기본 OFF. 업적과 같은 eventId지만 수신 순서는 독립. 원본은 최초 수신 후 90일 이내 EC2 보관, 서버 반납 후 미보존. 요약만 먼저 보낸 뒤 원본 추가 가능. 재시도는 동일 gzip 바이트를 사용. 실제
+        지표 계산은 Unity, 조회는 SSH. 자세한 계약: camera-logs.md.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 67df4934-f509-4e01-a6de-784bfc5aa310
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - summary
+              properties:
+                summary:
+                  $ref: '#/components/schemas/CameraLogSummary'
+                log:
+                  type: string
+                  format: binary
+                  description: 'gzip 최대 5MiB, 해제 최대 50MiB. #meta JSON(schema/eventId) + 규격 CSV 헤더. filename 무시.'
+              additionalProperties: false
+            encoding:
+              summary:
+                contentType: application/json
+              log:
+                contentType: application/gzip
+      responses:
+        '201':
+          description: 새 진단 저장
+          headers: &camera_id001
+            X-Request-Id: &camera_id002
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraLogReceipt'
+              example:
+                stored: true
+                duplicate: false
+                logStored: true
+        '200':
+          description: 동일 재시도 또는 누락 원본 추가
+          headers: *camera_id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraLogReceipt'
+              example:
+                stored: false
+                duplicate: true
+                logStored: true
+        '400':
+          description: 잘못된 multipart/요약/gzip 또는 eventId 불일치
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 인증 필요
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 사용 불가 계정
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'IDEMPOTENCY_CONFLICT: 같은 ID에 다른 요약 또는 gzip'
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: 'CAMERA_LOG_EXPIRED: 만료된 요약에 최초 원본 추가 불가'
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: PAYLOAD_TOO_LARGE 또는 CAMERA_LOG_EXPANSION_LIMIT
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: part 또는 요청의 Content-Type 오류
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 'CAMERA_LOG_RATE_LIMITED: 계정별 60초 창 10회'
+          headers:
+            X-Request-Id: *camera_id002
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: CAMERA_STORAGE_FULL/CAMERA_STORAGE_UNAVAILABLE/SERVICE_UNAVAILABLE
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /users/me/progress-events/{eventId}:
     put:
       operationId: submitProgressEvent
@@ -2146,6 +2289,457 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    CameraStateSeconds:
+      type: object
+      required:
+      - forward
+      - backward
+      - none
+      properties:
+        forward:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        backward:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        none:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+      additionalProperties: true
+    CameraStateEntries:
+      type: object
+      required:
+      - forward
+      - backward
+      - none
+      properties:
+        forward:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        backward:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        none:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+      additionalProperties: true
+    CameraDeviceMetrics:
+      type: object
+      required:
+      - name
+      - width
+      - height
+      - fps
+      - frameCount
+      - cameraDownMs
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        width:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 16384
+        height:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 16384
+        fps:
+          type: number
+          minimum: 0
+          maximum: 1000
+        frameCount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        cameraDownMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 86400000
+      additionalProperties: true
+    CameraPerfMetrics:
+      type: object
+      required:
+      - inferMsAvg
+      - gameFpsAvg
+      properties:
+        inferMsAvg:
+          type: number
+          minimum: 0
+          maximum: 86400000
+        gameFpsAvg:
+          type: number
+          minimum: 0
+          maximum: 10000
+      additionalProperties: true
+    CameraSeatMetrics:
+      type: object
+      required:
+      - slot
+      - presentFrames
+      - presentRatio
+      - lostCount
+      - rowSeconds
+      - rowEntries
+      - forwardToBackwardFlips
+      - sustainedBackwardCount
+      properties:
+        slot:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4
+        presentFrames:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        presentRatio:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        lostCount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        rowSeconds:
+          $ref: '#/components/schemas/CameraStateSeconds'
+        rowEntries:
+          $ref: '#/components/schemas/CameraStateEntries'
+        forwardToBackwardFlips:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        sustainedBackwardCount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+      additionalProperties: true
+    CameraRequestMetrics:
+      type: object
+      required:
+      - motion
+      - target
+      - targetId
+      - asked
+      - recognized
+      - timedOut
+      - cancelled
+      - trackingLostTimeouts
+      - medianMs
+      - p90Ms
+      properties:
+        motion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        target:
+          type: string
+          enum:
+          - slot
+          - team
+        targetId:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4
+        asked:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        recognized:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        timedOut:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        cancelled:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        trackingLostTimeouts:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        medianMs:
+          type: number
+          minimum: 0
+          maximum: 86400000
+          nullable: true
+        p90Ms:
+          type: number
+          minimum: 0
+          maximum: 86400000
+          nullable: true
+      additionalProperties: true
+      description: asked=recognized+timedOut+cancelled. 성공률 분모에서 cancelled 제외. trackingLostTimeouts<=timedOut. 성공 0건이면 medianMs/p90Ms는 null, 이외에는
+        0<=medianMs<=p90Ms<=durationMs. team targetId는 1~2.
+    CameraHighlightTeam:
+      type: object
+      required:
+      - team
+      - clipSeconds
+      - smileMoments
+      - smileSeconds
+      - peakSmileScore
+      properties:
+        team:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 2
+        clipSeconds:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        smileMoments:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        smileSeconds:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        peakSmileScore:
+          type: number
+          minimum: 0
+          maximum: 2
+      additionalProperties: true
+    CameraLogSummary:
+      type: object
+      required:
+      - schema
+      - eventId
+      - clientVersion
+      - mapId
+      - mapVersion
+      - rulesVersion
+      - startedAt
+      - durationMs
+      - endReason
+      - camera
+      - perf
+      - seats
+      - requests
+      - highlight
+      properties:
+        schema:
+          type: integer
+          enum:
+          - 1
+        eventId:
+          type: string
+          format: uuid
+        clientVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        mapId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        mapVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        rulesVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        startedAt:
+          type: string
+          format: date-time
+        durationMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 86400000
+        endReason:
+          type: string
+          enum:
+          - completed
+          - aborted
+        camera:
+          $ref: '#/components/schemas/CameraDeviceMetrics'
+        perf:
+          $ref: '#/components/schemas/CameraPerfMetrics'
+        seats:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CameraSeatMetrics'
+        requests:
+          type: array
+          minItems: 0
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/CameraRequestMetrics'
+        highlight:
+          type: object
+          required:
+          - teams
+          properties:
+            teams:
+              type: array
+              minItems: 2
+              maxItems: 2
+              items:
+                $ref: '#/components/schemas/CameraHighlightTeam'
+          additionalProperties: true
+      additionalProperties: true
+      description: 경기 출발~종료/중단만 집계. 준비/튜토리얼/결과/일시정지 제외. unknown 필드는 JSONB 보존. 슬롯/팀/요청 대상 중복 금지. 자세한 측정·교차 필드 검증은 camera-logs.md 참고. UTF-8 JSON 최대
+        16384 bytes.
+      example:
+        schema: 1
+        eventId: 67df4934-f509-4e01-a6de-784bfc5aa310
+        clientVersion: 0.9.3
+        mapId: tropical-river
+        mapVersion: 1.0.0
+        rulesVersion: 1.0.0
+        startedAt: '2026-11-05T15:47:07+09:00'
+        durationMs: 420000
+        endReason: completed
+        camera:
+          name: HD Pro Webcam C920
+          width: 800
+          height: 448
+          fps: 29.6
+          frameCount: 12000
+          cameraDownMs: 1500
+        perf:
+          inferMsAvg: 21.4
+          gameFpsAvg: 47.0
+        seats:
+        - slot: 1
+          presentFrames: 11760
+          presentRatio: 0.98
+          lostCount: 3
+          rowSeconds:
+            forward: 155
+            backward: 3
+            none: 250
+          rowEntries:
+            forward: 12
+            backward: 3
+            none: 14
+          forwardToBackwardFlips: 2
+          sustainedBackwardCount: 1
+        - slot: 2
+          presentFrames: 12000
+          presentRatio: 1
+          lostCount: 0
+          rowSeconds:
+            forward: 160
+            backward: 0
+            none: 258.5
+          rowEntries:
+            forward: 10
+            backward: 0
+            none: 11
+          forwardToBackwardFlips: 0
+          sustainedBackwardCount: 0
+        - slot: 3
+          presentFrames: 11400
+          presentRatio: 0.95
+          lostCount: 4
+          rowSeconds:
+            forward: 150
+            backward: 5
+            none: 240
+          rowEntries:
+            forward: 13
+            backward: 2
+            none: 14
+          forwardToBackwardFlips: 1
+          sustainedBackwardCount: 1
+        - slot: 4
+          presentFrames: 11880
+          presentRatio: 0.99
+          lostCount: 1
+          rowSeconds:
+            forward: 170
+            backward: 0
+            none: 245
+          rowEntries:
+            forward: 14
+            backward: 0
+            none: 15
+          forwardToBackwardFlips: 0
+          sustainedBackwardCount: 0
+        requests:
+        - motion: BOW
+          target: slot
+          targetId: 1
+          asked: 12
+          recognized: 10
+          timedOut: 1
+          cancelled: 1
+          trackingLostTimeouts: 1
+          medianMs: 1900
+          p90Ms: 2600
+        - motion: EAGLE
+          target: team
+          targetId: 1
+          asked: 4
+          recognized: 0
+          timedOut: 3
+          cancelled: 1
+          trackingLostTimeouts: 1
+          medianMs: null
+          p90Ms: null
+        highlight:
+          teams:
+          - team: 1
+            clipSeconds: 9.8
+            smileMoments: 4
+            smileSeconds: 12.6
+            peakSmileScore: 1.7
+          - team: 2
+            clipSeconds: 6.9
+            smileMoments: 2
+            smileSeconds: 7.4
+            peakSmileScore: 1.2
+    CameraLogReceipt:
+      type: object
+      required:
+      - stored
+      - duplicate
+      - logStored
+      properties:
+        stored:
+          type: boolean
+        duplicate:
+          type: boolean
+        logStored:
+          type: boolean
+      additionalProperties: false
     ProgressReceipt:
       type: object
       additionalProperties: false

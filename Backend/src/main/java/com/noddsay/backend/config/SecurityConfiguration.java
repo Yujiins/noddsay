@@ -55,6 +55,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/motions").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/achievements").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/progress-events/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/camera-logs/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/google/link").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/maps", "/api/v1/maps/**").authenticated()

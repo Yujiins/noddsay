@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+      file-size-threshold: 0B
   application:
     name: noddsay-backend
   mail:
@@ -37,6 +42,12 @@ spring:
       allow-coercion-of-scalars: false
 
 app:
+  camera-logs:
+    directory: ${CAMERA_LOG_DIRECTORY:./var/camera-logs}
+    quota-bytes: ${CAMERA_LOG_QUOTA_BYTES:10737418240}
+    min-free-bytes: ${CAMERA_LOG_MIN_FREE_BYTES:5368709120}
+    requests-per-minute: ${CAMERA_LOG_REQUESTS_PER_MINUTE:10}
+    cleanup-enabled: ${CAMERA_LOG_CLEANUP_ENABLED:true}
   mail:
     daily-limit: ${EMAIL_DAILY_LIMIT:300}
     quota-time-zone: ${EMAIL_QUOTA_TIME_ZONE:Asia/Seoul}
