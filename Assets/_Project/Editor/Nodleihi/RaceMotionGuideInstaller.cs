@@ -65,10 +65,14 @@ namespace Noddsay.Nodleihi.Editor
                 Layout(view.heading.rectTransform, style, 0, 0, 390, 38);
                 Layout(view.instruction.rectTransform, style, 0, 38, 390, 42);
                 Layout(view.pairFigure.rectTransform, style, 22, 84, 346, 174);
+                view.pairAnimation = EnsureAnimation(view.pairFigure.rectTransform);
+                if (view.soloAnimations == null || view.soloAnimations.Length != view.soloFigures.Length)
+                    view.soloAnimations = new MotionGuideSpritePlayer[view.soloFigures.Length];
                 OutlineText(view.heading, style); OutlineText(view.instruction, style);
                 for (int side = 0; side < 2; side++)
                 {
                     Layout(view.soloFigures[side].rectTransform, style, 195 * side + 25, 84, 145, 174);
+                    view.soloAnimations[side] = EnsureAnimation(view.soloFigures[side].rectTransform);
                     Layout(view.playerLabels[side].rectTransform, style, 195 * side, 264, 195, 38);
                     OutlineText(view.playerLabels[side], style);
                 }
@@ -111,6 +115,20 @@ namespace Noddsay.Nodleihi.Editor
             var group = node.AddComponent<CanvasGroup>();
             group.blocksRaycasts = group.interactable = false;
             return group;
+        }
+        private static MotionGuideSpritePlayer EnsureAnimation(RectTransform parent)
+        {
+            var player = parent.GetComponentInChildren<MotionGuideSpritePlayer>(true);
+            if (player) return player;
+            var r = Center(parent, "BalloonAnimation", Vector2.zero);
+            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
+            r.offsetMin = r.offsetMax = Vector2.zero;
+            var image = r.gameObject.AddComponent<RawImage>();
+            image.raycastTarget = false; image.enabled = false;
+            var fit = r.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent; fit.aspectRatio = 1;
+            player = r.gameObject.AddComponent<MotionGuideSpritePlayer>(); player.image = image;
+            return player;
         }
         private static void Layout(RectTransform r, MotionGuideStyle style, float x, float y, float w, float h)
         {

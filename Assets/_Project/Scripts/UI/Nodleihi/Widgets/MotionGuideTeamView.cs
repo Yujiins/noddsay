@@ -14,6 +14,8 @@ namespace Noddsay.Nodleihi.UI
         public TMP_Text[] playerLabels = new TMP_Text[2];
         public MotionGuidePoseGraphic[] soloFigures = new MotionGuidePoseGraphic[2];
         public MotionGuidePoseGraphic pairFigure;
+        public MotionGuideSpritePlayer[] soloAnimations = new MotionGuideSpritePlayer[2];
+        public MotionGuideSpritePlayer pairAnimation;
         public bool HasPrompt { get; private set; }
         public MotionCode Motion { get; private set; }
         public int PendingMask { get; private set; }
@@ -23,9 +25,10 @@ namespace Noddsay.Nodleihi.UI
         private void Awake() => HideImmediate();
         private void OnDisable() => HideImmediate();
 
-        public void Present(int team, MotionGuideCatalog.Entry entry, int pending, int completed, int tracked)
+        public void Present(int team, MotionGuideCatalog.Entry entry, int pending, int completed, int tracked, bool restartAnimation = false)
         {
             if (!style || entry == null) { HideImmediate(); return; }
+            if (!HasPrompt || restartAnimation) ResetAnimations();
             HasPrompt = true; Motion = entry.motion; PendingMask = pending; CompletedMask = completed & ~pending;
             heading.text = entry.title;
             instruction.text = entry.instruction;
@@ -37,6 +40,10 @@ namespace Noddsay.Nodleihi.UI
             pairFigure.partnerColor = Tint((CompletedMask & 2) != 0 ? style.completed : style.rightPlayer, style.figureOpacity);
             pairFigure.animationSpeed = style.animationSpeed;
             pairFigure.SetVerticesDirty();
+            bool pairedAnimation = entry.isPaired && pairAnimation
+                && pairAnimation.Play(entry.animations, Tint(Color.white, style.spriteOpacity));
+            pairFigure.enabled = !pairedAnimation;
+            if (!entry.isPaired && pairAnimation) pairAnimation.Stop();
             for (int side = 0; side < 2; side++)
             {
                 int bit = 1 << side;
@@ -48,6 +55,12 @@ namespace Noddsay.Nodleihi.UI
                 g.color = Tint(done ? style.completed : side == 0 ? style.leftPlayer : style.rightPlayer, style.figureOpacity);
                 g.animationSpeed = style.animationSpeed;
                 g.SetVerticesDirty();
+                bool animated = !entry.isPaired && involved && soloAnimations != null && side < soloAnimations.Length
+                    && soloAnimations[side] && soloAnimations[side].Play(entry.animations,
+                        Tint(done ? style.completed : Color.white, style.spriteOpacity));
+                g.enabled = !animated;
+                if (!animated && soloAnimations != null && side < soloAnimations.Length && soloAnimations[side])
+                    soloAnimations[side].Stop();
                 var label = playerLabels[side];
                 label.gameObject.SetActive(involved || entry.isPaired);
                 label.text = (team * 2 + side + 1) + "P · " + (done ? style.complete : !asked ? style.partnerHint : (tracked & bit) == 0 ? style.trackingLost : style.prompt);
@@ -62,6 +75,12 @@ namespace Noddsay.Nodleihi.UI
         {
             if (pairFigure) pairFigure.gameObject.SetActive(false);
             foreach (var figure in soloFigures) if (figure) figure.gameObject.SetActive(false);
+            ResetAnimations();
+        }
+        private void ResetAnimations()
+        {
+            if (pairAnimation) pairAnimation.Stop();
+            if (soloAnimations != null) foreach (var player in soloAnimations) if (player) player.Stop();
         }
         private void Update()
         {

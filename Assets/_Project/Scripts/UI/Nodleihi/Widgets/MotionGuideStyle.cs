@@ -10,6 +10,7 @@ namespace Noddsay.Nodleihi.UI
         [Range(0, 1)] public float figureOpacity = .68f;
         [Min(.01f)] public float fadeSeconds = .18f;
         [Min(.1f)] public float animationSpeed = 1.2f;
+        [Range(0, 1)] public float spriteOpacity = 1f;
         public Color leftPlayer = new Color(.28f, .72f, 1f);
         public Color rightPlayer = new Color(1f, .64f, .29f);
         public Color text = new Color(1f, .97f, .86f);
