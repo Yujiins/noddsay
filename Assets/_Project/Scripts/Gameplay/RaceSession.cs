@@ -184,6 +184,7 @@ namespace Noddsay.Gameplay
             startedAt = Time.time;
             HasAppliedStroke = false;
             State = RaceState.Racing;
+            if (stage.CameraSource) stage.CameraSource.BeginHighlight(); // 웃음 하이라이트 담기 시작(카메라 입력일 때만 실제로 담김)
             return true;
         }
 
@@ -191,6 +192,7 @@ namespace Noddsay.Gameplay
         public void Abort()
         {
             if (State == RaceState.Idle) return;
+            if (stage.CameraSource) stage.CameraSource.CancelHighlight();
             frozenElapsed = State == RaceState.Racing ? Time.time - startedAt : 0f;
             Hold();
         }
@@ -245,6 +247,7 @@ namespace Noddsay.Gameplay
                 var boat = stage.Boat(team);
                 if (boat != null) SetHeld(boat, true);
             }
+            if (stage.CameraSource) stage.CameraSource.EndHighlight(); // 팀별 웃음 하이라이트(최대 10초씩)를 골라 둔다 → CameraSource.LastHighlights
             Finished?.Invoke(this);
         }
 
