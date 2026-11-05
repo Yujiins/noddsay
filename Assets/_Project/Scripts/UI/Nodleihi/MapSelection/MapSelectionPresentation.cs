@@ -8,7 +8,7 @@ using UnityEngine.UI;
 namespace Noddsay.Nodleihi.MapSelection
 {
     /// <summary>Presents the scene's menu diorama. Match preparation remains in NodleihiFlow.</summary>
-    public sealed class MapSelectionPresentation : MonoBehaviour
+    public sealed partial class MapSelectionPresentation : MonoBehaviour
     {
         [Tooltip("Authored world in the product scene. It is reused across visits and is never destroyed by this page.")]
         public MapDioramaRig sceneWorld;
@@ -155,6 +155,7 @@ namespace Noddsay.Nodleihi.MapSelection
             destinationPose = null;
             travel = 1;
             overviewAngles = Vector2.zero;
+            ResetWorldNavigation();
             if (viewport) viewport.texture = null;
             if (target) { target.Release(); Dispose(target); target = null; }
         }
@@ -216,6 +217,7 @@ namespace Noddsay.Nodleihi.MapSelection
         private void BeginMove(Transform pose)
         {
             destinationPose = pose; fromPosition = world.lens.transform.position; fromRotation = world.lens.transform.rotation;
+            ResetWorldNavigation();
             // Capture the displayed pose before removing mouse motion so a click never snaps the camera.
             overviewAngles = Vector2.zero;
             Vector3 midpoint = (fromPosition + pose.position) * .5f;
@@ -249,23 +251,18 @@ namespace Noddsay.Nodleihi.MapSelection
         /// <summary>Deterministic overview motion; pointer coordinates are normalized to [-1, 1].</summary>
         public void TickOverviewMotion(Vector2 normalizedPointer, float deltaTime)
         {
-            if (!world || !world.overview || selected >= 0 || IsMoving || preparing)
+            if (!world || !world.overview || IsMoving || preparing)
             {
                 overviewAngles = Vector2.zero;
                 return;
             }
-            Vector2 desired = overviewMouseMotion
+            Vector2 desired = selected < 0 && overviewMouseMotion
                 ? new Vector2(Mathf.Clamp(normalizedPointer.x, -1, 1) * overviewYawDegrees,
                     Mathf.Clamp(normalizedPointer.y, -1, 1) * overviewPitchDegrees)
                 : Vector2.zero;
             float blend = 1 - Mathf.Exp(-Mathf.Max(0, deltaTime) / Mathf.Max(.05f, overviewResponseSeconds));
             overviewAngles = Vector2.Lerp(overviewAngles, desired, blend);
-            var anchor = world.overview;
-            Vector3 focus = anchor.position + anchor.forward * OverviewFocusDistance;
-            Quaternion orbit = Quaternion.AngleAxis(-overviewAngles.x, world.transform.up)
-                * Quaternion.AngleAxis(overviewAngles.y, anchor.right);
-            // Derive each frame from the authored anchor, never from the previous displaced camera pose.
-            world.lens.transform.SetPositionAndRotation(focus + orbit * (anchor.position - focus), orbit * anchor.rotation);
+            ApplyWorldNavigation(deltaTime);
         }
 
         private static Vector2 OverviewPointer()

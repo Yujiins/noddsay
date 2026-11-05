@@ -107,6 +107,7 @@ namespace Noddsay.Nodleihi.Editor
                         ReviewComposition();
                         ReviewDestinationScroll();
                         ReviewOverviewMotion();
+                        MapSelectionInteractionReview.Run(view,Require);
                         Capture("01-overview", view);
                         ReviewBlur();
                         ReviewActionHover();

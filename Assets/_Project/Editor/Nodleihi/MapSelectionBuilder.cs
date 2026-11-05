@@ -168,6 +168,55 @@ namespace Noddsay.Nodleihi.Editor
             LayoutRebuilder.ForceRebuildLayoutImmediate(content);
             behavior.Refresh();
         }
+
+        public static void InstallWorldInteraction()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+            MapSelectionWorkspace.StopPreview();
+            var world = PrefabUtility.LoadPrefabContents(WorldPath);
+            try
+            {
+                ConfigureWorldPicking(world.GetComponent<MapDioramaRig>());
+                PrefabUtility.SaveAsPrefabAsset(world,WorldPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(world); }
+            var page = PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                ConfigureWorldInput(page.GetComponent<MapSelectionPresentation>());
+                PrefabUtility.SaveAsPrefabAsset(page,PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+        }
+
+        public static void ConfigureWorldPicking(MapDioramaRig rig)
+        {
+            var picker = rig.GetComponent<MapDioramaPicking>();
+            if (!picker) picker = rig.gameObject.AddComponent<MapDioramaPicking>();
+            picker.destinations = new[]
+            {
+                rig.transform.Cast<Transform>().First(t => t.name.StartsWith("01 • Poseidon's river")),
+                rig.transform.Cast<Transform>().First(t => t.name.StartsWith("02 • Helios' dunes"))
+            };
+        }
+
+        private static void ConfigureWorldInput(MapSelectionPresentation view)
+        {
+            view.viewport.raycastTarget = true;
+            var interaction = view.viewport.GetComponent<MapBackdropInteraction>();
+            if (!interaction) interaction = view.viewport.gameObject.AddComponent<MapBackdropInteraction>();
+            interaction.presentation = view;
+            view.overviewHint.text = "섬을 눌러 여행지 선택 · 드래그로 둘러보기";
+            // CanvasGroup alone does not create a raycast surface. Block the world behind the paper.
+            var paper = view.details.transform.Find("Paper rim").GetComponent<Graphic>();
+            paper.raycastTarget = true;
+            foreach (var card in view.cards)
+            {
+                var feedback = card.GetComponent<MapButtonFeedback>();
+                if (feedback.selectedMark && feedback.selectedMark.TryGetComponent<Graphic>(out var mark))
+                    mark.raycastTarget = true;
+            }
+        }
         // Allows UI iteration without replacing an artist's world arrangement.
         [MenuItem("noddsay/Map Selection/Rebuild UI from current assets")]
         public static void RebuildPage()
@@ -303,6 +352,7 @@ namespace Noddsay.Nodleihi.Editor
             view.details.blocksRaycasts=true;
             view.startLabel=view.beginButton.GetComponentInChildren<TMP_Text>(); view.startLabel.fontSize=19;
             view.overviewHint=Text(p,"Overview hint","여행지를 선택하면 가까이 볼 수 있어요",460,654,710,32,18,Color.white,true); TextShadow(view.overviewHint);
+            ConfigureWorldInput(view);
             view.details.gameObject.SetActive(false); view.beginButton.gameObject.SetActive(false);
             string glyphs=string.Concat(page.GetComponentsInChildren<TMP_Text>(true).Select(t=>t.text))+string.Concat(destinations.Select(d=>d.title+d.description))+"선택한 여행지사막 탐험 준비 중이 맵으로 출발현재 출발할 수 없어요";
             Noddsay.Nodleihi.UI.NodleihiUi.Font.TryAddCharacters(glyphs); Heading.TryAddCharacters(glyphs);

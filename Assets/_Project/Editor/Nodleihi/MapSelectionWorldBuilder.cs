@@ -80,6 +80,7 @@ namespace Noddsay.Nodleihi.Editor
             MapSelectionComposition.Apply(rig);
             MapSelectionDesertLandmarks.Apply(rig);
             MapSelectionCoastRefinement.Apply(rig);
+            MapSelectionBuilder.ConfigureWorldPicking(rig);
             return rig;
         }
 
