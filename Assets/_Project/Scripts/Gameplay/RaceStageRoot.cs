@@ -31,6 +31,8 @@ namespace Noddsay.Gameplay
         [SerializeField] private RaceSession race;
         [SerializeField, Tooltip("Crocodile obstacle of this stage (optional; a stage may have none).")]
         private CrocodileEncounter crocodile;
+        [SerializeField, Tooltip("Item use, effects and the lightning defence of this stage (same object as the race session).")]
+        private RaceItemEffects items;
 
         public VisionInputRouter Router => router;
         public VisionTeamBoatDriver Driver => driver;
@@ -39,6 +41,7 @@ namespace Noddsay.Gameplay
         public VisionRaceView View => view;
         public RaceSession Race => race;
         public CrocodileEncounter Crocodile => crocodile;
+        public RaceItemEffects Items => items;
         public FakeMotionSource KeyboardSource => keyboardSource;
         public CameraMotionSource CameraSource => cameraSource;
         public int TeamCount => VisionPlayerState.TeamCount;
@@ -79,6 +82,7 @@ namespace Noddsay.Gameplay
         private void Awake()
         {
             if (race == null) race = GetComponent<RaceSession>();
+            if (items == null) items = GetComponent<RaceItemEffects>();
         }
 
         public void SetDebugOverlay(bool on)
@@ -119,11 +123,13 @@ namespace Noddsay.Gameplay
         /// <summary>Editor wiring helper; runtime code never searches for these.</summary>
         public void Configure(KeyboardRowingBoat[] teamBoats, BoatFollowCamera[] teamCameras, VisionInputRouter inputRouter,
             VisionTeamBoatDriver boatDriver, VisionLowLogPassage logPassage, VisionCameraFeed cameraFeed, VisionRaceView raceView,
-            VisionInputHud overlay, FakeMotionSource fake, CameraMotionSource camera, RaceSession session, CrocodileEncounter crocodileObstacle = null)
+            VisionInputHud overlay, FakeMotionSource fake, CameraMotionSource camera, RaceSession session, CrocodileEncounter crocodileObstacle = null,
+            RaceItemEffects itemEffects = null)
         {
             boats = teamBoats; cameras = teamCameras; router = inputRouter; driver = boatDriver; passage = logPassage;
             feed = cameraFeed; view = raceView; debugOverlay = overlay; keyboardSource = fake; cameraSource = camera; race = session;
             crocodile = crocodileObstacle;
+            items = itemEffects;
         }
     }
 }

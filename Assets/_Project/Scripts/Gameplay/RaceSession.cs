@@ -71,6 +71,8 @@ namespace Noddsay.Gameplay
 
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
+        /// <summary>The shared rules asset of this race (null in a bare stage).</summary>
+        public GameRules Rules => rules;
         public bool IsRacing => State == RaceState.Racing;
         /// <summary>Latched after either boat accepts its first stroke in this race; preparation and recognition do not count.</summary>
         public bool HasAppliedStroke { get; private set; }

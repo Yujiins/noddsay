@@ -122,8 +122,9 @@ namespace Noddsay.Nodleihi
             {
                 int team = t;
                 Bind(NodleihiPage.Race, "Sos" + t, () => { if (Race) Race.RequestEscape(team); });
+                // Any held slot asks the stage to spend the oldest item; the effect, consumption and refusal are decided there.
                 for (int i = 0; i < RaceItems.MaximumHeld; i++)
-                    raceItemSlots[team * RaceItems.MaximumHeld + i].onClick.AddListener(() => Notify("아이템 효과는 아직 준비 중이에요."));
+                    raceItemSlots[team * RaceItems.MaximumHeld + i].onClick.AddListener(() => UseItem(team));
             }
             Bind(NodleihiPage.Result, "Retry", RetryRound);
             Bind(NodleihiPage.Result, "Home", ReturnToSelection);

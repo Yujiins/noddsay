@@ -18,6 +18,9 @@ namespace Noddsay.Gameplay
     {
         public enum OarSide { Left, Right }
         public enum StrokeDirection { Forward, Backward }
+        /// <summary>Timed stuns an item can put on the hull; each source is tracked on its own (see <see cref="ApplyStun"/>).</summary>
+        public enum StunSource { Siren = 0, LightningArrow = 1 }
+        private const int ExternalStunSourceCount = 2;
 
         [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
         [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
@@ -122,6 +125,8 @@ namespace Noddsay.Gameplay
         private float routeDistance;
         private bool leftDucking, rightDucking, keyboardDucking;
         private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
+        /// <summary>Item stuns (siren, lightning arrow) as independent sources; impact stuns stay in <see cref="stunnedUntil"/>.</summary>
+        private readonly TimedStunSources externalStuns = new TimedStunSources(ExternalStunSourceCount);
         private float escapeHoldUntil = -100f, escapeReadyAt = -100f;
         private GameRules emergencyRules;
         /// <summary>How long the boat has sat still out of the water; a fall that misses the pool must not strand it.</summary>
@@ -217,7 +222,34 @@ namespace Noddsay.Gameplay
         public float RightStrokeLift => StrokeLift(rightOarPose);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
-        public bool IsStunned => Time.time < stunnedUntil || IsEscapeHeld || IsCrocodileHeld;
+        /// <summary>No strokes right now: an impact or item stun, the emergency-escape hold or a crocodile hold.</summary>
+        public bool IsStunned => IsDazed || IsEscapeHeld || IsCrocodileHeld;
+        /// <summary>
+        /// True while a real stun runs (wall or log impact, siren, lightning arrow). Unlike <see cref="IsStunned"/> it excludes the
+        /// escape and crocodile holds, which are separate states with their own presentation; the daze effect follows this.
+        /// </summary>
+        public bool IsDazed => StunRemaining > 0f;
+        /// <summary>Seconds until every impact and item stun has ended; 0 when none runs.</summary>
+        public float StunRemaining => Mathf.Max(0f, Mathf.Max(stunnedUntil - Time.time, externalStuns.Remaining(Time.time)));
+        public bool IsStunnedBy(StunSource source) => externalStuns.IsActive((int)source, Time.time);
+        public float StunRemainingOf(StunSource source) => externalStuns.RemainingOf((int)source, Time.time);
+
+        /// <summary>
+        /// An item stuns the hull for <paramref name="seconds"/> (positive infinity: until <see cref="ClearStun"/>). A source only ever
+        /// extends its own end time, so a short hit never cuts a longer one short, and clearing one source leaves the other sources and
+        /// the impact stun alone. Queued strokes are dropped and a wings flight ends. False while finished, not playing or not extended.
+        /// </summary>
+        public bool ApplyStun(StunSource source, float seconds)
+        {
+            if (!Application.isPlaying || HasFinished || float.IsNaN(seconds) || seconds <= 0f) return false;
+            if (!externalStuns.Apply((int)source, Time.time + seconds)) return false;
+            pendingLeft = pendingRight = 0;
+            StopWings();
+            return true;
+        }
+
+        /// <summary>Ends one item stun source only.</summary>
+        public void ClearStun(StunSource source) => externalStuns.Clear((int)source);
         /// <summary>True while a crocodile holds the hull: no strokes, no escape, no boost until the team claps free.</summary>
         public bool IsCrocodileHeld { get; private set; }
         /// <summary>Water level under the hull, following the rapids climb, sky river and cave drop.</summary>
@@ -326,6 +358,7 @@ namespace Noddsay.Gameplay
             pendingLeft = pendingRight = 0;
             if (held)
             {
+                StopWings();
                 constraintsBeforeCrocodile = body.constraints;
                 if (!body.isKinematic)
                 {
@@ -481,7 +514,33 @@ namespace Noddsay.Gameplay
         }
 
         private float riverBoostSpeed, riverBoostStartHeading, riverBoostUntil = -1f;
+        /// <summary>Bow alignment of a course pad: degrees per second towards the route, and the yaw this alignment has applied so far.</summary>
+        private float riverBoostFollowRate, riverBoostAutoYaw;
         private bool riverBoostReverse;
+        private float wingsUntil = -1f, wingsSpeed;
+        /// <summary>The wings item was granted and its time still runs; the finish line ends it, a stun only pauses the propulsion.</summary>
+        public bool IsWingsGranted => Time.time < wingsUntil && !HasFinished;
+        /// <summary>Wings propel the hull this step: granted and not stunned or held. Course pads and the combo boost take precedence.</summary>
+        public bool IsWingsActive => IsWingsGranted && !IsStunned;
+        public float WingsSecondsRemaining => Mathf.Max(0f, wingsUntil - Time.time);
+        public float WingsCruiseSpeed => wingsSpeed;
+
+        /// <summary>
+        /// Starts an automatic cruise along the heading for <paramref name="duration"/>: no rowing needed, strokes still steer but add no
+        /// speed. One flight at a time; refused while finished, stunned, held, airborne or out of the water.
+        /// </summary>
+        public bool TryStartWings(float cruiseSpeed, float duration)
+        {
+            if (float.IsNaN(cruiseSpeed) || float.IsInfinity(cruiseSpeed) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat || IsAirborne || IsWingsGranted) return false;
+            wingsSpeed = Mathf.Max(.1f, cruiseSpeed);
+            wingsUntil = Time.time + Mathf.Max(.01f, duration);
+            return true;
+        }
+
+        /// <summary>Ends a flight early (stun, hold, respawn, restart); the visual descent follows the state.</summary>
+        public void StopWings() => wingsUntil = -1f;
+        private Vector3 WingsVelocity() => Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized * wingsSpeed;
         private float comboBoostUntil = -1f, comboBoostSpeed;
         public bool IsComboBoostActive => Time.time < comboBoostUntil && !HasFinished && !IsStunned && !IsEscapeHeld;
         public float ComboBoostSecondsRemaining => Mathf.Max(0f, comboBoostUntil - Time.time);
@@ -499,10 +558,15 @@ namespace Noddsay.Gameplay
         public float RiverBoostTargetSpeed => riverBoostSpeed;
         public float RiverBoostSecondsRemaining => Mathf.Max(0f, riverBoostUntil - Time.time);
 
-        /// <summary>Sample entry speed once. Follow the route for the full duration, with paddle steering relative to the entry heading.</summary>
-        public bool TryStartRiverBoost(bool reverse, float speedMultiplier, float duration)
+        /// <summary>
+        /// Sample entry speed once. Follow the route for the full duration, with paddle steering relative to the entry heading.
+        /// With <paramref name="headingFollowDegreesPerSecond"/> above zero the bow also turns towards the route at that rate while the
+        /// boost runs (course pads pass their settings); the steering strokes add on top is kept apart from that alignment.
+        /// </summary>
+        public bool TryStartRiverBoost(bool reverse, float speedMultiplier, float duration, float headingFollowDegreesPerSecond = 0f)
         {
             if (float.IsNaN(speedMultiplier) || float.IsInfinity(speedMultiplier) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            if (float.IsNaN(headingFollowDegreesPerSecond) || float.IsInfinity(headingFollowDegreesPerSecond) || headingFollowDegreesPerSecond < 0f) return false;
             if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat) return false;
             // Crossing to the adjacent colour changes direction without multiplying an active boost again.
             if (!IsRiverBoostActive)
@@ -510,19 +574,40 @@ namespace Noddsay.Gameplay
                 riverBoostSpeed = Speed * Mathf.Max(1f, speedMultiplier);
                 if (riverBoostSpeed < .01f) return false;
                 riverBoostStartHeading = Body.rotation.eulerAngles.y;
+                riverBoostAutoYaw = 0f;
             }
             riverBoostReverse = reverse;
+            riverBoostFollowRate = headingFollowDegreesPerSecond;
             riverBoostUntil = Time.time + Mathf.Max(.01f, duration);
             Vector3 planar = RiverBoostVelocity(TropicalRiverCourse.Project(Body.position).Tangent);
             Body.linearVelocity = new Vector3(planar.x, Body.linearVelocity.y, planar.z);
             return true;
         }
 
+        /// <summary>Yaw the player (strokes, bounces) added since the boost began, excluding the yaw the pad alignment applied.</summary>
+        private float RiverBoostSteering() => Mathf.DeltaAngle(riverBoostStartHeading + riverBoostAutoYaw, Body.rotation.eulerAngles.y);
+
         private Vector3 RiverBoostVelocity(Vector3 tangent)
         {
             // The initial bow direction is irrelevant; subsequent paddle-driven yaw still steers.
-            float steering = Mathf.DeltaAngle(riverBoostStartHeading, Body.rotation.eulerAngles.y);
-            return Quaternion.AngleAxis(steering, Vector3.up) * tangent * (riverBoostReverse ? -riverBoostSpeed : riverBoostSpeed);
+            return Quaternion.AngleAxis(RiverBoostSteering(), Vector3.up) * tangent * (riverBoostReverse ? -riverBoostSpeed : riverBoostSpeed);
+        }
+
+        /// <summary>
+        /// Yaw for this physics step. During a course pad boost with a follow rate the bow turns towards the current route tangent (on
+        /// both colours: a red pad pushes the hull astern instead of flipping it) while the steering offset of the strokes is kept; the
+        /// applied alignment is remembered so it is never mistaken for steering. Otherwise the yaw is whatever the physics left.
+        /// </summary>
+        private float RiverBoostAlignedYaw(Vector3 tangent)
+        {
+            float yaw = body.rotation.eulerAngles.y;
+            if (!IsRiverBoostActive || riverBoostFollowRate <= 0f) return yaw;
+            Vector3 flat = Vector3.ProjectOnPlane(tangent, Vector3.up);
+            if (flat.sqrMagnitude < 1e-6f) return yaw;
+            float routeYaw = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+            float next = Mathf.MoveTowardsAngle(yaw, routeYaw + RiverBoostSteering(), riverBoostFollowRate * Time.fixedDeltaTime);
+            riverBoostAutoYaw += Mathf.DeltaAngle(yaw, next);
+            return next;
         }
 
         private void FixedUpdate()
@@ -555,8 +640,10 @@ namespace Noddsay.Gameplay
                 float ahead = Vector3.Dot(velocity, forward) * Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
                 // Exponential drag alone never reaches zero; a small constant deceleration lets the boat come to rest.
                 ahead = Mathf.MoveTowards(ahead, 0f, restingDeceleration * Time.fixedDeltaTime);
-                bool onBoost = IsRiverBoostActive || IsComboBoostActive;
-                float speedLimit = IsRiverBoostActive ? Mathf.Max(maximumSpeed, riverBoostSpeed) : IsComboBoostActive ? comboBoostSpeed : maximumSpeed;
+                bool wings = IsWingsActive;
+                bool onBoost = IsRiverBoostActive || IsComboBoostActive || wings;
+                float speedLimit = IsRiverBoostActive ? Mathf.Max(maximumSpeed, riverBoostSpeed) : IsComboBoostActive ? comboBoostSpeed
+                    : wings ? Mathf.Max(maximumSpeed, wingsSpeed) : maximumSpeed;
                 Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, speedLimit);
                 body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
@@ -580,13 +667,13 @@ namespace Noddsay.Gameplay
                 }
                 if (onBoost)
                 {
-                    // Course pads retain their direction/priority while active; combo never multiplies their speed.
-                    planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : ComboBoostVelocity();
+                    // Course pads retain their direction/priority while active; combo never multiplies their speed; wings cruise last.
+                    planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : IsComboBoostActive ? ComboBoostVelocity() : WingsVelocity();
                     body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
                 }
                 lastPlanarVelocity = planar;
                 ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
-                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg);
+                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg, RiverBoostAlignedYaw(projection.Tangent));
             }
             else
             {
@@ -601,7 +688,7 @@ namespace Noddsay.Gameplay
                 IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
                 float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
                 // Nose down while falling over the plunge.
-                ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch);
+                ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch, body.rotation.eulerAngles.y);
                 // Landed on rock or bank instead of water: nothing can move it again, so send it back to its checkpoint.
                 strandedSeconds = velocity.sqrMagnitude < 0.09f ? strandedSeconds + Time.fixedDeltaTime : 0f;
                 if (strandedSeconds >= strandedRecoverySeconds && !HasFinished)
@@ -620,15 +707,17 @@ namespace Noddsay.Gameplay
             if (body.position.y < surface - 14f || behindLaunch) RecoverToCourse();
         }
 
-        private void ApplyPitch(float target)
+        /// <summary>Writes the pitch of the water slope and the yaw of this step in one rotation, so neither overwrites the other.</summary>
+        private void ApplyPitch(float target, float yaw)
         {
             pitch = Mathf.Lerp(pitch, target, 1f - Mathf.Exp(-5f * Time.fixedDeltaTime));
-            body.MoveRotation(Quaternion.Euler(pitch, body.rotation.eulerAngles.y, 0f));
+            body.MoveRotation(Quaternion.Euler(pitch, yaw, 0f));
         }
 
         public void Restart()
         {
-            riverBoostUntil = comboBoostUntil = -1f;
+            riverBoostUntil = comboBoostUntil = wingsUntil = -1f;
+            externalStuns.ClearAll();
             SetCrocodileHeld(false);
             ReleaseEscapeConstraints();
             body = Body;
@@ -778,7 +867,7 @@ namespace Noddsay.Gameplay
 
         private void PlaceAt(Vector3 position, Quaternion rotation, float distance)
         {
-            riverBoostUntil = comboBoostUntil = -1f;
+            riverBoostUntil = comboBoostUntil = wingsUntil = -1f;
             body.position = position;
             body.rotation = rotation;
             body.linearVelocity = body.angularVelocity = Vector3.zero;
@@ -846,6 +935,8 @@ namespace Noddsay.Gameplay
         {
             pendingLeft = pendingRight = 0;
             escapeHoldUntil = -100f;
+            wingsUntil = -1f;
+            externalStuns.ClearAll();
             SetCrocodileHeld(false);
             ReleaseEscapeConstraints();
             RestoreVisibility();

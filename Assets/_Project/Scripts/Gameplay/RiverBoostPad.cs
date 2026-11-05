@@ -26,6 +26,7 @@ namespace Noddsay.Gameplay
         public RiverBoostSettings Settings => settings;
         public float SpeedMultiplier => settings != null ? settings.speedMultiplier : 0f;
         public float Duration => settings != null ? settings.duration : 0f;
+        public float HeadingFollowRate => settings != null ? settings.headingFollowDegreesPerSecond : 0f;
         public void Configure(RiverBoostSettings value) => settings = value;
         public Vector3 PushDirection => TropicalRiverCourse.Project(transform.position).Tangent * (IsReverse ? -1f : 1f);
 
@@ -62,7 +63,7 @@ namespace Noddsay.Gameplay
             if (!ContainsHull(body.position)) { occupants.Remove(boat); return; }
             float water = TropicalRiverCourse.Project(body.position).SurfaceHeight;
             if (Mathf.Abs(body.position.y - water) > .75f) return;
-            if (!occupants.Contains(boat) && boat.TryStartRiverBoost(IsReverse, SpeedMultiplier, Duration)) occupants.Add(boat);
+            if (!occupants.Contains(boat) && boat.TryStartRiverBoost(IsReverse, SpeedMultiplier, Duration, HeadingFollowRate)) occupants.Add(boat);
         }
 
         private bool ContainsHull(Vector3 position)
