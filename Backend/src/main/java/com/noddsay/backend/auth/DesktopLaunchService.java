@@ -90,7 +90,7 @@ class DesktopLaunchService {
             }
             if (launch.approvedAt() == null) return new ExchangeResult(null, new ApiException(409, "LAUNCH_APPROVAL_REQUIRED", "웹에서 확인 코드를 비교하고 승인해주세요."));
             jdbc.update("UPDATE noddsay.desktop_launches SET consumed_at = ? WHERE launch_id = ?", Timestamp.from(clock.instant()), id);
-            return new ExchangeResult(auth.createSession(principal.userId()), null);
+            return new ExchangeResult(auth.createSessionFrom(principal), null);
         });
         if (result.error() != null) throw result.error();
         return result.session();

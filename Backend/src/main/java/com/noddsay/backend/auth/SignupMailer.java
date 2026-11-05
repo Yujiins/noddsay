@@ -23,12 +23,20 @@ class SignupMailer {
     }
 
     void send(String email, String code) {
+        send(email, "노디세이 회원가입 인증번호", "인증번호는 " + code + " 입니다. 5분 안에 가입 화면에 입력해주세요.");
+    }
+
+    void sendPasswordReset(String email, String code) {
+        send(email, "노디세이 비밀번호 재설정 인증번호", "인증번호는 " + code + " 입니다. 요청 후 5분 안에 비밀번호 찾기 화면에 입력해주세요.");
+    }
+
+    private void send(String email, String subject, String text) {
         requireConfigured();
         var sender = senders.getObject();
         var message = new SimpleMailMessage();
         message.setFrom(from); message.setTo(email);
-        message.setSubject("노디세이 회원가입 인증번호");
-        message.setText("인증번호는 " + code + " 입니다. 5분 안에 가입 화면에 입력해주세요.\n직접 요청하지 않았다면 무시해주세요.");
+        message.setSubject(subject);
+        message.setText(text + "\n직접 요청하지 않았다면 무시해주세요.");
         try { sender.send(message); }
         catch (MailException failure) { throw unavailable(); } // SMTP errors may contain addresses or credentials.
     }

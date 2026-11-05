@@ -68,7 +68,13 @@ public class AuthService {
             throw new ApiException(401, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.");
         }
         return transactions.execute(status -> {
-            var current = repository.accountById(account.get().user().userId());
+            var current = repository.lockAccount(account.get().user().userId());
+            // A reset may have committed during the expensive password check. Never turn an old password
+            // into a session for the new credential version.
+            if (current.credentialVersion() != account.get().credentialVersion()
+                    || !java.util.Objects.equals(current.passwordHash(), account.get().passwordHash())) {
+                throw new ApiException(401, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.");
+            }
             requireEnabled(current.enabled());
             return createSession(current.user().userId());
         });
@@ -77,11 +83,22 @@ public class AuthService {
     // Caller participates in the account/identity transaction; social login uses the same token lifecycle.
     AuthDtos.AuthSession createSession(UUID userId) {
         var account = repository.accountById(userId);
+        return createSession(account, account.credentialVersion());
+    }
+
+    // App handoff inherits the authorizing session's version, even if a reset races the exchange.
+    AuthDtos.AuthSession createSessionFrom(AuthDtos.Principal parent) {
+        var session = repository.lockSession(parent.sessionId());
+        if (session.revokedAt() != null || !now().isBefore(session.expiresAt())) throw unauthenticated();
+        return createSession(repository.accountById(parent.userId()), session.credentialVersion());
+    }
+
+    private AuthDtos.AuthSession createSession(AuthRepository.Account account, long version) {
         requireEnabled(account.enabled());
         UUID sessionId = UUID.randomUUID();
         Instant now = now();
         Instant expiresAt = now.plus(refreshTtl);
-        repository.insertSession(sessionId, userId, now, expiresAt);
+        repository.insertSession(sessionId, account.user().userId(), now, expiresAt, version);
         return issue(account.user(), sessionId, now, expiresAt);
     }
 

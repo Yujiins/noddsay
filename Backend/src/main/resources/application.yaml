@@ -41,6 +41,8 @@ app:
     daily-limit: ${EMAIL_DAILY_LIMIT:300}
     quota-time-zone: ${EMAIL_QUOTA_TIME_ZONE:Asia/Seoul}
   auth:
+    password-reset:
+      code-key: ${PASSWORD_RESET_CODE_KEY:${SIGNUP_CODE_KEY:}}
     signup:
       from: ${SMTP_FROM:}
       code-key: ${SIGNUP_CODE_KEY:}

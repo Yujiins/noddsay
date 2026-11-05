@@ -1011,6 +1011,123 @@ paths:
         '422': {$ref: '#/components/responses/Error422'}
         '429': {$ref: '#/components/responses/Error429'}
         '503': {$ref: '#/components/responses/Error503'}
+  /web/auth/password-resets:
+    post:
+      x-implementation-status: implemented
+      operationId: requestPasswordReset
+      tags: [WebAuth]
+      summary: 비밀번호 재설정 인증번호 요청
+      description: 계정 종류와 관계없이 204로 요청을 접수한다. DB 큐 작업자가 활성 이메일 가입 계정에만 SMTP 발송한다. 인증번호는 요청부터 5분, 재요청은 60초 간격·주소당 시간당 5회. 접수는 이전 번호·증표를 무효화하며 제한으로 거절하면 보존한다. 계정 존재 여부에 관계없이 소진된 공통 하루 한도는 429 EMAIL_DAILY_LIMIT_REACHED이며 요청·검증 자체는 발송량을 차감하지 않는다. 접수 뒤 SMTP 실패·대기 중 한도 소진은 운영 로그로 확인하며 자동 재발송하지 않는다.
+      security: [{WebSessionCookie: []}]
+      parameters:
+      - {name: Origin, in: header, required: true, schema: {type: string}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+            example: {email: player@example.com}
+      responses:
+        '204':
+          description: 요청 접수 완료. 가입 여부·실제 발송 여부를 노출하지 않는 빈 응답.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '413': {$ref: '#/components/responses/Error413'}
+        '415': {$ref: '#/components/responses/Error415'}
+        '422': {$ref: '#/components/responses/Error422'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /web/auth/password-resets/verify:
+    post:
+      x-implementation-status: implemented
+      operationId: verifyPasswordReset
+      tags: [WebAuth]
+      summary: 비밀번호 재설정 인증번호 확인
+      description: 만료·틀린 번호 5회·재사용·미발송 번호는 422 EMAIL_VERIFICATION_INVALID. 성공하면 5분 유효한 일회용 변경 증표를 발급한다. 회원가입 인증번호·증표와 교환할 수 없다.
+      security: [{WebSessionCookie: []}]
+      parameters:
+      - {name: Origin, in: header, required: true, schema: {type: string}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, code]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                code: {type: string, pattern: '^[0-9]{6}$'}
+            example: {email: player@example.com, code: '012345'}
+      responses:
+        '200':
+          description: 인증 성공. 원문 증표를 서버에 저장하지 않는다.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PasswordResetProof'}
+              example: {verificationToken: 'pr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', expiresAt: '2026-11-05T00:05:00Z'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '413': {$ref: '#/components/responses/Error413'}
+        '415': {$ref: '#/components/responses/Error415'}
+        '422': {$ref: '#/components/responses/Error422'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /web/auth/password-resets/complete:
+    post:
+      x-implementation-status: implemented
+      operationId: completePasswordReset
+      tags: [WebAuth]
+      summary: 새 비밀번호 저장 및 기존 로그인 무효화
+      description: 인증 증표 소비·비밀번호 변경·credential version 증가를 하나의 트랜잭션으로 처리한다. 기존 웹·Access/Refresh·앱 실행 승인은 사용할 수 없다. 자동 로그인하지 않는다. 만료·재사용·다른 목적 증표는 422 PASSWORD_RESET_VERIFICATION_REQUIRED이며 입력 검증 실패는 증표를 소비하지 않는다.
+      security: [{WebSessionCookie: []}]
+      parameters:
+      - {name: Origin, in: header, required: true, schema: {type: string}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [verificationToken, newPassword]
+              properties:
+                verificationToken: {type: string, pattern: '^pr_[A-Za-z0-9_-]{43}$'}
+                newPassword: {type: string, minLength: 12, maxLength: 128, writeOnly: true}
+            example: {verificationToken: 'pr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', newPassword: 'Example-new-password_123!'}
+      responses:
+        '204':
+          description: 비밀번호 변경 완료. 새 비밀번호로 다시 로그인한다.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '413': {$ref: '#/components/responses/Error413'}
+        '415': {$ref: '#/components/responses/Error415'}
+        '422': {$ref: '#/components/responses/Error422'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
   /web/auth/register:
     post:
       operationId: registerWebAccount
@@ -2632,6 +2749,13 @@ components:
         publishedAt:
           type: string
           format: date-time
+    PasswordResetProof:
+      type: object
+      additionalProperties: false
+      required: [verificationToken, expiresAt]
+      properties:
+        verificationToken: {type: string, pattern: '^pr_[A-Za-z0-9_-]{43}$'}
+        expiresAt: {type: string, format: date-time}
     SignupProof:
       type: object
       required: [signupToken, expiresAt]
