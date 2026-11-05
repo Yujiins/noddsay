@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Noddsay.Motion;
 using Noddsay.Nodleihi.UI;
 using UnityEditor;
@@ -19,12 +20,13 @@ namespace Noddsay.Nodleihi.Editor
         private static SmileReviewSource probe;
         private static double started,due;
         private static int phase;
+        private static Task<string> export;
         static ResultSmileShutterReview()
         {
             EditorApplication.playModeStateChanged+=s=>
             {
                 if(s==PlayModeStateChange.EnteredPlayMode&&SessionState.GetBool(Key,false))
-                {SessionState.EraseBool(Key);phase=0;flow=null;started=EditorApplication.timeSinceStartup;due=0;EditorApplication.update+=Tick;}
+                {SessionState.EraseBool(Key);phase=0;flow=null;export=null;started=EditorApplication.timeSinceStartup;due=0;EditorApplication.update+=Tick;}
                 if(s==PlayModeStateChange.ExitingPlayMode){EditorApplication.update-=Tick;Time.timeScale=1;}
             };
         }
@@ -68,17 +70,29 @@ namespace Noddsay.Nodleihi.Editor
                 if(phase==3)
                 {
                     CheckTeams(0);Check(flow.ResultMediaCount==1,"result retains clip after capture stops");
-                    Check(flow.Find<Button>(NodleihiPage.Result,"Download").interactable,"captured clip enables download");
-                    Check(flow.Find<RawImage>(NodleihiPage.Result,"Picture").texture!=null,"clip playback has a displayed texture");
+                    var albums=Albums();
+                    var owner=albums.Single(a=>a.teamIndex==1);
+                    var other=albums.Single(a=>a.teamIndex==0);
+                    Check(owner.Count==1&&other.Count==0,"player 3 clip belongs only to team 2 album");
+                    Check(owner.save.interactable&&!other.save.interactable,"only the team owning media can export");
+                    Check(owner.picture.texture!=null&&owner.picture.gameObject.activeSelf,"clip playback has a displayed texture");
+                    Check(other.empty.gameObject.activeSelf&&!other.picture.gameObject.activeSelf,"the other team retains an honest empty state");
+                    export=owner.SaveAsync(Path.GetFullPath(Folder+"/export"));
                     Capture("winner-team1");due=EditorApplication.timeSinceStartup+1;
                 }
                 if(phase==4)
-                {flow.Match.winnerTeam=1;flow.Match.finishTimes[1]=76.6f;flow.Match.finishTimes[0]=82.15f;flow.Match.syncRates[1]=.9f;flow.Navigate(NodleihiPage.Result);due=EditorApplication.timeSinceStartup+.8;}
+                {
+                    if(!export.IsCompleted)return;
+                    Check(!export.IsFaulted&&!string.IsNullOrEmpty(export.Result)&&File.Exists(export.Result),"team album exports a GIF through its actual save path");
+                    var header=System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(export.Result),0,6);
+                    Check(header=="GIF89a"||header=="GIF87a","exported team memory is a GIF file");
+                    flow.Match.winnerTeam=1;flow.Match.finishTimes[1]=76.6f;flow.Match.finishTimes[0]=82.15f;flow.Match.syncRates[1]=.9f;flow.Navigate(NodleihiPage.Result);due=EditorApplication.timeSinceStartup+.8;
+                }
                 if(phase==5){CheckTeams(1);Capture("winner-team2");due=EditorApplication.timeSinceStartup+.8;}
                 if(phase==6){flow.smileShutter.Clear();flow.Navigate(NodleihiPage.Result);due=EditorApplication.timeSinceStartup+.8;}
                 if(phase==7)
                 {
-                    Check(!flow.Find<Button>(NodleihiPage.Result,"Download").interactable,"missing webcam/clip never offers a fabricated download");
+                    Check(Albums().All(a=>a.Count==0&&!a.save.interactable&&a.empty.gameObject.activeSelf),"missing webcam/clip leaves both albums empty and export disabled");
                     Capture("empty-media");due=EditorApplication.timeSinceStartup+.8;
                 }
                 if(phase==8)
@@ -100,6 +114,13 @@ namespace Noddsay.Nodleihi.Editor
             Check(flow.pages[(int)NodleihiPage.Result].GetComponentInChildren<ResultCrownGraphic>(),"WINNER has a crown icon");
             Check(stage.WinnerTeam==winner&&stage.DancerCount==2&&stage.DefeatedCount==2,"exactly 2 winning dancers and 2 seated opponents for winner "+winner);
             Check(flow.Find<TMPro.TMP_Text>(NodleihiPage.Result,"Team").text==(winner+1)+"팀","summary uses actual winning team");
+        }
+        private static ResultTeamMediaView[] Albums()
+        {
+            var albums=flow.pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true);
+            Check(albums.Length==2&&albums.Select(a=>a.teamIndex).OrderBy(i=>i).SequenceEqual(new[]{0,1}),"exactly one independently bound album per team");
+            Check(albums.All(a=>a.picture&&a.page&&a.empty&&a.previous&&a.next&&a.save),"team album controls and media references are all bound");
+            return albums;
         }
         private static void Capture(string name)=>ScreenCapture.CaptureScreenshot(Path.GetFullPath(Folder+"/"+name+".png"),2);
     }
