@@ -59,6 +59,16 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 
 상세 구현·조정·검증은 [콤보 HUD 안내](../../../../../docs/development/unity-combo-hud.md)를 따른다.
 
+경기 카메라와 SOS·콤보 배치는 `RaceTeamHudLayout`이 공유 HUD의 명시 참조로 관리한다.
+카메라 외곽 프레임의 실제 크기·배율을 읽어 위쪽에 배치하고, 세로로 긴 카드로 공간이 부족하면
+해당 팀 안쪽 옆 공간에 세로로 배치한다. MAX 빛 번짐 공간은 평소에도 확보해 충전 시 위치가 뛰지 않는다.
+간격·화면 가장자리 여백·행 최소 배율은 `Settings/UI/RaceHudLayout.asset`에서 조절한다.
+카메라 영상·구분선·콤보/SOS 상태는 이 컴포넌트가 변경하지 않는다.
+기존 UI를 다시 생성하지 않고 `noddsay > UI > Apply Responsive Race HUD`로 연결만 갱신한다.
+`noddsay > Product > Review Responsive Race HUD`는 격리된 프리팹에서 크기·화면 비율별 겹침을 검사하며,
+`Review Responsive Race HUD In Play`는 등록된 맵의 공통 HUD에서 실행 중 카드 확대를 확인한다.
+실카메라 인식 검증과는 구분한다.
+
 ## 리소스 구조
 
 | 폴더 | 내용 |
