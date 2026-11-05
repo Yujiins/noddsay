@@ -35,11 +35,11 @@ git pull --ff-only origin feature/S15P31A206-144-item-use
 
 | 기능 | 현재 구현 | 확인할 점 |
 | --- | --- | --- |
-| 사용·소비 | 실제 경기 HUD의 보유 슬롯 클릭 → `RaceItemEffects.TryUse(team)` → 효과 적용 성공 후 `ItemInventory.TryTakeOldest` | 어떤 보유 슬롯을 눌러도 가장 오래된 아이템부터 소비하는 FIFO 방식이다. 슬롯 선택 사용은 아니다. |
+| 사용·소비 | 팀 2명 EAGLE 모션(노를 0.5초 쉬면 요청) 또는 HUD 슬롯 클릭 → `RaceItemEffects.TryUse(team)` → 효과 적용 성공 후 `ItemInventory.TryTakeOldest` | 어떤 보유 슬롯을 눌러도 가장 오래된 아이템부터 소비하는 FIFO 방식이다. 슬롯 선택 사용은 아니다. |
 | 날개 | 보트 모델·탑승자·노를 시각적으로 띄우고 자동 전진. 실제 Rigidbody·충돌체·카메라 타깃은 수면의 기존 보트에 유지 | 실제 비행·장애물 통과·무적은 없다. 조향은 가능하고 노 젓기로 추가 가속하지 않는다. |
 | 세이렌 | 상대 팀에 독립된 `StunSource.Siren` 기절을 3초 부여 | 기절 중 노 젓기·추진 제한을 적용한다. 관성·물살까지 완전히 고정하는 정지 시스템은 아니다. |
 | 기절 연출 | `StunDazeView`가 각 탑승자 머리 위의 별·새·고리를 표시 | `IsDazed`를 관찰한다. 악어 붙잡힘과 긴급 탈출 홀드는 기절 연출에서 제외한다. |
-| 번개 화살 | 상대 팀을 기절시키고 팀 단위 방어 모션 요청. 유효한 방어 결과가 오면 번개 기절만 해제 | 요청 ID·팀·허용 동작·개인/팀 응답·중복을 검사한다. 아래 임시 정책을 반드시 확인한다. |
+| 번개 화살 | 상대 팀을 5초 정지시키고 무작위 1종의 팀 방어 모션 요청. 그 동작으로 방어하면 즉시 해제, 못 하면 3초 기절 | 요청 ID·팀·뽑힌 동작·개인/팀 응답·중복을 검사한다. 8절 참고. |
 | 사용·방어 기록 | `Used` / `Countered` 이벤트 → `NodleihiFlow` → `MatchService.ReportItem` | 서버 itemId 설정은 비어 있다. 현재 설정으로는 기록을 보내지 않으며 개발용 가짜 입력도 기록하지 않는다. |
 
 효과 적용을 거부하면 아이템을 소비하지 않는다. 사용 입력의 중복은 쿨다운으로 막는다. 날개의 속도 우선순위는 **발판 부스터 > 콤보 부스터 > 날개**다. 아이템 기절은 날개를 종료하지만 벽·통나무의 짧은 충격 기절은 남은 날개 시간 동안 추진만 일시 정지한다.
@@ -75,8 +75,8 @@ git pull --ff-only origin feature/S15P31A206-144-item-use
 | 날개 | `wingsDurationSeconds = 4`초, `wingsCruiseSpeed = 6.5`m/s — 현재 조정값이며 확정 기획값은 아님 |
 | 세이렌 | `sirenStunSeconds = 3`초 — 확정 요구사항 |
 | 번개 방어 요청 | `lightningDefenseWindowSeconds = 5`초, 재요청 지연 `0.5`초 |
-| 번개 자동 해제 | `lightningMaximumHoldSeconds = 10`초 — **미확정 임시값**. `0`이면 방어할 때까지 유지 |
-| 허용 방어 동작 | 코드 기본값은 Hula, Surprise, Patmat, Fusion, Tada. Inspector의 `lightningDefenseMotions` 확인 |
+| 번개 방어 실패 | 방어 시간 `lightningDefenseWindowSeconds = 5`초 안에 못 하면 `sirenStunSeconds = 3`초 기절 (2026-11-05 확정). `lightningMaximumHoldSeconds`는 삭제 |
+| 허용 방어 동작 | 코드 기본값은 Hula, Surprise, Patmat, Fusion, Tada. 적중마다 이 중 1종을 무작위로 골라 안내·판정 |
 | 서버 ID | `wingsItemId`, `sirenItemId`, `lightningArrowItemId` 모두 빈 값 |
 | 날개·기절 연출 | `Assets/_Project/Settings/ItemEffects.asset` |
 | 부양 | 높이 `0.6`m, 상승 `0.7`초, 하강 `0.6`초, 흔들림 진폭 `0.08`m |
@@ -100,7 +100,7 @@ git pull --ff-only origin feature/S15P31A206-144-item-use
 - 자동 회전량 `riverBoostAutoYaw`를 별도 관리해 플레이어 조향과 구분한다. 수면 경사 pitch와 yaw는 한 번의 회전 처리로 적용한다.
 - 빨간 역방향 발판에서도 선수는 하류를 바라보고 배가 후진한다. 180도 반전하지 않는다.
 - 기존 `TryStartRiverBoost`의 추가 인자는 기본값 `0`이다. 기존 3인자 호출은 선수 자동 정렬을 활성화하지 않는다.
-- 속도 배율 `2.25`, 지속 시간 `1.5`초는 기존 설정을 유지했다. 일반 주행·콤보·날개에는 발판 정렬이 적용되지 않는다.
+- 지속 시간 `1.5`초는 유지했다. 속도는 S15P31A206-144 후속에서 배율 `2.25` 대신 고정 목표 속도 `12`m/s로 바꿨다(8절). 일반 주행·콤보·날개에는 발판 정렬이 적용되지 않는다.
 - 관련 파일: `KeyboardRowingBoat.cs`, `RiverBoostPad.cs`, `RiverBoostSettings.cs`, `Assets/_Project/Settings/RiverBoost.asset`.
 - 별도 확인: 비스듬한 진입, 곡선 추종, 좌우 조향, 역방향, 인접 발판 전환, 종료·기절·리스폰 후 일반 조작 복귀.
 
@@ -161,3 +161,46 @@ Unity 배치 실행의 시작 로그에는 `UnityEditor.Search.SearchDatabase`�
 - 새로운 .cs·에셋의 .meta와 씬·프리팹 참조를 함께 관리한다. 다른 담당자의 씬·프리팹 전체를 재생성하지 않는다.
 - 공용 충돌 가능 지점은 보트 물리, `GameRules`, NodleihiFlow, StagePromotion, VisionRaft, Stage01_River다. 다른 브랜치 담당자와 수정 범위를 조율한다.
 - 여기 남긴 미확정 규칙과 테스트 실패를 처리한 뒤 MR 리뷰와 실제 플레이 검증을 거쳐 완료 처리한다.
+
+## 8. 후속 반영 — 2026-11-05 (아이템 연동 확정 규칙 + 부스터 발판 개선)
+
+### 확정 규칙과 구현 (작업 A)
+
+| 항목 | 반영 내용 | 위치 |
+| --- | --- | --- |
+| 사용 모션 | 팀원 2명 모두 `EAGLE`(독수리) → `TryUse(team)`, 가장 오래된 아이템 소비. 클릭 불필요 | `RaceItemEffects.UpdateUseMotion`, `GameRules.itemUseMotion` |
+| 사용 요청 시점 | 아이템 보유 + 두 명 모두 0.5초 노를 안 저으면 3초 팀 요청. 기절·다른 요청·룰렛 중엔 요청하지 않음 | `itemUseIdleSeconds = 0.5`, `itemUseMotionWindowSeconds = 3` |
+| 중복 소비 방지 | 응답 1회 = 요청 소멸. 다음 아이템은 팀이 다시 노를 저은 뒤에만 요청 | `useArmed` |
+| 번개 방어 | 적중마다 5종 중 1종 무작위. 요청·안내·판정 모두 그 1종 | `LightningDefenceCode(team)` |
+| 번개 정지·실패 | 5초 정지(방어 성공 시 즉시 해제), 실패 시 3초 기절(세이렌 초·연출 동일) | `FailDefence`. `lightningMaximumHoldSeconds` 삭제 |
+| 슬롯 정책 | FIFO 유지(선택 사용 미확정). HUD 슬롯 클릭도 개발·키보드용으로 유지 | — |
+| 서버 itemId | 실제 카탈로그 값 없음(`V15__item_motion_catalog.sql`은 테이블만, 시드는 테스트용 `LOCAL4_TEST_ITEM`뿐) → 빈 값 유지 | `GameRules.asset` |
+
+한계: 카메라는 요청 중 그 팀의 노 젓기를 판정하지 않으므로, 아이템을 가진 팀이 노를 쉬면 최대 3초 동안 노 젓기 입력이 막힌다.
+
+### 부스터 발판 (작업 B, 플레이 조정값이며 확정 기획값 아님)
+
+| 항목 | 이전 | 이후 |
+| --- | --- | --- |
+| 속도 | 진입 속도 × 2.25, 정지 시 발동 거부 | 고정 목표 속도 12 m/s(정지·저속·고속 동일, 정지 발동) |
+| 칸 크기(메시·트리거) | 3.2 m | 4.0 m |
+| 같은 구역 좌우 간격 | 0.35 m | 1.2 m |
+| 구역별 패턴(루트 순) | RYRYRYR / Y / Y / Y / YRYR / RYR / YRY | RYYR / Y / Y / Y / RYY / YYR / YYR |
+| 칸 수(전진/역방향) | 20 (11 / 9) | 16 (11 / 5) |
+
+- 가운데 칸은 모두 노랑이다. 중앙 역방향 칸은 중앙선 주행 시 밀려났다가 재진입하는 루프를 만들어 전체 흐름 검사가 시간 초과됐다(첫 시도 `YRY` 패턴에서 확인 후 수정).
+- `RiverBoostRow.lanePattern`이 칸 방향을 저장하고 정리·재정렬 도구가 이를 유지한다. 재정렬을 반복해도 배치·씬이 같게 유지되는 것을 확인했다.
+- 적용 경로: `RiverBoostSetup.ApplyLanePatternsBatch`(프리팹 재생성 → 패턴 → `Normalize` → `Verify`). Transform 배율은 쓰지 않았다.
+
+### 이번 실행 결과 (2026-11-05, Unity 6000.6.7f1 배치, 가짜 입력)
+
+| 검사 | 결과 | 자료 |
+| --- | --- | --- |
+| 발판 물리 `RiverBoostPlaytest` | 50개 통과, 실패 0 | [boost-playtest.txt](reviews/S15P31A206-144/followup-2026-11-05/boost-playtest.txt) |
+| 아이템·발판 `ItemEffectsPlaytest` (실제 Stage01_River) | 110개 통과, 실패 0 | [item-playtest.txt](reviews/S15P31A206-144/followup-2026-11-05/item-playtest.txt) |
+| Bootstrap 전체 흐름 (획득 시 독수리 안내·이후 안내 숨김·슬롯 아이콘 검사 포함) | 307개 통과, 실패 0 | [flow-smoke.txt](reviews/S15P31A206-144/followup-2026-11-05/flow-smoke.txt) |
+| 배치 검증 | 7구역 수면 간격 0.06 m, 강둑 최소 여유 1.08 m(급류) | [boost-placement.csv](reviews/S15P31A206-144/followup-2026-11-05/boost-placement.csv), [캡처](reviews/S15P31A206-144/followup-2026-11-05/boost-row-455m-live.png) |
+| 순수 C# 모션 검사 | **미실행** — 이 PC에 .NET SDK 없음 | — |
+| 실카메라 4인 / Windows Player | **미검증** | — |
+
+배치 Unity 실행 중 Mono 크래시(exit 127)가 3회 간헐적으로 발생했고, 같은 명령 재실행 시 정상 종료됐다. 원인은 조사하지 않았다.

@@ -50,6 +50,7 @@ namespace Noddsay.Nodleihi.Editor
         private static CrocodileEncounter trackedCrocodile;
         private static RaceItemEffects trackedItems;
         private static int itemUsesSeen, itemCountersSeen, itemStrikesSeen, itemConsumeMismatches, wingsMovingFrames, itemLightningSeen;
+        private static int itemHintFrames, itemIconFrames, itemIconMisses, useGuideLeaks;
         private static readonly float[] nextItemUse = new float[2];
         private static readonly int[] countBeforeUse = new int[2];
         private static readonly CrocodileTeamState[] crocPrevState = new CrocodileTeamState[2];
@@ -97,6 +98,7 @@ namespace Noddsay.Nodleihi.Editor
             passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
             crocClapsSeen = crocHoldsSeen = crocEscapesSeen = crocCrossInterference = crocHoldMismatches = crocHudMisses = 0; crocMaxHeldDrift = 0f; trackedCrocodile = null;
             itemUsesSeen = itemCountersSeen = itemStrikesSeen = itemConsumeMismatches = wingsMovingFrames = itemLightningSeen = 0; TrackItems(null);
+            itemHintFrames = itemIconFrames = itemIconMisses = useGuideLeaks = 0;
             expectedHomeAmbient = RenderSettings.ambientSkyColor;
             stageLightingCaptured = false;
             SceneManager.activeSceneChanged -= CaptureStageLighting;
@@ -314,6 +316,9 @@ namespace Noddsay.Nodleihi.Editor
                         }
                         Check(itemUsesSeen > 0, "items were spent through the HUD slots and applied by the stage (" + itemUsesSeen + " uses, " + itemStrikesSeen + " hits)");
                         Check(itemConsumeMismatches == 0, "every accepted use removed exactly one item from that team's inventory");
+                        Check(itemHintFrames > 0, "a pickup shows the use-motion (EAGLE) hint (" + itemHintFrames + " frames)");
+                        Check(useGuideLeaks == 0, "later use-motion requests are recognised without showing the guide (" + useGuideLeaks + " leaks)");
+                        Check(itemIconFrames > 0 && itemIconMisses == 0, "held items show their icons in the HUD slots (" + itemIconFrames + " frames, " + itemIconMisses + " misses)");
                         Check(itemLightningSeen == 0 || itemCountersSeen > 0, "lightning hits were defended through the router (" + itemCountersSeen + " of " + itemLightningSeen + ")");
                         Check(Stage.Items != null && !Stage.Items.IsLightningStruck(0) && !Stage.Items.IsLightningStruck(1), "no team stays struck once the race is over");
                         Check(!Stage.Boat(0).IsWingsGranted && !Stage.Boat(1).IsWingsGranted && !Stage.Boat(0).IsDazed && !Stage.Boat(1).IsDazed, "wings and item stuns are cleared at the finish");
@@ -359,6 +364,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (boat.HasFinished) continue;
                 var inventory = Stage.Inventory(team);
                 if (inventory != null && inventory.LastAwardedAt > raceStartedAt && inventory.LastAwardedAt > lastLog) pickupsSeen++;
+                ProbeItemHud(team, inventory);
                 if (Stage.Crocodile != null && DriveCrocodile(Stage.Crocodile, team, boat)) continue; // in the jaws: claps answer the requests, rowing must be ignored
                 if (DriveItems(team, boat, inventory)) continue; // struck by lightning: the defence answers the team request, rowing is refused
                 if (passage != null && passage.IsPassing(team))
@@ -422,7 +428,25 @@ namespace Noddsay.Nodleihi.Editor
             return true;
         }
 
-        /// <summary>Item autopilot: spends a held item through the real HUD slot, answers a lightning defence with the first allowed team motion.</summary>
+        /// <summary>Item HUD probe: the pickup hint of the guide overlay, silent use requests, and the slot icon of a held item.</summary>
+        private static void ProbeItemHud(int team, ItemInventory inventory)
+        {
+            if (inventory == null || flow.Current != NodleihiPage.Race) return;
+            var guide = flow.raceMotionGuide && team < flow.raceMotionGuide.teams.Length ? flow.raceMotionGuide.teams[team] : null;
+            bool eagle = guide && guide.HasPrompt && guide.Motion == MotionCode.Eagle;
+            float sinceAward = Time.time - inventory.LastAwardedAt;
+            var items = Stage.Items;
+            bool hint = flow.raceMotionGuide && flow.raceMotionGuide.IsShowingItemHint(team);
+            if (eagle && hint && inventory.LastAwardedAt > raceStartedAt) itemHintFrames++;
+            if (eagle && !hint && items != null && items.UseRequest(team) > 0) useGuideLeaks++;
+            if (inventory.Count == 0) return;
+            var icon = flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_0").transform.Find("Icon");
+            var image = icon ? icon.GetComponent<UnityEngine.UI.Image>() : null;
+            if (image && image.enabled && image.sprite != null) itemIconFrames++;
+            else if (sinceAward >= .2f) itemIconMisses++; // the HUD may refresh a frame after the award
+        }
+
+        /// <summary>Item autopilot: spends a held item through the real HUD slot, answers a lightning defence with the one team motion that hit asked for.</summary>
         private static bool DriveItems(int team, KeyboardRowingBoat boat, ItemInventory inventory)
         {
             var items = Stage.Items;
@@ -430,9 +454,9 @@ namespace Noddsay.Nodleihi.Editor
             if (boat.IsWingsActive && boat.Speed > 3f) wingsMovingFrames++;
             if (items.IsLightningStruck(team))
             {
-                if (items.LightningRequest(team) > 0 && Time.time >= nextItemUse[team] && flow.rules && flow.rules.LightningDefenseMotions.Length > 0)
+                if (items.LightningRequest(team) > 0 && Time.time >= nextItemUse[team])
                 {
-                    var code = flow.rules.LightningDefenseMotions[0];
+                    var code = items.LightningDefenceCode(team); // only the one motion this hit asked for defends
                     Fake.Input.DetectGesture(team * 2 + 1, code); Fake.Input.DetectGesture(team * 2 + 2, code);
                     nextItemUse[team] = Time.time + .45f;
                 }

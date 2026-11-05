@@ -478,7 +478,7 @@ namespace Noddsay.Nodleihi
         private void RefreshCallout(int t, RaceSession race, float finish)
         {
             string text = finish >= 0f ? "도착! " + NodleihiSession.TimeText(finish)
-                : crocodileHeldText[t] ?? (subscribedItems != null && subscribedItems.IsLightningStruck(t) ? "번개에 맞았어요! 둘이 함께 방어 동작"
+                : crocodileHeldText[t] ?? (subscribedItems != null && subscribedItems.IsLightningStruck(t) ? "번개에 맞았어요! 안내된 방어 동작을 둘이 함께"
                 : race.GraceRemaining > 0f ? "완주까지 " + Mathf.CeilToInt(race.GraceRemaining) + "초"
                 : Time.unscaledTime <= calloutUntil[t] ? transientCallout[t] ?? "" : "");
             Set(NodleihiPage.Race, "Callout" + t, text);
@@ -495,7 +495,22 @@ namespace Noddsay.Nodleihi
             crocodileHeldText[team] = croc != null && croc.State(team) == CrocodileTeamState.Held
                 ? "악어에게 잡혔어요! 둘 다 악어 박수 " + croc.Claps(team) + "/" + croc.Required : null;
         }
-        private static string ItemName(RaceItemType item) => (int)item >= 0 && (int)item < ItemNames.Length ? ItemNames[(int)item] : "—";
+        private Sprite ItemIcon(RaceItemType item) => item == RaceItemType.Wings ? wingsItemIcon : item == RaceItemType.Siren ? sirenItemIcon
+            : item == RaceItemType.LightningArrow ? lightningArrowItemIcon : null;
+        /// <summary>The icon image of a race item slot, added once under the slot button (no raycast, inset from the frame).</summary>
+        private static UnityEngine.UI.Image SlotIcon(Button slot)
+        {
+            var existing = slot.transform.Find("Icon");
+            if (existing) return existing.GetComponent<UnityEngine.UI.Image>();
+            var rect = new GameObject("Icon", typeof(RectTransform), typeof(UnityEngine.UI.Image)).GetComponent<RectTransform>();
+            rect.SetParent(slot.transform, false);
+            rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(4f, 4f); rect.offsetMax = new Vector2(-4f, -4f);
+            var image = rect.GetComponent<UnityEngine.UI.Image>();
+            image.preserveAspect = true; image.raycastTarget = false; image.enabled = false;
+            return image;
+        }
+        private static string ItemName(RaceItemType item) =>(int)item >= 0 && (int)item < ItemNames.Length ? ItemNames[(int)item] : "—";
         private void UpdateRace()
         {
             var race = Race; var root = Stage;
@@ -515,9 +530,14 @@ namespace Noddsay.Nodleihi
                 for (int s = 0; s < RaceItems.MaximumHeld; s++)
                 {
                     bool held = inventory != null && s < inventory.Count;
-                    string label = inventory == null ? "—" : held ? ItemName(inventory.ItemAt(s)) : inventory.IsRouletteRolling && s == inventory.Count ? "룰렛…" : "—";
-                    Set(NodleihiPage.Race, "Item" + t + "_" + s + "/Label", label);
                     var slot = raceItemSlots[t * RaceItems.MaximumHeld + s];
+                    // A held item shows its icon; the name stays as the fallback when no icon is assigned.
+                    Sprite icon = held ? ItemIcon(inventory.ItemAt(s)) : null;
+                    var image = SlotIcon(slot);
+                    if (image.sprite != icon) image.sprite = icon;
+                    if (image.enabled != (icon != null)) image.enabled = icon != null;
+                    string label = inventory == null ? "—" : held ? (icon != null ? "" : ItemName(inventory.ItemAt(s))) : inventory.IsRouletteRolling && s == inventory.Count ? "룰렛…" : "—";
+                    Set(NodleihiPage.Race, "Item" + t + "_" + s + "/Label", label);
                     if (slot.interactable != (held && usable)) slot.interactable = held && usable;
                 }
                 if (inventory != null && inventory.LastAwardedAt > lastAwardShown[t]) { lastAwardShown[t] = inventory.LastAwardedAt; Callout(t, "아이템 획득: " + ItemName(inventory.LastAwardedItem), 2f); }

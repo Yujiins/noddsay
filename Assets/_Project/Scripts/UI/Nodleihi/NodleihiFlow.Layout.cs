@@ -16,6 +16,8 @@ namespace Noddsay.Nodleihi
         public TMP_FontAsset bodyFont, titleFont;
         public Sprite menuBackground, titleBackground, gameLogo, teamLogo;
         public Sprite soundOnIcon, soundOffIcon, settingsIcon;
+        [Tooltip("Race HUD item slot icons (Art/UI/Items).")]
+        public Sprite wingsItemIcon, sirenItemIcon, lightningArrowItemIcon;
         public NodleihiCharacter[] characters;
         public GameObject sharedVictoryTrophy;
         [Tooltip("Race raft prefab whose hull and paddles the title/result presentations copy (no physics). The stage scene owns the real rafts.")]

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Noddsay.Core;
 using Noddsay.Motion;
 using UnityEngine;
@@ -6,13 +7,16 @@ using UnityEngine;
 namespace Noddsay.Gameplay
 {
     /// <summary>
-    /// Item use of a race stage: the use input (HUD slot, later a USE motion) asks here, this component checks the state,
-    /// applies the effect through the boats and only then spends the oldest held item of <see cref="ItemInventory"/>.
+    /// Item use of a race stage: the use inputs (HUD slot, and the team use motion requested here) ask here, this component checks the
+    /// state, applies the effect through the boats and only then spends the oldest held item of <see cref="ItemInventory"/>.
+    /// Use motion: a team that holds an item and has not rowed for <see cref="GameRules.ItemUseIdleSeconds"/> is asked for
+    /// <see cref="GameRules.ItemUseMotion"/> (team request: both rowers); the answer calls <see cref="TryUse"/>, and the team must row
+    /// again before it is asked for the next item, so one held pose never spends two items.
     /// Wings: the own boat cruises (<see cref="KeyboardRowingBoat.TryStartWings"/>). Siren: the other boat is stunned
-    /// (<see cref="KeyboardRowingBoat.ApplyStun"/>). Lightning arrow: the other boat is stunned until its two rowers answer a
-    /// team defence request issued through the stage <see cref="VisionInputRouter"/> (any allowed motion of the rules), or
-    /// until the rules' safety release. Timing and request ids are validated here; the pure bookkeeping is
-    /// <see cref="LightningDefense"/>. Presentation (HUD text, wings model, daze stars) only observes the resulting state.
+    /// (<see cref="KeyboardRowingBoat.ApplyStun"/>). Lightning arrow: the other boat is stopped for the rules' defence time and asked
+    /// for ONE team motion picked at random from the rules; that motion frees it at once, otherwise a stun of the siren's length
+    /// follows. Timing and request ids are validated here; the pure bookkeeping is <see cref="LightningDefense"/>.
+    /// Presentation (HUD text, wings model, daze stars) only observes the resulting state.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-110)]
     public sealed class RaceItemEffects : MonoBehaviour
@@ -28,6 +32,14 @@ namespace Noddsay.Gameplay
         private readonly Action[] restartHandlers = new Action[LightningDefense.TeamCount];
         private readonly KeyboardRowingBoat[] subscribedBoats = new KeyboardRowingBoat[LightningDefense.TeamCount];
         private VisionInputRouter subscribedRouter;
+        // Lightning: the one motion this hit asks for, and when the defence time ends.
+        private readonly MotionCode[] defenceCode = new MotionCode[LightningDefense.TeamCount];
+        private readonly float[] defendUntil = new float[LightningDefense.TeamCount];
+        // Use motion: pending request id, last frame a rower rowed, whether the team rowed since the last answered use request.
+        private readonly int[] useRequests = new int[LightningDefense.TeamCount];
+        private readonly float[] lastRowingAt = new float[LightningDefense.TeamCount], useRetryAt = new float[LightningDefense.TeamCount];
+        private readonly bool[] useArmed = { true, true };
+        private readonly List<MotionRequest> pendingScratch = new List<MotionRequest>();
 
         /// <summary>A team spent an item and its effect was applied: team index and item.</summary>
         public event Action<int, RaceItemType> Used;
@@ -43,6 +55,12 @@ namespace Noddsay.Gameplay
         public bool IsLightningStruck(int team) => lightning.IsStruck(team);
         /// <summary>Pending defence request id of a struck team (0 = none right now).</summary>
         public int LightningRequest(int team) => lightning.Request(team);
+        /// <summary>The one defence motion the current hit of a team asks for (meaningful while <see cref="IsLightningStruck"/>).</summary>
+        public MotionCode LightningDefenceCode(int team) => ValidTeam(team) ? defenceCode[team] : default;
+        /// <summary>Seconds left to defend the current hit before the failure stun (0 when not struck).</summary>
+        public float LightningDefenceSecondsRemaining(int team) => IsLightningStruck(team) ? Mathf.Max(0f, defendUntil[team] - Time.time) : 0f;
+        /// <summary>Pending use-motion request id of a team (0 = none right now).</summary>
+        public int UseRequest(int team) => ValidTeam(team) ? useRequests[team] : 0;
         /// <summary>Successful uses / counters of a team since the race began (HUD, tests).</summary>
         public int UseCount(int team) => team >= 0 && team < uses.Length ? uses[team] : 0;
         public int CounterCount(int team) => team >= 0 && team < counters.Length ? counters[team] : 0;
@@ -53,6 +71,7 @@ namespace Noddsay.Gameplay
         private VisionInputRouter Router => stage != null ? stage.Router : null;
         private ItemInventory Inventory(int team) => stage != null ? stage.Inventory(team) : null;
         private static int Other(int team) => 1 - team;
+        private static bool ValidTeam(int team) => team >= 0 && team < LightningDefense.TeamCount;
 
         public void Configure(RaceStageRoot stageRoot, GameRules gameRules) { stage = stageRoot; rules = gameRules; }
 
@@ -180,13 +199,28 @@ namespace Noddsay.Gameplay
             if (other.IsCrocodileHeld || other.IsEscapeHeld) { refusal = "상대 팀이 다른 동작 중이에요"; return false; }
             var codes = rulesAsset.LightningDefenseMotions;
             if (codes == null || codes.Length == 0) { refusal = "방어 모션 규칙이 없어요"; return false; }
-            float hold = rulesAsset.LightningMaximumHoldSeconds > 0f ? rulesAsset.LightningMaximumHoldSeconds : float.PositiveInfinity;
-            if (!lightning.Strike(target) || !other.ApplyStun(KeyboardRowingBoat.StunSource.LightningArrow, hold)) { lightning.Release(target); return false; }
+            // Held until this component ends it: defended, the defence time ran out (failure stun), reset or finish.
+            if (!lightning.Strike(target) || !other.ApplyStun(KeyboardRowingBoat.StunSource.LightningArrow, float.PositiveInfinity)) { lightning.Release(target); return false; }
+            defenceCode[target] = codes[UnityEngine.Random.Range(0, codes.Length)];
+            defendUntil[target] = Time.time + rulesAsset.LightningDefenseWindowSeconds;
             retryAt[target] = 0f;
+            CancelUseRequest(target); // the defence prompt owns that team's rowers now
             EnsureRequest(target);
             Struck?.Invoke(target, RaceItemType.LightningArrow);
-            Notice?.Invoke(target, "번개 화살에 맞았어요! 둘이 함께 방어 동작!");
+            Notice?.Invoke(target, "번개 화살에 맞았어요! " + Mathf.CeilToInt(rulesAsset.LightningDefenseWindowSeconds) + "초 안에 둘이 함께 방어 동작!");
             return true;
+        }
+
+        /// <summary>The defence time ran out undefended: the hit ends and a stun of the siren's length follows (same daze and input limits).</summary>
+        private void FailDefence(int team, KeyboardRowingBoat boat)
+        {
+            CancelRequest(team);
+            lightning.Release(team);
+            var rulesAsset = Rules;
+            float seconds = rulesAsset != null ? rulesAsset.SirenStunSeconds : 3f;
+            boat.ClearStun(KeyboardRowingBoat.StunSource.LightningArrow);
+            boat.ApplyStun(KeyboardRowingBoat.StunSource.LightningArrow, seconds);
+            Notice?.Invoke(team, "방어 실패! " + Mathf.CeilToInt(seconds) + "초 기절");
         }
 
         private void Update()
@@ -194,21 +228,26 @@ namespace Noddsay.Gameplay
             var race = Race;
             if (race == null || !race.IsRacing)
             {
-                if (lightning.AnyStruck) ResetAll(); // countdown, finish, abort: nothing stays struck or requested
+                if (lightning.AnyStruck || useRequests[0] > 0 || useRequests[1] > 0) ResetAll(); // countdown, finish, abort: nothing stays struck or requested
                 return;
             }
             if (subscribedRouter != Router) Subscribe(); // stage wired after enable (editor playtest)
             for (int team = 0; team < LightningDefense.TeamCount; team++)
             {
+                UpdateUseMotion(team);
                 if (!lightning.IsStruck(team)) continue;
                 var boat = stage.Boat(team);
-                // The safety release ran out, the team finished, or the boat was reset: the arrow no longer holds the team.
+                // The team finished or the boat was reset: the arrow no longer holds the team.
                 if (boat == null || boat.HasFinished || !boat.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow)) { Release(team, false); continue; }
+                if (Time.time >= defendUntil[team]) { FailDefence(team, boat); continue; }
                 EnsureRequest(team);
             }
         }
 
-        /// <summary>Asks the struck team for one defence motion (team request: both rowers, any allowed code) while it has no live request.</summary>
+        /// <summary>
+        /// Asks the struck team for its one defence motion (team request: both rowers) while it has no live request, for the rest of the
+        /// defence time only.
+        /// </summary>
         private void EnsureRequest(int team)
         {
             var router = Router; var rulesAsset = Rules;
@@ -217,30 +256,112 @@ namespace Noddsay.Gameplay
             // A source or round change drops requests without a callback: forget ours and ask again.
             if (pending > 0 && !router.IsRequestPending(pending)) { lightning.ClearRequest(team); retryAt[team] = Time.time + rulesAsset.LightningRetryDelaySeconds; }
             if (!lightning.NeedsRequest(team) || Time.time < retryAt[team]) return;
-            var codes = rulesAsset.LightningDefenseMotions;
-            if (codes == null || codes.Length == 0) return;
+            int windowMs = Mathf.FloorToInt((defendUntil[team] - Time.time) * 1000f);
+            if (windowMs < 100) return; // the defence time is over in a moment; the failure follows in Update
             int id = router.AllocateRequestId();
             bool accepted = router.Request(new MotionRequest
             {
-                requestId = id, playerSlot = 0, team = (Team)team, motionCodes = (MotionCode[])codes.Clone(),
-                windowMs = Mathf.RoundToInt(rulesAsset.LightningDefenseWindowSeconds * 1000f)
+                requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { defenceCode[team] }, windowMs = windowMs
             });
             if (accepted) lightning.SetRequest(team, id);
             else retryAt[team] = Time.time + rulesAsset.LightningRetryDelaySeconds;
         }
 
+        /// <summary>
+        /// Requests the use motion from a resting team that holds an item. Nothing is asked while either rower rows, while another
+        /// motion request targets the team, or before the team rowed again after its last answered use request.
+        /// </summary>
+        private void UpdateUseMotion(int team)
+        {
+            var router = Router; var rulesAsset = Rules;
+            if (router == null || rulesAsset == null) return;
+            if (useRequests[team] > 0 && !router.IsRequestPending(useRequests[team])) useRequests[team] = 0; // dropped without a callback
+            if (router.DisplayedInput(router.Player(team * 2)) != AppliedInput.None || router.DisplayedInput(router.Player(team * 2 + 1)) != AppliedInput.None)
+            {
+                lastRowingAt[team] = Time.time;
+                useArmed[team] = true;
+            }
+            var boat = stage.Boat(team);
+            var inventory = Inventory(team);
+            bool wanted = CanUse(team) && inventory != null && !inventory.IsRouletteRolling && !lightning.IsStruck(team)
+                && boat != null && !boat.IsStunned && router.HasSource && router.Round == RoundState.Start;
+            if (useRequests[team] > 0)
+            {
+                if (!wanted || OtherRequestTargets(router, team)) CancelUseRequest(team);
+                return;
+            }
+            if (!wanted || !useArmed[team] || Time.time < useRetryAt[team] || Time.time - lastRowingAt[team] < rulesAsset.ItemUseIdleSeconds) return;
+            if (OtherRequestTargets(router, team)) return;
+            int id = router.AllocateRequestId();
+            // Set before asking: a source may answer synchronously inside Request.
+            useRequests[team] = id;
+            bool accepted = router.Request(new MotionRequest
+            {
+                requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { rulesAsset.ItemUseMotion },
+                windowMs = Mathf.RoundToInt(rulesAsset.ItemUseMotionWindowSeconds * 1000f)
+            });
+            if (!accepted)
+            {
+                if (useRequests[team] == id) useRequests[team] = 0;
+                useRetryAt[team] = Time.time + rulesAsset.ItemUseIdleSeconds;
+            }
+        }
+
+        /// <summary>Whether a pending request other than the team's own use request targets one of its rowers (obstacle, escape, defence).</summary>
+        private bool OtherRequestTargets(VisionInputRouter router, int team)
+        {
+            router.CopyPendingRequestsTo(pendingScratch);
+            foreach (var r in pendingScratch)
+            {
+                if (r.requestId == useRequests[team]) continue;
+                if (r.playerSlot > 0 ? (r.playerSlot - 1) / 2 == team : (int)r.team == team) return true;
+            }
+            return false;
+        }
+
+        private void CancelUseRequest(int team)
+        {
+            int id = useRequests[team];
+            useRequests[team] = 0;
+            var router = Router;
+            if (id > 0 && router != null) router.Cancel(id);
+        }
+
         private void OnGesture(GestureEvent e)
         {
             if (e == null) return;
-            var rulesAsset = Rules;
-            int team = lightning.Accept(e.requestId, e.motionCode, e.playerSlot, e.team, rulesAsset != null ? rulesAsset.LightningDefenseMotions : null);
-            if (team < 0) return; // not ours, wrong team, wrong code, stale or duplicate: never counts
-            Release(team, true);
+            for (int t = 0; t < LightningDefense.TeamCount; t++)
+            {
+                if (useRequests[t] <= 0 || useRequests[t] != e.requestId) continue;
+                // The request is consumed by any answer; only the team result of the use motion spends an item.
+                useRequests[t] = 0;
+                var rulesAsset = Rules;
+                if (rulesAsset != null) useRetryAt[t] = Time.time + rulesAsset.ItemUseIdleSeconds;
+                if (e.playerSlot != 0 || (int)e.team != t || rulesAsset == null || e.motionCode != rulesAsset.ItemUseMotion) return;
+                useArmed[t] = false; // the pose may still be held: the team rows before the next item is asked for
+                TryUse(t);
+                return;
+            }
+            for (int t = 0; t < LightningDefense.TeamCount; t++)
+            {
+                if (!lightning.IsStruck(t) || lightning.Request(t) != e.requestId) continue;
+                // Only the one motion this hit asked for defends; any other answer, team or slot never counts.
+                int team = lightning.Accept(e.requestId, e.motionCode, e.playerSlot, e.team, new[] { defenceCode[t] });
+                if (team >= 0) Release(team, true);
+                return;
+            }
         }
 
         private void OnRequestExpired(int requestId)
         {
             var rulesAsset = Rules;
+            for (int t = 0; t < LightningDefense.TeamCount; t++)
+                if (useRequests[t] > 0 && useRequests[t] == requestId)
+                {
+                    useRequests[t] = 0;
+                    useRetryAt[t] = Time.time + (rulesAsset != null ? rulesAsset.ItemUseIdleSeconds : .5f);
+                    return;
+                }
             if (lightning.Expire(requestId, out int team)) retryAt[team] = Time.time + (rulesAsset != null ? rulesAsset.LightningRetryDelaySeconds : .5f);
         }
 
@@ -270,6 +391,9 @@ namespace Noddsay.Gameplay
         private void OnRestarted(int team)
         {
             CancelRequest(team);
+            CancelUseRequest(team);
+            useArmed[team] = true;
+            lastRowingAt[team] = useRetryAt[team] = 0f;
             lightning.Release(team);
             lastUseAt[team] = -100f;
             uses[team] = counters[team] = 0;
@@ -280,6 +404,8 @@ namespace Noddsay.Gameplay
             for (int team = 0; team < LightningDefense.TeamCount; team++)
             {
                 CancelRequest(team);
+                CancelUseRequest(team);
+                useArmed[team] = true;
                 if (lightning.Release(team))
                 {
                     var boat = stage != null ? stage.Boat(team) : null;

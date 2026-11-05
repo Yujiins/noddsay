@@ -42,7 +42,7 @@ namespace Noddsay.Editor
         private static StunDazeView dazeA, dazeB;
         private static RiverBoostPad gold, red;
         private static float hullOffsetA;
-        private static int usedEvents, struckEvents, counteredEvents, requestId, dazeMeshesBefore;
+        private static int usedEvents, struckEvents, counteredEvents, requestId, dazeMeshesBefore, heldBeforeMotion, usedBeforeMotion;
         private static readonly List<Transform> liftedA = new List<Transform>();
         private static readonly List<Vector3> restA = new List<Vector3>();
         private static readonly List<MotionRequest> pending = new List<MotionRequest>();
@@ -364,16 +364,26 @@ namespace Noddsay.Editor
                     Grant(0, RaceItemType.LightningArrow);
                     Check(items.TryUse(0) && usedEvents == 3 && items.IsLightningStruck(1) && b.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow) && struckEvents == 2,
                         "A-5 lightning use: the other team is struck and stunned");
+                    Check(b.IsStunned && !b.TryStroke(KeyboardRowingBoat.OarSide.Left), "A-5 the struck team is stopped during the defence time");
                     requestId = items.LightningRequest(1);
+                    var code = items.LightningDefenceCode(1);
                     router.CopyPendingRequestsTo(pending);
                     var request = pending.FirstOrDefault(r => r.requestId == requestId);
-                    Check(request != null && request.playerSlot == 0 && request.team == Team.B && request.motionCodes.SequenceEqual(rules.LightningDefenseMotions)
-                        && request.windowMs == Mathf.RoundToInt(rules.LightningDefenseWindowSeconds * 1000f), "A-5 a team defence request with the allowed motions is pending for the struck team");
-                    var code = rules.LightningDefenseMotions[0];
+                    Check(rules.LightningDefenseMotions.Contains(code), $"A-5 the asked defence ({code}) is one of the allowed motions");
+                    Check(request != null && request.playerSlot == 0 && request.team == Team.B && request.motionCodes.Length == 1 && request.motionCodes[0] == code
+                        && request.windowMs > 0 && request.windowMs <= Mathf.RoundToInt(rules.LightningDefenseWindowSeconds * 1000f),
+                        "A-5 the team request (and so the guide) asks for exactly the one picked motion within the defence time");
                     fake.Input.DetectGesture(1, code); fake.Input.DetectGesture(2, code);
                     Check(items.IsLightningStruck(1) && items.LightningRequest(1) == requestId, "A-5 the attacking team's motions cannot defend the struck team");
                     fake.Input.DetectGesture(3, MotionCode.Bow); fake.Input.DetectGesture(4, MotionCode.Bow);
                     Check(items.IsLightningStruck(1) && items.LightningRequest(1) == requestId, "A-5 a motion outside the allowed defences does not free the team");
+                    var unpicked = rules.LightningDefenseMotions.Where(c => c != code).ToArray();
+                    if (unpicked.Length > 0)
+                    {
+                        fake.Input.DetectGesture(3, unpicked[0]); fake.Input.DetectGesture(4, unpicked[0]);
+                        Check(items.IsLightningStruck(1) && items.LightningRequest(1) == requestId && counteredEvents == 0,
+                            $"A-5 another allowed defence ({unpicked[0]}) that was not asked for does not free the team");
+                    }
                     fake.Input.DetectGesture(3, code);
                     Check(items.IsLightningStruck(1) && !b.TryStroke(KeyboardRowingBoat.OarSide.Left), "A-5 one rower alone does not defend; the struck team still cannot row");
                     fake.Input.DetectGesture(4, code);
@@ -386,20 +396,60 @@ namespace Noddsay.Editor
                     Grant(0, RaceItemType.LightningArrow);
                     Check(items.TryUse(0) && items.IsLightningStruck(1), "A-5 a second arrow strikes again");
                     strikeAt = Time.time; requestId = items.LightningRequest(1);
-                    due = Time.time + rules.LightningDefenseWindowSeconds + rules.LightningRetryDelaySeconds + .7f; stage++; break;
+                    due = strikeAt + rules.LightningDefenseWindowSeconds - .6f; stage++; break;
                 case 11:
-                    int renewed = items.LightningRequest(1);
-                    Check(items.IsLightningStruck(1) && renewed > 0 && renewed != requestId && router.IsRequestPending(renewed) && !router.IsRequestPending(requestId),
-                        "A-5 an expired defence request is asked again while the hit lasts");
-                    if (rules.LightningMaximumHoldSeconds <= 0f) { Note("no safety release configured; skipping the timeout check"); Release1(); due = Time.time + .2f; stage = 13; break; }
-                    due = strikeAt + rules.LightningMaximumHoldSeconds + .6f; stage++; break;
+                    Check(items.IsLightningStruck(1) && b.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow) && b.IsStunned && counteredEvents == 1,
+                        "A-5 an undefended team stays stopped until the defence time ends");
+                    Check(items.LightningDefenceSecondsRemaining(1) > 0f && items.LightningDefenceSecondsRemaining(1) < 1f, "A-5 the defence time counts down from the strike");
+                    due = strikeAt + rules.LightningDefenseWindowSeconds + .3f; stage++; break;
                 case 12:
-                    Check(!items.IsLightningStruck(1) && !b.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow) && counteredEvents == 1 && items.LightningRequest(1) == 0,
-                        "A-5 the safety release frees an undefended team without counting a defence");
+                    Check(!items.IsLightningStruck(1) && items.LightningRequest(1) == 0 && counteredEvents == 1, "A-5 the defence time ended without counting a defence");
+                    Check(b.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow) && b.IsDazed && !b.TryStroke(KeyboardRowingBoat.OarSide.Left),
+                        "A-5 failing to defend stuns the team (daze, no rowing) like the siren");
                     router.CopyPendingRequestsTo(pending);
-                    Check(!pending.Any(r => r.playerSlot == 0 && r.team == Team.B), "A-5 no defence request remains after the release");
-                    due = Time.time + rules.ItemUseCooldownSeconds + .2f; stage++; break;
+                    Check(!pending.Any(r => r.playerSlot == 0 && r.team == Team.B), "A-5 no defence request remains after the defence time");
+                    due = strikeAt + rules.LightningDefenseWindowSeconds + rules.SirenStunSeconds - .4f; stage++; break;
                 case 13:
+                    Check(b.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow), "A-5 the failure stun still runs just before the siren's seconds end");
+                    due = strikeAt + rules.LightningDefenseWindowSeconds + rules.SirenStunSeconds + .4f; stage++; break;
+                case 14:
+                    Check(!b.IsStunned && !b.IsDazed && b.TryStroke(KeyboardRowingBoat.OarSide.Left), "A-5 the failure stun ends after the siren's seconds and rowing returns");
+                    // A-1 use motion: both rowers' use pose spends the oldest item; nothing is clicked.
+                    Place(a, quietStart); Place(b, quietStart + 8f);
+                    Grant(0, RaceItemType.Wings); Grant(0, RaceItemType.Siren);
+                    heldBeforeMotion = Inventory(0).Count; usedBeforeMotion = usedEvents;
+                    due = Time.time + rules.ItemUseIdleSeconds + .4f; stage++; break;
+                case 15:
+                    requestId = items.UseRequest(0);
+                    router.CopyPendingRequestsTo(pending);
+                    var use = pending.FirstOrDefault(r => r.requestId == requestId);
+                    Check(use != null && use.playerSlot == 0 && use.team == Team.A && use.motionCodes.Length == 1 && use.motionCodes[0] == rules.ItemUseMotion
+                        && use.windowMs == Mathf.RoundToInt(rules.ItemUseMotionWindowSeconds * 1000f), "A-1 a resting team holding an item is asked for the team use motion");
+                    fake.Input.DetectGesture(1, MotionCode.Peek); fake.Input.DetectGesture(2, MotionCode.Peek);
+                    Check(usedEvents == usedBeforeMotion && Inventory(0).Count == heldBeforeMotion, "A-1 another motion does not use an item");
+                    fake.Input.DetectGesture(1, rules.ItemUseMotion);
+                    Check(usedEvents == usedBeforeMotion && Inventory(0).Count == heldBeforeMotion && router.IsRequestPending(requestId), "A-1 one rower's use motion alone uses nothing");
+                    fake.Input.DetectGesture(2, rules.ItemUseMotion);
+                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1 && a.IsWingsGranted && items.NextItem(0) == RaceItemType.Siren
+                        && !router.IsRequestPending(requestId), "A-1 both rowers' use motion spends exactly the oldest item once through TryUse");
+                    fake.Input.DetectGesture(1, rules.ItemUseMotion); fake.Input.DetectGesture(2, rules.ItemUseMotion);
+                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1, "A-1 a repeated use-motion event spends nothing more");
+                    a.StopWings(); Place(a, quietStart); // the flight was checked above; keep the team resting in the quiet stretch, clear of team B
+                    due = Time.time + rules.ItemUseIdleSeconds + rules.ItemUseCooldownSeconds + .6f; stage++; break;
+                case 16:
+                    Check(items.UseRequest(0) == 0 && usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1,
+                        "A-1 a held pose is not asked again until the team rows: the next item is kept");
+                    router.ReportApplied(0, AppliedInput.Forward, false); // what the boat driver reports for a real stroke
+                    due = Time.time + 1.2f + rules.ItemUseIdleSeconds; stage++; break;
+                case 17:
+                    requestId = items.UseRequest(0);
+                    if (requestId <= 0) { router.CopyPendingRequestsTo(pending); Note($"no use request: stunned={a.IsStunned}, wings={a.IsWingsGranted}, next={items.NextItem(0)}, pending={string.Join(",", pending.Select(r => r.requestId + ":" + r.playerSlot + "/" + r.team + "/" + string.Join("+", r.motionCodes)))}"); }
+                    Check(requestId > 0 && router.IsRequestPending(requestId), "A-1 after rowing and resting again the team is asked for the next item");
+                    fake.Input.DetectGesture(1, rules.ItemUseMotion); fake.Input.DetectGesture(2, rules.ItemUseMotion);
+                    Check(usedEvents == usedBeforeMotion + 2 && Inventory(0).Count == heldBeforeMotion - 2 && b.IsStunnedBy(KeyboardRowingBoat.StunSource.Siren),
+                        "A-1 the second use motion spends the siren once");
+                    due = Time.time + rules.SirenStunSeconds + .3f; stage++; break;
+                case 18:
                     b.SetCrocodileHeld(true);
                     Grant(0, RaceItemType.LightningArrow);
                     Check(!items.TryUse(0) && Inventory(0).Count == 1, "A-5 attacking a crocodile-held team is refused and the arrow is kept");
@@ -412,7 +462,7 @@ namespace Noddsay.Editor
                     Check(pending.Count == 0, "A abort cancels every pending request");
                     Require(race.Begin(), "race restarted for the pad checks");
                     due = Time.time + .3f; stage++; break;
-                case 14:
+                case 19:
                     var pads = Object.FindObjectsByType<RiverBoostPad>(FindObjectsSortMode.None).Where(p => p.Settings != null && p.isActiveAndEnabled).ToArray();
                     gold = pads.Where(p => !p.IsReverse).OrderByDescending(HazardGap).FirstOrDefault();
                     red = pads.Where(p => p.IsReverse).OrderByDescending(HazardGap).FirstOrDefault();
@@ -423,49 +473,49 @@ namespace Noddsay.Editor
                     entryError = YawError(a);
                     Check(entryError > 25f, $"B the entry heading is off the route ({entryError:F1} deg)");
                     due = Time.time + .15f; stage++; break;
-                case 15:
+                case 20:
                     Require(a.IsRiverBoostActive, "B the gold pad boosted the moving hull");
                     boostAt = Time.time;
                     Check(YawError(a) < entryError, $"B alignment already began with the boost ({YawError(a):F1} deg left of {entryError:F1})");
                     due = Time.time + .45f; stage++; break;
-                case 16:
+                case 21:
                     float err1 = YawError(a);
                     Check(a.IsRiverBoostActive && err1 < 8f, $"B the bow turns onto the route within half a second ({err1:F1} deg)");
                     Check(Vector3.Dot(Planar(a).normalized, RouteFlat(a)) > .98f, "B the boosted movement follows the route tangent");
                     sampling = true; lastYaw = a.Body.rotation.eulerAngles.y; maxYawStep = 0f;
                     due = Time.time + .3f; stage++; break;
-                case 17:
+                case 22:
                     sampling = false;
                     Check(maxYawStep < 2.5f, $"B no jitter or runaway rotation while aligned (max {maxYawStep:F2} deg per frame)");
                     Check(YawError(a) < 4f, $"B the aligned heading holds ({YawError(a):F1} deg)");
                     Check(a.TryStroke(KeyboardRowingBoat.OarSide.Left), "B strokes are accepted during the pad boost");
                     due = Time.time + .35f; stage++; break;
-                case 18:
+                case 23:
                     float steer = Vector3.SignedAngle(RouteFlat(a), ForwardFlat(a), Vector3.up);
                     float move = Vector3.SignedAngle(RouteFlat(a), Planar(a), Vector3.up);
                     Check(a.IsRiverBoostActive && Mathf.Abs(steer) > 1f && Mathf.Abs(move) > .5f && Mathf.Sign(steer) == Mathf.Sign(move),
                         $"B paddle steering still turns the hull and the boosted movement (hull {steer:F2}, movement {move:F2} deg)");
                     due = boostAt + gold.Duration + .3f; stage++; break;
-                case 19:
+                case 24:
                     Check(!a.IsRiverBoostActive, "B the pad boost ended after its duration");
                     speedBefore = a.Speed;
                     Check(a.TryStroke(KeyboardRowingBoat.OarSide.Left) && a.TryStroke(KeyboardRowingBoat.OarSide.Right), "B strokes accepted after the boost");
                     due = Time.time + .3f; stage++; break;
-                case 20:
+                case 25:
                     Check(a.Speed > speedBefore + .3f, $"B normal rowing control returns after the boost ({speedBefore:F2} -> {a.Speed:F2} m/s)");
                     PlaceOnPad(a, red, 0f, 4f);
                     due = Time.time + .15f; stage++; break;
-                case 21:
+                case 26:
                     Require(a.IsRiverBoostActive, "B the red pad boosted the hull");
                     due = Time.time + .6f; stage++; break;
-                case 22:
+                case 27:
                     Check(YawError(a) < 10f, $"B on a red pad the bow keeps facing downstream, no 180 flip ({YawError(a):F1} deg)");
                     Check(Vector3.Dot(Planar(a).normalized, RouteFlat(a)) < -.9f, "B the red pad pushes the hull astern along the route");
                     Finish(failed == 0 ? 0 : 1); break;
             }
         }
 
-        private static void Release1() { if (items.IsLightningStruck(1)) { var code = rules.LightningDefenseMotions[0]; fake.Input.DetectGesture(3, code); fake.Input.DetectGesture(4, code); } }
+        private static void Release1() { if (items.IsLightningStruck(1)) { var code = items.LightningDefenceCode(1); fake.Input.DetectGesture(3, code); fake.Input.DetectGesture(4, code); } }
 
         private static float HazardGap(RiverBoostPad pad)
         {

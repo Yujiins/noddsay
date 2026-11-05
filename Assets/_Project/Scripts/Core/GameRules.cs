@@ -43,31 +43,37 @@ namespace Noddsay.Core
         [Header("Race items (use: oldest held item first)")]
         [Tooltip("Repeated use input within this time is ignored, so one click or one gesture spends exactly one item.")]
         [SerializeField, Min(0f)] private float itemUseCooldownSeconds = .4f;
+        [Tooltip("Use motion: both rowers of a team perform this pose together to spend the oldest held item (team request, playerSlot 0).")]
+        [SerializeField] private MotionCode itemUseMotion = MotionCode.Eagle;
+        [Tooltip("A team holding an item is asked for the use motion only after neither rower has rowed for this long; a request pauses that team's rowing input.")]
+        [SerializeField, Min(.1f)] private float itemUseIdleSeconds = .5f;
+        [Tooltip("windowMs of one use-motion request. After it expires the team is asked again once it rests again.")]
+        [SerializeField, Min(1f)] private float itemUseMotionWindowSeconds = 3f;
         [Tooltip("Wings: seconds of automatic cruise during which the team need not row.")]
         [SerializeField, Min(.1f)] private float wingsDurationSeconds = 4f;
         [Tooltip("Wings: cruise speed in metres per second (strokes steer but add no speed).")]
         [SerializeField, Min(.1f)] private float wingsCruiseSpeed = 6.5f;
         [Tooltip("Siren: the other team cannot row for this long. Fixed design value: 3 seconds.")]
         [SerializeField, Min(.1f)] private float sirenStunSeconds = 3f;
-        [Tooltip("Lightning arrow: the struck team is freed by any one of these team motions (both rowers).")]
+        [Tooltip("Lightning arrow: each hit asks the struck team (both rowers) for ONE motion picked at random from this list; only that motion defends.")]
         [SerializeField] private MotionCode[] lightningDefenseMotions = { MotionCode.Hula, MotionCode.Surprise, MotionCode.Patmat, MotionCode.Fusion, MotionCode.Tada };
-        [Tooltip("windowMs of each defence request; it is asked again while the hit lasts.")]
+        [Tooltip("The struck team is stopped this long and may defend within it. Undefended at the end: a stun of the siren's seconds follows.")]
         [SerializeField, Min(1f)] private float lightningDefenseWindowSeconds = 5f;
-        [Tooltip("Safety release of a lightning hit that is never defended, in seconds; 0 = only a defence motion frees the team. Not confirmed by design.")]
-        [SerializeField, Min(0f)] private float lightningMaximumHoldSeconds = 10f;
-        [Tooltip("Pause before the defence is asked again after an expired or refused request.")]
+        [Tooltip("Pause before the defence request is sent again when the router refused it or dropped it inside the defence time.")]
         [SerializeField, Min(0f)] private float lightningRetryDelaySeconds = .5f;
         [Header("Server item catalog ids (GET /items itemId; empty = use and counter are not recorded)")]
         [SerializeField] private string wingsItemId = "";
         [SerializeField] private string sirenItemId = "";
         [SerializeField] private string lightningArrowItemId = "";
         public float ItemUseCooldownSeconds => Mathf.Max(0f, itemUseCooldownSeconds);
+        public MotionCode ItemUseMotion => itemUseMotion;
+        public float ItemUseIdleSeconds => Mathf.Max(.1f, itemUseIdleSeconds);
+        public float ItemUseMotionWindowSeconds => Mathf.Max(1f, itemUseMotionWindowSeconds);
         public float WingsDurationSeconds => Mathf.Max(.1f, wingsDurationSeconds);
         public float WingsCruiseSpeed => Mathf.Max(.1f, wingsCruiseSpeed);
         public float SirenStunSeconds => Mathf.Max(.1f, sirenStunSeconds);
         public MotionCode[] LightningDefenseMotions => lightningDefenseMotions;
         public float LightningDefenseWindowSeconds => Mathf.Max(1f, lightningDefenseWindowSeconds);
-        public float LightningMaximumHoldSeconds => Mathf.Max(0f, lightningMaximumHoldSeconds);
         public float LightningRetryDelaySeconds => Mathf.Max(0f, lightningRetryDelaySeconds);
         public string WingsItemId => wingsItemId ?? "";
         public string SirenItemId => sirenItemId ?? "";

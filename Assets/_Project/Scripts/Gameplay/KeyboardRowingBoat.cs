@@ -559,20 +559,20 @@ namespace Noddsay.Gameplay
         public float RiverBoostSecondsRemaining => Mathf.Max(0f, riverBoostUntil - Time.time);
 
         /// <summary>
-        /// Sample entry speed once. Follow the route for the full duration, with paddle steering relative to the entry heading.
+        /// Drive the hull at the fixed <paramref name="targetSpeed"/> (m/s, not a multiplier) whatever the entry speed, standing still
+        /// included. Follow the route for the full duration, with paddle steering relative to the entry heading; strokes never add speed.
         /// With <paramref name="headingFollowDegreesPerSecond"/> above zero the bow also turns towards the route at that rate while the
         /// boost runs (course pads pass their settings); the steering strokes add on top is kept apart from that alignment.
         /// </summary>
-        public bool TryStartRiverBoost(bool reverse, float speedMultiplier, float duration, float headingFollowDegreesPerSecond = 0f)
+        public bool TryStartRiverBoost(bool reverse, float targetSpeed, float duration, float headingFollowDegreesPerSecond = 0f)
         {
-            if (float.IsNaN(speedMultiplier) || float.IsInfinity(speedMultiplier) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            if (float.IsNaN(targetSpeed) || float.IsInfinity(targetSpeed) || targetSpeed < .1f || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
             if (float.IsNaN(headingFollowDegreesPerSecond) || float.IsInfinity(headingFollowDegreesPerSecond) || headingFollowDegreesPerSecond < 0f) return false;
             if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat) return false;
-            // Crossing to the adjacent colour changes direction without multiplying an active boost again.
+            // Crossing to the adjacent colour changes direction only; the speed and steering reference stay those of the first tile.
             if (!IsRiverBoostActive)
             {
-                riverBoostSpeed = Speed * Mathf.Max(1f, speedMultiplier);
-                if (riverBoostSpeed < .01f) return false;
+                riverBoostSpeed = targetSpeed;
                 riverBoostStartHeading = Body.rotation.eulerAngles.y;
                 riverBoostAutoYaw = 0f;
             }
