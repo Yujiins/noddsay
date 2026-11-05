@@ -6,8 +6,7 @@ import java.util.UUID;
 public final class AuthDtos {
     private AuthDtos() {}
 
-    public record RegisterRequest(String email, String password, String teamName, String displayName) {
-        public RegisterRequest(String email, String password, String teamName) { this(email, password, teamName, null); }
+    public record RegisterRequest(String email, String password, String teamName, String displayName, String signupToken) {
         @Override public String toString() { return "RegisterRequest[redacted]"; }
     }
     public record LoginRequest(String email, String password) {

@@ -23,7 +23,7 @@ Google Cloud → Google Auth Platform → Clients → Create client → **Web ap
 
 1. `GET /api/v1/web/auth/session`으로 시작한다. 미로그인도 200이며 `status=ANONYMOUS`, CSRF 값과 10분 익명 쿠키를 발급한다.
 2. 모든 웹 POST는 같은 origin에서 `X-CSRF-Token`과 쿠키를 보낸다. 브라우저가 Origin을 설정한다. JSON 본문에는 `Content-Type: application/json`을 사용한다.
-3. 이메일 가입은 `/web/auth/register`, 로그인은 `/web/auth/login`. 웹 가입은 즉시 로그인한다. 기존 `/auth/register`는 가입만 하는 종전 계약을 유지한다.
+3. [회원가입 이메일 인증](signup-email-verification.md)에서 받은 `signupToken`을 이메일·비밀번호·표시 이름과 함께 `/web/auth/register`로 보낸다. 웹 가입은 즉시 로그인한다. `/auth/register`도 같은 증표가 필요하며 로그인은 별도다. 기존 계정은 `/web/auth/login`으로 그대로 로그인한다.
 4. 성공 응답의 csrfToken으로 메모리 값을 교체한다. 로그인 시 세션 쿠키와 CSRF가 회전한다. 새로고침 후 session을 다시 조회한다. 쿠키를 JS에서 읽지 않는다.
 5. Google은 `/web/auth/google/start`에 `{"purpose":"LOGIN"}`을 POST하고 authorizationUrl로 현재 창을 이동한다. 성공 시 고정 경로 `/auth/google/complete`로 303 이동하고 완료 페이지에서 session을 조회한다. 콜백 실패는 `/auth/google/complete?error=서버_오류_코드`로 303 이동하며 페이지는 오류 안내를 우선 표시한다.
 6. `REGISTRATION_REQUIRED`이면 registrationEmail을 보여주고 `/web/auth/google/register`에 `{"displayName":"플레이어"}`를 POST한다. Google ID·가입 티켓·Google 토큰을 브라우저가 보관하거나 전달하지 않는다.

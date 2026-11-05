@@ -20,7 +20,8 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiError> api(ApiException error, HttpServletRequest request) {
         var response=ResponseEntity.status(error.status());
-        if(error.status() == 429) response.header("Retry-After","60");
+        if(error.status() == 429) response.header("Retry-After", error.context() == null ? "60"
+                : String.valueOf(error.context().getOrDefault("retryAfterSeconds", 60)));
         return response.body(new ApiError(error.code(), error.getMessage(),
                 (String) request.getAttribute(RequestIdFilter.ATTRIBUTE), error.details(),error.context()));
     }

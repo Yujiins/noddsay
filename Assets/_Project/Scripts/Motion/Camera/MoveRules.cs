@@ -35,7 +35,9 @@ namespace Noddsay.Motion
         public const double PeekX = 0.4, PeekLow = 0.15, PeekAbove = 0.3, PeekStill = 0.15;
         public const double Lean = 0.3;
         public const double UpHigh = 0, UpOut = 0.4, DownLow0 = 0.4, DownLow1 = 1.45, DownOut = 0.5, UpStill = 1.0;
-        public const double BowNose = 0, BowTorso = 1.0;
+        // 숙이기: 코가 어깨선보다 어깨너비 0.3 위까지 와도 인정(2026-11-05 실제 플레이에서 허리만 굽히고 고개를 드는 사람이 안 잡혀 0 → -0.3,
+        //   녹화 요청 채점 숙이기 10/12 → 11/12, 노 젓기 구간에서 숙이기 켜짐 0% 그대로). 몸통/어깨 < 1이 같이 맞아야 한다.
+        public const double BowNose = -0.3, BowTorso = 1.0;
         public const double CrocGap = 0.6, CrocDx = 0.5, CrocHigh = -0.15, CrocLow0 = 0.1, CrocLow1 = 1.15, ShutGap = 0.3, ShutDx = 0.35;
 
         public static BodyPoints Body(PoseLandmark[] lm, double ar)

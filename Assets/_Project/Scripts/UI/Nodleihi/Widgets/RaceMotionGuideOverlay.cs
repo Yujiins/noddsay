@@ -95,7 +95,8 @@ namespace Noddsay.Nodleihi.UI
                         && displayedRequests[team].Contains(request.requestId)) continuesRequest = true;
                 // Reusing the same motion name is not the same encounter. A same-frame cancellation
                 // followed by a fresh request must not inherit a former player's completion badge.
-                if (current[team] != chosen.motion || !continuesRequest) { current[team] = chosen.motion; completed[team] = 0; }
+                bool restartAnimation = current[team] != chosen.motion || !continuesRequest;
+                if (restartAnimation) { current[team] = chosen.motion; completed[team] = 0; }
                 displayedRequests[team].Clear();
                 int pending = 0, tracked = 0;
                 foreach (var request in requests)
@@ -106,7 +107,7 @@ namespace Noddsay.Nodleihi.UI
                 }
                 for (int side = 0; side < 2; side++) if (router.IsRecognized(router.Player(team * 2 + side))) tracked |= 1 << side;
                 completed[team] &= ~pending; // a repeated clap is a new request, not a completed slot
-                view.Present(team, chosen, pending, completed[team], tracked);
+                view.Present(team, chosen, pending, completed[team], tracked, restartAnimation);
             }
         }
 

@@ -46,6 +46,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/game-launches", "/api/v1/web/game-launches/*/approve",
                                 "/api/v1/web/game-launches/*/cancel", "/api/v1/auth/desktop/launches/*/bind", "/api/v1/auth/desktop/launches/*/exchange").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/auth/register", "/api/v1/web/auth/login", "/api/v1/web/auth/logout",
+                                "/api/v1/web/auth/email-verifications", "/api/v1/web/auth/email-verifications/verify",
                                 "/api/v1/web/auth/google/start", "/api/v1/web/auth/google/register", "/api/v1/web/auth/google/link").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/characters").authenticated()

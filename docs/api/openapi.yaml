@@ -28,7 +28,7 @@ x-backend:
     externalHttps: 443
 info:
   title: noddsay 로컬 4인 API
-  version: 0.7.0
+  version: 0.8.0
   description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적 요약만 서버와 통신한다. 방·경기 로그·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
 servers:
 - url: https://api.example.invalid/api/v1
@@ -614,7 +614,7 @@ paths:
       tags:
       - Auth
       summary: 회원가입
-      description: 계정·팀 1:1 생성 제안. 이메일·팀명 중복은 EMAIL_ALREADY_EXISTS. 로그인은 별도.
+      description: 이메일 확인 후 받은 signupToken이 필요하다. 누락·만료·재사용·이메일 불일치는 422 SIGNUP_VERIFICATION_REQUIRED. 중복 이메일은 유효한 증표 확인 후 409 EMAIL_ALREADY_EXISTS. 로그인은 별도.
       security: []
       requestBody:
         required: true
@@ -623,6 +623,7 @@ paths:
             schema:
               $ref: '#/components/schemas/RegisterRequest'
             example:
+              signupToken: su_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
               email: rower@example.com
               password: EXAMPLE_ONLY_password_123!
               displayName: 노젓는팀
@@ -931,12 +932,92 @@ paths:
           $ref: '#/components/responses/Error429'
         '503':
           $ref: '#/components/responses/Error503'
+  /web/auth/email-verifications:
+    post:
+      x-implementation-status: implemented
+      operationId: sendSignupEmail
+      tags: [WebAuth]
+      summary: 가입 이메일 인증번호 발송 또는 재발송
+      description: 이메일당 최소 60초 간격, 1시간 창에 최대 5회. 전체 발송은 기본 한국 시간 하루 300통이며 SMTP 실패도 차감한다. 주소별 제한은 429 EMAIL_RESEND_LIMITED, 하루 전체 소진은 429 EMAIL_DAILY_LIMIT_REACHED와 다음 자정까지의 Retry-After를 반환한다. 거절된 재발송은 기존 번호·증표를 보존한다. 메일 설정·발송 실패는 503 EMAIL_DELIVERY_UNAVAILABLE.
+      security: [{WebSessionCookie: []}]
+      parameters:
+      - {name: Origin, in: header, required: true, schema: {type: string}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+            example: {email: player@example.com}
+      responses:
+        '204':
+          description: SMTP 발송 성공. 응답 본문이 없다.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '413': {$ref: '#/components/responses/Error413'}
+        '415': {$ref: '#/components/responses/Error415'}
+        '422': {$ref: '#/components/responses/Error422'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /web/auth/email-verifications/verify:
+    post:
+      x-implementation-status: implemented
+      operationId: verifySignupEmail
+      tags: [WebAuth]
+      summary: 가입 이메일 인증번호 확인
+      description: 5분 안에 6자리 번호를 확인한다. 틀린 번호 5회·만료·사용한 번호는 422 EMAIL_VERIFICATION_INVALID. 증표는 발급 후 5분간 유효하다.
+      security: [{WebSessionCookie: []}]
+      parameters:
+      - {name: Origin, in: header, required: true, schema: {type: string}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, code]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                code: {type: string, pattern: '^[0-9]{6}$'}
+            example: {email: player@example.com, code: '012345'}
+      responses:
+        '200':
+          description: 인증 성공. 가입 증표를 발급하며 같은 번호는 다시 확인할 수 없다.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignupProof'}
+              example: {signupToken: 'su_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', expiresAt: '2026-11-05T00:05:00Z'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '413': {$ref: '#/components/responses/Error413'}
+        '415': {$ref: '#/components/responses/Error415'}
+        '422': {$ref: '#/components/responses/Error422'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
   /web/auth/register:
     post:
       operationId: registerWebAccount
       tags:
       - WebAuth
       summary: 이메일 가입과 웹 로그인
+      description: 가입 이메일과 일치하는 일회용 signupToken이 필요하다. 유효하지 않으면 422 SIGNUP_VERIFICATION_REQUIRED.
       security:
       - WebSessionCookie: []
       responses:
@@ -1006,6 +1087,7 @@ paths:
             schema:
               $ref: '#/components/schemas/RegisterRequest'
             example:
+              signupToken: su_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
               email: player@example.com
               password: Example_password_123!
               displayName: 웹 플레이어
@@ -2493,6 +2575,10 @@ components:
         context:
           type: object
           properties:
+            retryAfterSeconds:
+              type: integer
+              minimum: 1
+              description: 이메일 재발송 제한(429)의 Retry-After와 같은 초 단위 대기 시간.
             roomId:
               type: string
               format: uuid
@@ -2546,13 +2632,24 @@ components:
         publishedAt:
           type: string
           format: date-time
+    SignupProof:
+      type: object
+      required: [signupToken, expiresAt]
+      properties:
+        signupToken: {type: string, pattern: '^su_[A-Za-z0-9_-]{43}$'}
+        expiresAt: {type: string, format: date-time}
     RegisterRequest:
       type: object
       additionalProperties: false
       required:
       - email
       - password
+      - signupToken
       properties:
+        signupToken:
+          type: string
+          writeOnly: true
+          pattern: '^su_[A-Za-z0-9_-]{43}$'
         email:
           type: string
           format: email
