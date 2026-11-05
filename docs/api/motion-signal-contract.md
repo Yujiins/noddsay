@@ -65,7 +65,7 @@ C#에서는 `MotionCode` 열거형으로 쓰고, 서버 모션 카탈로그(`GET
 | `Eagle` | `EAGLE` | `eagle` | 독수리(두 팔 펼치기) | 한 사람 | 기획 문서에 없음(확인 필요) |
 | `Peek` | `PEEK` | `peek` | 눈 가리기 | 한 사람 | 기획 문서에 없음(확인 필요) |
 | `Hula` | `HULA` | `hula` | 울라울라(둘이 똑같이) | 팀 | 방어 모션 |
-| `Surprise` | `SURPRISE` | `surprise` | 상상도 못한 정체(둘이 똑같이) | 팀 | 방어 모션 |
+| `Surprise` | `SURPRISE` | `surprise` | 상상도 못한 정체(요청 시간 안에 두 사람이 각자 한 번씩, 같은 때가 아니어도 됨) | 팀 | 방어 모션 |
 | `Patmat` | `PATMAT` | `patmat` | 패트와매트(둘이 합쳐서) | 팀 | 방어 모션 |
 | `Fusion` | `FUSION` | `fusion` | 손오공 · 베지터 퓨전(둘이 합쳐서) | 팀 | 방어 모션 |
 | `Tada` | `TADA` | `tada` | 짜란(둘이 합쳐서) | 팀 | 방어 모션 |
