@@ -362,6 +362,8 @@ namespace Noddsay.Nodleihi.Editor
                     }
                     Graphic(feedback.face); Graphic(feedback.border);
                     Graphic(feedback.shadow); Graphic(feedback.shine);
+                    if (feedback.foregrounds != null)
+                        foreach (var foreground in feedback.foregrounds) Graphic(foreground);
                 }
                 // TMP derives these serialized caches when a previously hidden label is rendered.
                 // Include the initial page as well because restoring its visibility can run TMP.OnEnable.
@@ -422,6 +424,7 @@ namespace Noddsay.Nodleihi.Editor
             {
                 if (!item) return;
                 Track(item, "m_Color");
+                if (item is TMP_Text) Track(item, "m_fontColor");
                 Color color = item.color;
                 var rounded = item as RoundedPanel;
                 if (rounded) Track(rounded, "bottomColor");

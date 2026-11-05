@@ -20,6 +20,10 @@ namespace Noddsay.Nodleihi.MapSelection
         public GameObject selectedMark;
         [Tooltip("Optional face sprites for Image-based actions. RoundedPanel cards do not use these.")]
         public Sprite normalSprite, disabledSprite;
+        [Tooltip("Optional labels and glyphs whose contrast follows the action's enabled state.")]
+        public Graphic[] foregrounds = new Graphic[0];
+        public Color normalForeground = Color.white;
+        public Color disabledForeground = new Color(1, .96f, .86f, 1);
 
         [Header("Face")]
         public Color normalFace = new Color(1, .985f, .95f, 1);
@@ -153,6 +157,9 @@ namespace Noddsay.Nodleihi.MapSelection
             }
             Tint(face, targetFace, blend);
             Tint(border, targetBorder, blend);
+            if (foregrounds != null)
+                foreach (var foreground in foregrounds)
+                    Tint(foreground, enabled ? normalForeground : disabledForeground, blend);
             if (shadow)
             {
                 Color tint = shadowColor;

@@ -36,7 +36,7 @@ UI는 1280×720 기준이다. 설명 패널은 816×170, 제목은 31, 본문은
 
 208에서는 같은 커밋의 `Assets/_Project/Art/Maps/DesertCarpet/ImportedLandmarks` 원본 FBX·텍스처·URP 머티리얼도 가져왔다(폴더 meta 포함 30개 파일, 약 16.9 MiB). 기존 단순 생성 피라미드를 원본 피라미드 두 개와 스핑크스 한 개로 교체했다. `Desert landmarks · original 182 models` 아래에서 배치를 편집할 수 있다. 원본 모델의 축을 보정하고 받침을 지형에 묻어 배치하며, 메뉴에는 게임용 스크립트·물리 컴포넌트를 포함하지 않는다.
 
-UI는 Hyper Casual UI Pack 1.0의 버튼·자물쇠·별 스프라이트를 사용한다. 버튼 높이 50px에 맞춰 `pixelsPerUnitMultiplier=원본높이/UI높이`, 9-slice border=(26,24,26,24)를 적용해 곡선 끝을 보존한다. 컨셉 카드는 별도 생성한 일러스트이며 실제 플레이 화면과 다르다. 생성 도구와 원문 프롬프트는 `Assets/_Project/Art/UI/MapSelection/Concepts/README.md`에 기록했다.
+버튼 팔레트는 타이틀·캐릭터 선택 화면과 동일한 역할을 사용한다. 이전으로/전체 풍경은 크림(#FFF5DC) 바탕에 얇은 목재색 테두리, 출발은 노란 주요 버튼이며 글자·화살표는 네이비(#102C48)다. 청록색은 선택 체크(#18BDA7)에 유지한다. 보조 버튼은 작은 높이에서도 비율이 유지되는 RoundedPanel이며, 출발 버튼·자물쇠·별은 Hyper Casual UI Pack 1.0을 사용한다. 출발 버튼은 yellow.png에 `pixelsPerUnitMultiplier=원본높이/UI높이`, 9-slice border=(26,24,26,24)를 적용한다. MapButtonFeedback.foregrounds는 활성/비활성 상태에 맞춰 글자 대비를 유지한다. 컨셉 카드는 별도 생성한 일러스트이며 실제 플레이 화면과 다르다. 생성 도구와 원문 프롬프트는 `Assets/_Project/Art/UI/MapSelection/Concepts/README.md`에 기록했다.
 
 하늘은 AllSkyFree의 `Epic_BlueSunset/Epic_BlueSunset_EquiRect_flat.png` 큐브맵을 사용한다. 전용 `Archipelago daylight sky.mat`에 회전 35°, 노출 1.05, 수평선 보정 0.18을 적용하고 카메라의 Skybox에 지정한다. 바다는 반경 3500의 완만한 구면이며 섬 주변은 기존 물길과 맞도록 평탄하게 연결한다. `MapSelectionLighting.Apply`는 미리보기의 주광·보조광, `World colour.asset`, 복제한 잎 머티리얼에 따뜻한 측면 햇빛·차가운 환경광·Neutral 톤매핑·약한 Bloom을 적용한다. 지형은 기존 URP SSAO를 사용한다. 원본 패키지 머티리얼이나 게임 전체의 RenderSettings·URP 설정은 변경하지 않는다.
 
@@ -65,6 +65,7 @@ Near shore는 두 맵 뒤쪽의 먼 바다에 배치한다. 전경을 채우는 
 - `MapSelectionBuilder.Build`: 월드와 UI를 모두 재생성하므로 수작업 배치 후에는 실행하지 않는다.
 - `MapSelectionComposition.Apply`: 주변 해안 그룹만 다시 구성하는 명시적 생성 함수. 일상 편집에서는 Hierarchy의 배치를 수정하고 씬을 저장한다.
 - `MapSelectionFutureRegion.Apply`: 미개발 지역을 사막 오른쪽의 기본 위치에 배치하고 안개와 `browseEnd`를 연결하는 명시적 도구다. 기존 카메라 기준과 뒤쪽 Near shore 배치는 유지한다. 수작업으로 옮긴 미래 지역의 배치는 기본값으로 돌아가므로 필요할 때만 실행한다.
+- `MapSelectionButtonPalette.Install`: 기존 카드·카메라 구도를 유지하면서 보조/출발 버튼을 공통 프런트엔드 색상으로 갱신한다.
 - `MapSelectionDesertLandmarks.Apply`: 182 원본 피라미드·스핑크스 그룹을 기본 배치로 다시 구성한다.
 - `MapSelectionCoastRefinement.Apply`: 낮은 해안 지형·머티리얼과 해안 거리 텍스처를 생성한다. 수작업 배치를 보존하려면 전체 월드 Build 대신 필요한 생성 함수만 실행한다.
 - `MapSelectionLayout.Apply`: 현재 카메라 각도·FOV를 보존하고 두 섬 간격, 전체 풍경 위치, 주변 섬 배치를 다시 맞추는 명시적 도구다. 수작업 배치를 기본 배치로 돌리므로 자동 실행하지 않는다.
@@ -73,7 +74,7 @@ Near shore는 두 맵 뒤쪽의 먼 바다에 배치한다. 전경을 채우는 
 
 Unity 6000.6.7f1에서 다음 검증을 통과했다.
 
-- `MapSelectionReview.RunBootstrap`: 수평 탐색·오른쪽 안개 지역·동일 크기 잠금 카드 반영 후 192개 검사. 로그인 없는 진입, 저장된 씬 월드 재사용, 타이틀·경기 중 비활성화, 같은 프레임의 이탈·재진입, 선택 카드 확대·오른쪽 이동·수직 중심 유지, 강·사막 선택 간 실제 카드 간격 비교, 선택·선택 해제, 곡선 이동, 마우스 움직임과 중립 복귀, AllSky·원본 랜드마크·해안 셰이더 연결, 블러·자원 해제, 강 경기 준비, 셰이더 오류 검사. 스크롤 검증은 기본 viewport의 실제 overflow와 잠금 카드 전체 노출, 짧은 viewport의 휠·드래그 이벤트, 포커스 카드 표시, 경계 블러, TMP 머티리얼 보존을 검사한다. 가로 탐색은 각도·높이 유지, 세로 드래그 무시, 좌우 끝 제한, 미래 지역의 화면 내 구도, 새 지역 위치에 따른 범위 확장을 확인한다. 배경 입력은 실제 포인터 핸들러와 EventSystem 라우팅으로 드래그·휠·두 섬 선택·재클릭 해제·전환/준비 중 차단·카드/설명/체크의 입력 우선권·기준 카메라 보존을 확인한다.
+- `MapSelectionReview.RunBootstrap`: 수평 탐색·오른쪽 안개 지역·동일 크기 잠금 카드·공통 버튼 팔레트 반영 후 195개 검사. 로그인 없는 진입, 저장된 씬 월드 재사용, 타이틀·경기 중 비활성화, 같은 프레임의 이탈·재진입, 선택 카드 확대·오른쪽 이동·수직 중심 유지, 강·사막 선택 간 실제 카드 간격 비교, 선택·선택 해제, 곡선 이동, 마우스 움직임과 중립 복귀, AllSky·원본 랜드마크·해안 셰이더 연결, 블러·자원 해제, 강 경기 준비, 셰이더 오류 검사. 스크롤 검증은 기본 viewport의 실제 overflow와 잠금 카드 전체 노출, 짧은 viewport의 휠·드래그 이벤트, 포커스 카드 표시, 경계 블러, TMP 머티리얼 보존을 검사한다. 가로 탐색은 각도·높이 유지, 세로 드래그 무시, 좌우 끝 제한, 미래 지역의 화면 내 구도, 새 지역 위치에 따른 범위 확장을 확인한다. 배경 입력은 실제 포인터 핸들러와 EventSystem 라우팅으로 드래그·휠·두 섬 선택·재클릭 해제·전환/준비 중 차단·카드/설명/체크의 입력 우선권·기준 카메라 보존을 확인한다.
 - `FrontendFlowSmoke.RunPreparation`: 이번 미술 수정 전 208의 제품 씬 통합 상태에서 149개 검사. 기존 제품 흐름, 새 경기 인트로·자동 출발, 양 팀 이동, 콤보 HUD 연결.
 - 강 선택을 에디터에서 미리본 상태로 저장해도 씬 파일이 미리보기 전과 바이트 단위로 동일함을 확인했다. 임시 설명·선택 상태·렌더 텍스처가 저장되지 않는다.
 - 스크롤 viewport를 임시로 줄여 경계 블러를 활성화한 뒤 원래 크기로 복구하고 씬을 저장해도 파일이 동일함을 확인했다. 임시 UI 머티리얼·마스크 softness·LayoutGroup의 driven 값이 씬 override로 남지 않는다(`Artifacts/MapSelection208/scroll-save-check.txt`).

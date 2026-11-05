@@ -603,14 +603,30 @@ namespace Noddsay.Nodleihi.Editor
             foreach (var action in actions)
             {
                 var feedback = action.GetComponent<MapButtonFeedback>();
-                string normalPath = pack + (action == view.beginButton ? "light red.png" : "lightgrey.png");
-                Require(feedback && feedback.button == action && feedback.face is Image && feedback.normalSprite && feedback.disabledSprite &&
-                    AssetDatabase.GetAssetPath(feedback.normalSprite).Replace('\\', '/') == normalPath &&
-                    AssetDatabase.GetAssetPath(feedback.disabledSprite).Replace('\\', '/') == pack + "GREY.png",
-                    action.name + " binds the imported Hyper Casual UI Pack normal and disabled sprites");
+                Require(feedback && feedback.button == action && feedback.face,
+                    action.name + " binds its action feedback to the visible button face");
+                if (action == view.beginButton)
+                {
+                    Require(feedback.face is Image image && image.type == Image.Type.Sliced &&
+                        feedback.normalSprite && feedback.disabledSprite && feedback.normalSprite.border.x > 0 &&
+                        feedback.normalSprite.border.y > 0 &&
+                        AssetDatabase.GetAssetPath(feedback.normalSprite).Replace('\\', '/') == pack + "yellow.png" &&
+                        AssetDatabase.GetAssetPath(feedback.disabledSprite).Replace('\\', '/') == pack + "GREY.png",
+                        "departure uses the sliced gold pack sprite and its neutral disabled variant");
+                }
+                else
+                {
+                    Require(feedback.face is Noddsay.StartScreen.RoundedPanel &&
+                        !feedback.normalSprite && !feedback.disabledSprite,
+                        action.name + " uses a cream rounded face without stretching a dark navigation sprite");
+                }
                 Settle(feedback);
-                Require(action.IsInteractable() && ((Image)feedback.face).sprite == feedback.normalSprite,
-                    action.name + " visibly uses its normal pack sprite when available");
+                Require(action.IsInteractable() &&
+                    (!(feedback.face is Image face) || face.sprite == feedback.normalSprite) &&
+                    feedback.foregrounds != null && feedback.foregrounds.Length > 0 &&
+                    Close(feedback.normalForeground,Noddsay.Nodleihi.UI.NodleihiUi.Navy) &&
+                    feedback.foregrounds.All(graphic => graphic && Close(graphic.color,feedback.normalForeground)),
+                    action.name + " displays the same readable navy foreground as the preceding menu");
             }
         }
         private static void ReviewPreparationSprites(bool preparing)
@@ -619,9 +635,13 @@ namespace Noddsay.Nodleihi.Editor
             {
                 var feedback = action.GetComponent<MapButtonFeedback>();
                 Settle(feedback);
-                Require(action.IsInteractable() == !preparing && ((Image)feedback.face).sprite ==
-                    (preparing ? feedback.disabledSprite : feedback.normalSprite),
-                    action.name + (preparing ? " uses the disabled pack sprite during preparation" : " restores its normal pack sprite after preparation unlocks"));
+                bool faceMatches = feedback.face is Image image
+                    ? image.sprite == (preparing ? feedback.disabledSprite : feedback.normalSprite)
+                    : Close(feedback.face.color,preparing ? feedback.disabledFace : feedback.normalFace);
+                Require(action.IsInteractable() == !preparing && faceMatches &&
+                    feedback.foregrounds.All(graphic => graphic && Close(graphic.color,
+                        preparing ? feedback.disabledForeground : feedback.normalForeground)),
+                    action.name + (preparing ? " keeps readable foregrounds in its disabled preparation state" : " restores its normal palette after preparation unlocks"));
             }
         }
         private static void Require(bool pass, string message)

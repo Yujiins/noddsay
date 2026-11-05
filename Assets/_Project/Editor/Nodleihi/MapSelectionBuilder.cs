@@ -339,8 +339,8 @@ namespace Noddsay.Nodleihi.Editor
             }
             BuildUncharted(p);
             ConfigureDestinationScroll(page);
-            Action(p,"Back","이전으로",40,652,148,44,Hex("FCF8E8"),false);
-            view.overviewButton=Action(p,"Overview","전체 풍경",1014,30,160,44,Hex("FCF8E8"),false);
+            Action(p,"Back","이전으로",40,652,148,44,false);
+            view.overviewButton=Action(p,"Overview","전체 풍경",1014,30,160,44,false);
             var info=Node(p,"Info",424,516,816,170);
             Panel(info,"Info shadow",0,7,816,170,new Color(.03f,.17f,.18f,.19f),25);
             Panel(info,"Paper rim",0,0,816,170,Color.white,25);
@@ -351,7 +351,7 @@ namespace Noddsay.Nodleihi.Editor
             view.description=Text(info,"MapDescription","",30,100,475,52,17,Hex("41616A"),false,TextAlignmentOptions.TopLeft);
             view.description.overflowMode=TextOverflowModes.Overflow;
             view.details=info.gameObject.AddComponent<CanvasGroup>(); view.details.blocksRaycasts=false;
-            view.beginButton=Action(info,"Begin","이 맵으로 출발",535,101,252,51,Hex("F46D58"),true);
+            view.beginButton=Action(info,"Begin","이 맵으로 출발",535,101,252,51,true);
             view.details.blocksRaycasts=true;
             view.startLabel=view.beginButton.GetComponentInChildren<TMP_Text>(); view.startLabel.fontSize=19;
             ConfigureWorldInput(view);
@@ -447,7 +447,7 @@ namespace Noddsay.Nodleihi.Editor
             label.textWrappingMode = TextWrappingModes.NoWrap; label.overflowMode = TextOverflowModes.Ellipsis;
             return label;
         }
-        private static Button Action(Transform parent,string name,string label,float x,float y,float w,float h,Color fill,bool primary)
+        private static Button Action(Transform parent,string name,string label,float x,float y,float w,float h,bool primary)
         {
             var root=Node(parent,name,x,y,w,h); var visual=Node(root,"Visual",0,0,w,h);
             // The asset already includes a bevel and a shadow. Only show an additional rim on focus.
@@ -467,6 +467,7 @@ namespace Noddsay.Nodleihi.Editor
             feedback.normalBorder=new Color(1,1,1,0); feedback.hoverBorder=primary?Hex("FFE8A6"):Color.white;
             feedback.hoverOffset=new Vector2(0,2); feedback.selectedScale=1; feedback.hoverScale=1.025f;
             feedback.disabledFace=new Color(.9f,.94f,.94f); feedback.disabledBorder=new Color(1,1,1,0);
+            MapSelectionButtonPalette.Apply(button,primary);
             return button;
         }
         private static Sprite PackSprite(string relative,bool sliced=false)
