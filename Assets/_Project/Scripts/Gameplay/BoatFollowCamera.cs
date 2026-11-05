@@ -100,6 +100,8 @@ namespace Noddsay.Gameplay
 
         private Vector3 DesiredPosition(bool airborne)
         {
+            if (boat != null && boat.CourseMotor != null)
+                return AvoidObstacles(boat.CourseMotor.CameraPosition(distance, height));
             TropicalRiverCourse.RouteProjection along = TropicalRiverCourse.Project(target.position);
             float drop = Mathf.Clamp(along.SurfaceHeight - TropicalRiverCourse.SurfaceHeightAtDistance(along.Distance + dropLookAhead), 0f, 20f);
             Vector3 offset = airborne ? airborneOffset : new Vector3(0f, height + drop * dropRise, -distance);
@@ -108,6 +110,11 @@ namespace Noddsay.Gameplay
             desired.y = Mathf.Max(desired.y, waterAtCamera + minimumHeightAboveWater);
             // Mid-fall the lip between camera and canoe is the view we want, not an obstruction.
             if (airborne || target.position.y < waterAtCamera - 1f) return desired;
+            return AvoidObstacles(desired);
+        }
+
+        private Vector3 AvoidObstacles(Vector3 desired)
+        {
             Vector3 origin = target.position + Vector3.up * 2.5f;
             Vector3 ray = desired - origin;
             float length = ray.magnitude;
