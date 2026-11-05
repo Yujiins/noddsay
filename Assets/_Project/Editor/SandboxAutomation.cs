@@ -98,6 +98,8 @@ namespace Noddsay.Editor
                 case "verify-normal-entry": return StagePlaytestLauncher.VerifyNormalEntry();
                 case "verify-standalone-play": return StagePlaytestLauncher.VerifyStandalone();
                 case "stage-playtest-report": return File.Exists(StagePlaytestLauncher.Report) ? File.ReadAllText(StagePlaytestLauncher.Report) : "no report yet";
+                case "item-playtest": ItemEffectsPlaytest.RunInEditor(); return "item effects play-mode verification started; report in " + ItemEffectsPlaytest.ReportPath;
+                case "item-report": return File.Exists(ItemEffectsPlaytest.ReportPath) ? File.ReadAllText(ItemEffectsPlaytest.ReportPath) : "no report yet";
                 case "review-vision-race": VisionRaceReview.Run(); return "review started; Artifacts/Vision179/review.txt";
                 case "vision-report": return VisionRaceReview.Describe();
                 case "check-live-keyboard": VisionLiveKeyboardCheck.Run(); return "checking loaded-scene keyboard; Artifacts/Vision179/loaded-scene-keyboard.txt";

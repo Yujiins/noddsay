@@ -120,7 +120,7 @@ sequenceDiagram
 - Story 96의 동기 `AuthSessionRevoked` 처리로 세션 무효화와 해당 OPEN 방 종료·미접수 판 중단을 같은 트랜잭션에서 실행한다.
 - 인증 POST는 본문 최대 16 KiB, IP별 합산 분당 60회 개발 기본값(설정 가능)이며 초과 시 413 또는 429/Retry-After를 반환한다. 프록시 환경의 IP 구분·제한 적용은 [인증 안내](../development/auth-guide.md)의 운영 연결 조건을 따른다.
 - Refresh 토큰은 OS 보안 저장소, Access 토큰은 가능하면 메모리에 보관한다. PlayerPrefs·Git·로그에 평문 비밀을 저장하지 않는다.
-- 이메일 인증·비밀번호 재설정·팀명 변경·탈퇴 API는 이번 사용자 흐름 밖이다. 공개 출시 전 포함 여부를 정해야 하며 구현됐다고 표시하지 않는다.
+- 후속 구현인 [회원가입 이메일 인증](../development/signup-email-verification.md)과 [비밀번호 재설정](../development/password-reset.md)은 최신 계약을 따른다. 팀명 변경·탈퇴 API는 이 흐름에 포함하지 않는다.
 
 ## 5. 방·판 상태와 식별자
 

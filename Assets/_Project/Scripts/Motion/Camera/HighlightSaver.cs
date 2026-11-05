@@ -1,0 +1,259 @@
+// 웃음 하이라이트를 MP4(H.264)로 저장한다 — Windows에 들어 있는 Media Foundation(영상 변환 기능)을 그대로 불러 쓴다(따로 설치 · 라이브러리 없음).
+//   저장 위치: 내 동영상\noddsay\noddsay-날짜-시각-N팀.mp4 (그 PC에만, 서버로 보내지 않음).
+//   화면은 재생과 같음(HighlightPlayer: 그 팀 쪽 절반, 거울), 초당 30장, 약 2Mbps(10초 약 2.5MB).
+//   저장은 여러 장면에 나눠서 한다(한 번에 몇 장씩, 게임이 멈추지 않게). 끝나면 done(저장한 경로), 못 하면 done(null).
+// Windows 전용(에디터 · 빌드). 다른 운영체제에서는 바로 done(null).
+using System;
+using System.Collections;
+using System.IO;
+using System.Runtime.InteropServices;
+using UnityEngine;
+
+namespace Noddsay.Motion
+{
+    public sealed class HighlightSaver : MonoBehaviour
+    {
+        const int Fps = 30, Bitrate = 2_000_000, FramesPerUpdate = 6;
+        public static string LastError { get; private set; }
+
+        // 한 팀 하이라이트를 저장한다. done은 메인 스레드에서 한 번 불린다.
+        public static void Save(Highlight highlight, Action<string> done)
+        {
+            if (highlight == null || highlight.Clips.Count == 0) { LastError = "하이라이트가 없어요"; done?.Invoke(null); return; }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            var go = new GameObject("Highlight Saver");
+            DontDestroyOnLoad(go);
+            go.AddComponent<HighlightSaver>().StartCoroutine(go.GetComponent<HighlightSaver>().Run(highlight, done));
+#else
+            LastError = "MP4 저장은 Windows에서만 돼요";
+            done?.Invoke(null);
+#endif
+        }
+
+        // 기다려서 한 번에 저장(시험 · 에디터용, 10초에 수 초 걸려 게임 중에는 Save를 쓴다). 저장한 경로, 못 하면 null.
+        public static string SaveNow(Highlight highlight)
+        {
+            if (highlight == null || highlight.Clips.Count == 0) { LastError = "하이라이트가 없어요"; return null; }
+            string result = null;
+            var go = new GameObject("Highlight Saver");
+            var run = go.AddComponent<HighlightSaver>().Run(highlight, p => result = p);
+            while (run.MoveNext()) { }
+            return result;
+        }
+
+        public static string FolderPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "noddsay");
+
+        static void Kill(UnityEngine.Object o) { if (Application.isPlaying) Destroy(o); else DestroyImmediate(o); }
+
+        IEnumerator Run(Highlight hl, Action<string> done)
+        {
+            string path = null;
+            var player = gameObject.AddComponent<HighlightPlayer>();
+            player.enabled = false; // 시간은 여기서 1/30초씩 직접 넘긴다
+            Mp4Writer writer = null;
+            Texture2D shot = null;
+            byte[] bgra = null;
+            var ok = player.Play(hl, false);
+            var n = 0;
+            while (ok)
+            {
+                try
+                {
+                    var rt = (RenderTexture)player.Texture;
+                    if (writer == null)
+                    {
+                        Directory.CreateDirectory(FolderPath);
+                        path = Path.Combine(FolderPath, $"noddsay-{DateTime.Now:yyyyMMdd-HHmmss}-{hl.Team + 1}팀.mp4");
+                        writer = new Mp4Writer(path, rt.width, rt.height, Fps, Bitrate);
+                        shot = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
+                        bgra = new byte[rt.width * rt.height * 4];
+                    }
+                    var prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    shot.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                    RenderTexture.active = prev;
+                    ToBgraTopDown(shot.GetRawTextureData<byte>(), bgra, rt.width, rt.height);
+                    writer.Write(bgra, n++);
+                    if (!player.IsPlaying) break;
+                    player.Advance(1f / Fps);
+                }
+                catch (Exception e)
+                {
+                    LastError = e.Message;
+                    Debug.LogWarning("HighlightSaver: MP4 저장 실패 " + e.Message);
+                    ok = false;
+                    break;
+                }
+                if (n % FramesPerUpdate == 0) yield return null;
+            }
+            try { writer?.Close(); }
+            catch (Exception e) { LastError = e.Message; ok = false; }
+            if (shot != null) Kill(shot);
+            player.Stop();
+            if (!ok && path != null) { try { File.Delete(path); } catch (Exception) { } }
+            if (ok) LastError = null;
+            done?.Invoke(ok ? path : null);
+            Kill(gameObject);
+        }
+
+        // Unity가 읽은 그림(RGBA, 아래 줄부터) → Media Foundation RGB32(B G R X, 위 줄부터)
+        static void ToBgraTopDown(Unity.Collections.NativeArray<byte> src, byte[] dst, int w, int h)
+        {
+            var row = w * 4;
+            for (var y = 0; y < h; y++)
+            {
+                int s = (h - 1 - y) * row, d = y * row;
+                for (var x = 0; x < row; x += 4)
+                {
+                    dst[d + x] = src[s + x + 2];
+                    dst[d + x + 1] = src[s + x + 1];
+                    dst[d + x + 2] = src[s + x];
+                    dst[d + x + 3] = 255;
+                }
+            }
+        }
+
+        // ---- Media Foundation 싱크 라이터로 H.264 MP4 쓰기(입력 RGB32는 Windows가 알아서 바꿔 넣음) ----
+        sealed class Mp4Writer
+        {
+            readonly IMFSinkWriter m_Writer;
+            readonly int m_Stream, m_Bytes;
+            readonly long m_Duration;
+            bool m_Closed;
+
+            public Mp4Writer(string path, int w, int h, int fps, int bitrate)
+            {
+                Check(MF.MFStartup(MF.Version, 0), "MFStartup");
+                Check(MF.MFCreateSinkWriterFromURL(path, IntPtr.Zero, IntPtr.Zero, out m_Writer), "싱크 라이터");
+                Check(MF.MFCreateMediaType(out var outType), "출력 형식");
+                outType.SetGUID(MF.MT_MAJOR_TYPE, MF.MediaType_Video);
+                outType.SetGUID(MF.MT_SUBTYPE, MF.VideoFormat_H264);
+                outType.SetUINT32(MF.MT_AVG_BITRATE, bitrate);
+                outType.SetUINT32(MF.MT_INTERLACE_MODE, 2); // 순차 주사
+                outType.SetUINT64(MF.MT_FRAME_SIZE, ((long)w << 32) | (uint)h);
+                outType.SetUINT64(MF.MT_FRAME_RATE, ((long)fps << 32) | 1);
+                outType.SetUINT64(MF.MT_PIXEL_ASPECT_RATIO, (1L << 32) | 1);
+                m_Writer.AddStream(outType, out m_Stream);
+                Check(MF.MFCreateMediaType(out var inType), "입력 형식");
+                inType.SetGUID(MF.MT_MAJOR_TYPE, MF.MediaType_Video);
+                inType.SetGUID(MF.MT_SUBTYPE, MF.VideoFormat_RGB32);
+                inType.SetUINT32(MF.MT_INTERLACE_MODE, 2);
+                inType.SetUINT32(MF.MT_DEFAULT_STRIDE, w * 4); // 양수 = 위 줄부터
+                inType.SetUINT64(MF.MT_FRAME_SIZE, ((long)w << 32) | (uint)h);
+                inType.SetUINT64(MF.MT_FRAME_RATE, ((long)fps << 32) | 1);
+                inType.SetUINT64(MF.MT_PIXEL_ASPECT_RATIO, (1L << 32) | 1);
+                m_Writer.SetInputMediaType(m_Stream, inType, IntPtr.Zero);
+                m_Writer.BeginWriting();
+                Marshal.ReleaseComObject(outType);
+                Marshal.ReleaseComObject(inType);
+                m_Bytes = w * h * 4;
+                m_Duration = 10_000_000L / fps; // 100ns 단위
+            }
+
+            public void Write(byte[] bgra, int index)
+            {
+                Check(MF.MFCreateMemoryBuffer(m_Bytes, out var buffer), "버퍼");
+                buffer.Lock(out var ptr, out _, out _);
+                Marshal.Copy(bgra, 0, ptr, m_Bytes);
+                buffer.Unlock();
+                buffer.SetCurrentLength(m_Bytes);
+                Check(MF.MFCreateSample(out var sample), "샘플");
+                sample.AddBuffer(buffer);
+                sample.SetSampleTime(index * m_Duration);
+                sample.SetSampleDuration(m_Duration);
+                m_Writer.WriteSample(m_Stream, sample);
+                Marshal.ReleaseComObject(sample);
+                Marshal.ReleaseComObject(buffer);
+            }
+
+            public void Close()
+            {
+                if (m_Closed) return;
+                m_Closed = true;
+                try { m_Writer.DoFinalize(); }
+                finally
+                {
+                    Marshal.ReleaseComObject(m_Writer);
+                    MF.MFShutdown();
+                }
+            }
+
+            static void Check(int hr, string what)
+            {
+                if (hr < 0) throw new InvalidOperationException($"{what} 실패(0x{hr:X8})");
+            }
+        }
+
+        static class MF
+        {
+            public const int Version = 0x00020070; // MF_VERSION
+            [DllImport("mfplat.dll")] public static extern int MFStartup(int version, int flags);
+            [DllImport("mfplat.dll")] public static extern int MFShutdown();
+            [DllImport("mfplat.dll")] public static extern int MFCreateMediaType(out IMFMediaType type);
+            [DllImport("mfplat.dll")] public static extern int MFCreateSample(out IMFSample sample);
+            [DllImport("mfplat.dll")] public static extern int MFCreateMemoryBuffer(int maxLength, out IMFMediaBuffer buffer);
+            [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)]
+            public static extern int MFCreateSinkWriterFromURL(string url, IntPtr byteStream, IntPtr attributes, out IMFSinkWriter writer);
+
+            public static readonly Guid MT_MAJOR_TYPE = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
+            public static readonly Guid MT_SUBTYPE = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
+            public static readonly Guid MT_AVG_BITRATE = new("20332624-fb0d-4d9e-bd0d-cbf6786c102e");
+            public static readonly Guid MT_INTERLACE_MODE = new("e2724bb8-e676-4806-b4b2-a8d6efb44ccd");
+            public static readonly Guid MT_FRAME_SIZE = new("1652c33d-d6b2-4012-b834-72030849a37d");
+            public static readonly Guid MT_FRAME_RATE = new("c459a2e8-3d2c-4e44-b132-fee5156c7bb0");
+            public static readonly Guid MT_PIXEL_ASPECT_RATIO = new("c6376a1e-8d0a-4027-be45-6d9a0ad39bb6");
+            public static readonly Guid MT_DEFAULT_STRIDE = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6");
+            public static readonly Guid MediaType_Video = new("73646976-0000-0010-8000-00aa00389b71");
+            public static readonly Guid VideoFormat_H264 = new("34363248-0000-0010-8000-00aa00389b71");
+            public static readonly Guid VideoFormat_RGB32 = new("00000016-0000-0010-8000-00aa00389b71");
+        }
+
+        // COM 인터페이스: 쓰는 함수까지만 순서대로 적는다(안 쓰는 칸은 이름만 — 표 위치만 맞으면 됨)
+        [ComImport, Guid("44ae0fa8-ea31-4109-8d2e-4cae4997c555"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFMediaType
+        {
+            void GetItem(); void GetItemType(); void CompareItem(); void Compare(); void GetUINT32(); void GetUINT64(); void GetDouble(); void GetGUID();
+            void GetStringLength(); void GetString(); void GetAllocatedString(); void GetBlobSize(); void GetBlob(); void GetAllocatedBlob(); void GetUnknown();
+            void SetItem(); void DeleteItem(); void DeleteAllItems();
+            void SetUINT32([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, int value);
+            void SetUINT64([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, long value);
+            void SetDouble();
+            void SetGUID([In, MarshalAs(UnmanagedType.LPStruct)] Guid key, [In, MarshalAs(UnmanagedType.LPStruct)] Guid value);
+        }
+
+        [ComImport, Guid("c40a00f2-b93a-4d80-ae8c-5a1c634f58e4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFSample
+        {
+            void GetItem(); void GetItemType(); void CompareItem(); void Compare(); void GetUINT32(); void GetUINT64(); void GetDouble(); void GetGUID();
+            void GetStringLength(); void GetString(); void GetAllocatedString(); void GetBlobSize(); void GetBlob(); void GetAllocatedBlob(); void GetUnknown();
+            void SetItem(); void DeleteItem(); void DeleteAllItems(); void SetUINT32(); void SetUINT64(); void SetDouble(); void SetGUID(); void SetString();
+            void SetBlob(); void SetUnknown(); void LockStore(); void UnlockStore(); void GetCount(); void GetItemByIndex(); void CopyAllItems();
+            void GetSampleFlags(); void SetSampleFlags(); void GetSampleTime();
+            void SetSampleTime(long time);
+            void GetSampleDuration();
+            void SetSampleDuration(long duration);
+            void GetBufferCount(); void GetBufferByIndex(); void ConvertToContiguousBuffer();
+            void AddBuffer(IMFMediaBuffer buffer);
+        }
+
+        [ComImport, Guid("045fa593-8799-42b8-bc8d-8968c6453507"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFMediaBuffer
+        {
+            void Lock(out IntPtr buffer, out int maxLength, out int currentLength);
+            void Unlock();
+            void GetCurrentLength(out int length);
+            void SetCurrentLength(int length);
+        }
+
+        [ComImport, Guid("3137f1cd-fe5e-4805-a5d8-fb477448cb3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMFSinkWriter
+        {
+            void AddStream(IMFMediaType targetType, out int streamIndex);
+            void SetInputMediaType(int streamIndex, IMFMediaType inputType, IntPtr encodingParameters);
+            void BeginWriting();
+            void WriteSample(int streamIndex, IMFSample sample);
+            void SendStreamTick(); void PlaceMarker(); void NotifyEndOfSegment(); void Flush();
+            void DoFinalize(); // IMFSinkWriter::Finalize
+        }
+    }
+}

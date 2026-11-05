@@ -28,6 +28,10 @@ namespace Noddsay.Nodleihi.Editor
         private static int step, tutorial, observedVisual;
         private static double entered, visualEntered, raceObservedAt;
         private static float raceStartElapsed;
+        private static RaceIntroPhase observedIntro;
+        private static Vector3 greetingHand;
+        private static double greetingAt;
+        private static int wavedTeams;
         private static NodleihiFlow flow;
         private static RaceStartSignalView signal;
         private static RaceStageRoot Stage => flow.Stage;
@@ -54,6 +58,7 @@ namespace Noddsay.Nodleihi.Editor
                 SessionState.SetBool(Key, false);
                 active = true; raceObserved = false; step = tutorial = 0; observedVisual = int.MinValue; flow = null; signal = null;
                 entered = EditorApplication.timeSinceStartup;
+                observedIntro = RaceIntroPhase.Inactive; wavedTeams = 0;
                 EditorApplication.update -= Tick;
                 EditorApplication.update += Tick;
                 Application.logMessageReceived += OnLog;
@@ -63,6 +68,9 @@ namespace Noddsay.Nodleihi.Editor
 
         private static void OnLog(string message, string stack, LogType type)
         {
+            // The optional Unity AI Assistant relay can exhaust localhost ports during repeated Play.
+            // Its infrastructure error is unrelated to either the game or the rendered signal.
+            if (message.StartsWith("connection.state_change", StringComparison.Ordinal)) return;
             if (active && (type == LogType.Error || type == LogType.Exception || type == LogType.Assert))
                 Finish(type + ": " + message + "\n" + stack);
         }
@@ -157,6 +165,9 @@ namespace Noddsay.Nodleihi.Editor
                         }
                         Click(NodleihiPage.Character, "Map");
                         flow.TickCharacterMapTransition(2);
+                        Click(NodleihiPage.Map, "River");
+                        var mapPresentation=flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
+                        if(mapPresentation)mapPresentation.Tick(2);
                         Click(NodleihiPage.Map, "Begin");
                         Next(); break;
                     case 2:
@@ -179,7 +190,9 @@ namespace Noddsay.Nodleihi.Editor
                         Click(NodleihiPage.Camera, "CheckPractice");
                         Next(); break;
                     case 5:
+                        ObserveGreeting();
                         if (!signal.IsVisible || signal.Remaining != 3) return;
+                        Assert(wavedTeams == 3, "both team close-ups visibly wave before the orbit and countdown");
                         CheckStep(3);
                         Fake.Input.SetTracking(2, TrackingState.Lost);
                         Next(); break;
@@ -251,6 +264,34 @@ namespace Noddsay.Nodleihi.Editor
                 }
             }
             catch (Exception error) { Finish(error.ToString()); }
+        }
+
+        private static void ObserveGreeting()
+        {
+            var phase = flow.RaceIntro.Phase;
+            if (phase != RaceIntroPhase.Team1Greeting && phase != RaceIntroPhase.Team2Greeting) return;
+            int team = phase == RaceIntroPhase.Team1Greeting ? 0 : 1;
+            var crew = Stage.Boat(team).GetComponent<RaftCrew>();
+            var rider = crew.Seat(0);
+            var animator = rider.GetComponentInChildren<Animator>();
+            var hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (observedIntro != phase)
+            {
+                observedIntro = phase; greetingAt = EditorApplication.timeSinceStartup; greetingHand = hand.position;
+                return;
+            }
+            if (EditorApplication.timeSinceStartup-greetingAt < .45 || (wavedTeams & (1<<team)) != 0) return;
+            Held(phase.ToString());
+            Assert(rider.IsIntroGreeting && crew.Seat(1).IsIntroGreeting, "both seated characters greet in team " + (team+1));
+            Assert(Vector3.Distance(greetingHand,hand.position) > .01f, "team " + (team+1) + " hands animate side to side");
+            var camera = Stage.Camera(0);
+            for (int seat=0;seat<2;seat++)
+            {
+                var face=camera.WorldToViewportPoint(crew.Seat(seat).FaceFocus);
+                Assert(face.z>0 && face.x>.1f && face.x<.9f && face.y>.12f && face.y<.9f, "team "+(team+1)+" face "+seat+" stays inside the close-up frame");
+            }
+            Assert(!signal.IsVisible && flow.CameraDockProgress==0, "greeting precedes docking and the traffic lights");
+            Capture("team"+(team+1)+"-greeting"); wavedTeams |= 1<<team;
         }
 
         private static void Finish(string error)

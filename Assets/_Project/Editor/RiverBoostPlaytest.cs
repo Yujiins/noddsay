@@ -25,7 +25,7 @@ namespace Noddsay.Editor
         private static bool started;
         private static double deadline;
         private static RiverBoostSettings Settings => RiverBoostSetup.GetSettings();
-        private static float ExpectedSpeed => 4f * Settings.speedMultiplier;
+        private static float ExpectedSpeed => Settings.targetSpeed;
         private static string Report => RiverBoostSetup.ReportFolder + "/validation.txt";
 
         static RiverBoostPlaytest() => EditorApplication.update += Tick;
@@ -73,10 +73,11 @@ namespace Noddsay.Editor
             extraCollider.enabled = false;
             ResetBoat(20f, 4f, 180f);
             float vertical = body.linearVelocity.y;
-            Check(!boat.TryStartRiverBoost(false, float.NaN, Settings.duration), "Invalid speed multipliers are rejected before touching the Rigidbody.");
-            Check(!boat.TryStartRiverBoost(false, Settings.speedMultiplier, float.PositiveInfinity), "Invalid durations are rejected before touching the Rigidbody.");
-            Check(boat.TryStartRiverBoost(false, Settings.speedMultiplier, Settings.duration), "Moving afloat hull activates a boost.");
-            Near(boat.RiverBoostTargetSpeed, ExpectedSpeed, .001f, "4 m/s entry becomes the configured boosted speed immediately.");
+            Check(!boat.TryStartRiverBoost(false, float.NaN, Settings.duration), "Invalid target speeds are rejected before touching the Rigidbody.");
+            Check(!boat.TryStartRiverBoost(false, 0f, Settings.duration) && !boat.TryStartRiverBoost(false, -Settings.targetSpeed, Settings.duration), "Zero or negative target speeds are rejected.");
+            Check(!boat.TryStartRiverBoost(false, Settings.targetSpeed, float.PositiveInfinity), "Invalid durations are rejected before touching the Rigidbody.");
+            Check(boat.TryStartRiverBoost(false, Settings.targetSpeed, Settings.duration), "Moving afloat hull activates a boost.");
+            Near(boat.RiverBoostTargetSpeed, ExpectedSpeed, .001f, "4 m/s entry is set to the fixed target speed immediately (not entry x multiplier).");
             Check(Vector3.Dot(body.linearVelocity.normalized, initialTangent) > .999f, "Initial backward bow does not change downstream boost direction.");
             Near(body.linearVelocity.y, vertical, .0001f, "Activation preserves vertical velocity.");
             activation = Time.time;
@@ -123,18 +124,18 @@ namespace Noddsay.Editor
                 switch (stage)
                 {
                     case 0:
-                        Near(boat.Speed, ExpectedSpeed, .04f, "Boost holds the captured speed against water drag.");
+                        Near(boat.Speed, ExpectedSpeed, .04f, "Boost holds the fixed target speed against water drag.");
                         Check(Vector3.Dot(PlanarVelocity.normalized, Route) > .995f, "Boost follows the current route tangent.");
                         Near(Mathf.DeltaAngle(initialHeading, boat.Body.rotation.eulerAngles.y), 0f, .1f, "Boost does not turn the hull by itself.");
                         due = activation + Settings.duration * .88f; stage++; break;
                     case 1:
-                        Check(boat.IsRiverBoostActive, "Boost stays active after leaving a 3.2m tile.");
-                        Near(boat.Speed, ExpectedSpeed, .04f, "Boost still holds configured boost entry speed near the end of its duration.");
+                        Check(boat.IsRiverBoostActive, "Boost stays active after leaving a tile.");
+                        Near(boat.Speed, ExpectedSpeed, .04f, "Boost still holds the fixed target speed near the end of its duration.");
                         due = activation + Settings.duration + .08f; stage++; break;
                     case 2:
                         Check(!boat.IsRiverBoostActive && boat.Speed < ExpectedSpeed, "After 1.5 seconds normal drag resumes.");
                         ResetBoat(20f, 4f, 90f);
-                        Check(boat.TryStartRiverBoost(true, Settings.speedMultiplier, Settings.duration), "Red boost activates.");
+                        Check(boat.TryStartRiverBoost(true, Settings.targetSpeed, Settings.duration), "Red boost activates.");
                         Near(Vector3.Dot(PlanarVelocity, Route), -ExpectedSpeed, .001f, "Red reverses immediately at configured boost speed, independently of bow direction.");
                         due = Time.time + .25f; stage++; break;
                     case 3:
@@ -144,14 +145,15 @@ namespace Noddsay.Editor
                         Near(boat.Body.position.y - boat.SurfaceHeight, .03f, .12f, "Boost preserves buoyancy.");
                         float curve = (TropicalRiverCourse.IslandLoopStart + TropicalRiverCourse.IslandLoopEnd) * .5f;
                         ResetBoat(TropicalRiverCourse.DistanceAtParameter(curve), 7.5f, 90f);
-                        boat.TryStartRiverBoost(false, Settings.speedMultiplier, Settings.duration);
+                        boat.TryStartRiverBoost(false, Settings.targetSpeed, Settings.duration);
                         due = Time.time + .9f; stage++; break;
                     case 4:
-                        Near(boat.Speed, 7.5f * Settings.speedMultiplier, .05f, "Boost bypasses the ordinary speed cap.");
+                        Near(boat.Speed, ExpectedSpeed, .05f, "High-speed 7.5 m/s entry is driven to the same fixed target speed.");
+                        Check(ExpectedSpeed <= 7.5f || boat.Speed > 7.5f + .1f, "A target above the ordinary cap bypasses the ordinary speed cap.");
                         Check(Vector3.Angle(initialTangent, Route) > 10f && Vector3.Dot(PlanarVelocity.normalized, Route) > .995f,
                             "A curved river updates the boost direction continuously.");
                         ResetBoat(20f, 4f, 180f);
-                        boat.TryStartRiverBoost(false, Settings.speedMultiplier, Settings.duration);
+                        boat.TryStartRiverBoost(false, Settings.targetSpeed, Settings.duration);
                         Check(boat.TryStroke(KeyboardRowingBoat.OarSide.Left), "Paddle input remains available during a boost.");
                         due = Time.time + .4f; stage++; break;
                     case 5:
@@ -159,49 +161,69 @@ namespace Noddsay.Editor
                         float movementTurn = Vector3.SignedAngle(Route, PlanarVelocity, Vector3.up);
                         Check(Mathf.Abs(turn) > 1f && Mathf.Abs(movementTurn) > 1f && Mathf.Sign(turn) == Mathf.Sign(movementTurn),
                             $"Paddle steering turns both hull and boosted movement: hull={turn:F2}, movement={movementTurn:F2} degrees.");
-                        Near(boat.Speed, ExpectedSpeed, .04f, "Steering keeps the configured boost boost speed.");
-                        boat.TryStartRiverBoost(true, Settings.speedMultiplier, Settings.duration);
+                        Near(boat.Speed, ExpectedSpeed, .04f, "Steering keeps the fixed target speed.");
+                        boat.TryStartRiverBoost(true, Settings.targetSpeed, Settings.duration);
                         Near(boat.RiverBoostTargetSpeed, ExpectedSpeed, .001f, "Adjacent colour changes do not compound an active boost.");
                         Check(Vector3.Dot(PlanarVelocity.normalized, Route) < -.95f, "Adjacent red reverses the active guided movement.");
                         boat.Restart();
                         Check(!boat.IsRiverBoostActive, "Restart clears the boost.");
                         ResetBoat(20f, 0f, 0f);
-                        Check(!boat.TryStartRiverBoost(false, Settings.speedMultiplier, Settings.duration), "A stationary hull is not given an invented entry speed.");
+                        Check(boat.TryStartRiverBoost(false, Settings.targetSpeed, Settings.duration), "A stationary hull activates a boost.");
+                        Near(boat.RiverBoostTargetSpeed, ExpectedSpeed, .001f, "A stationary entry gets the same fixed target speed.");
+                        due = Time.time + .3f; stage++; break;
+                    case 6:
+                        Near(boat.Speed, ExpectedSpeed, .04f, "A stationary entry is driven to the fixed target speed.");
+                        Check(Vector3.Dot(PlanarVelocity.normalized, Route) > .995f, "A stationary forward entry moves downstream.");
+                        Check(boat.TryStroke(KeyboardRowingBoat.OarSide.Left) && boat.TryStroke(KeyboardRowingBoat.OarSide.Right), "Both oars are accepted during a boost.");
+                        due = Time.time + .25f; stage++; break;
+                    case 7:
+                        Near(boat.Speed, ExpectedSpeed, .04f, "Rowing during a boost does not accelerate past the fixed target speed.");
+                        ResetBoat(20f, 1.5f, 90f);
+                        Check(boat.TryStartRiverBoost(true, Settings.targetSpeed, Settings.duration), "A slow hull activates a red boost.");
+                        due = Time.time + .3f; stage++; break;
+                    case 8:
+                        Near(boat.Speed, ExpectedSpeed, .04f, "A slow 1.5 m/s entry is driven to the same fixed target speed.");
+                        Check(Vector3.Dot(PlanarVelocity.normalized, Route) < -.995f, "A slow red entry moves upstream.");
+                        Check(boat.ApplyStun(KeyboardRowingBoat.StunSource.Siren, .4f) && !boat.IsRiverBoostActive, "A stun suspends the pad boost.");
+                        Check(!boat.TryStartRiverBoost(false, Settings.targetSpeed, Settings.duration), "A stunned hull cannot start a boost.");
+                        boat.ClearStun(KeyboardRowingBoat.StunSource.Siren);
+                        ResetBoat(20f, 0f, 0f);
                         boat.Body.position += Vector3.up * 3f;
                         boat.Body.linearVelocity = initialTangent * 4f;
-                        Check(!boat.TryStartRiverBoost(false, Settings.speedMultiplier, Settings.duration), "An airborne hull cannot activate a water boost.");
+                        Check(!boat.TryStartRiverBoost(false, Settings.targetSpeed, Settings.duration), "An airborne hull cannot activate a water boost.");
                         ResetBoat(20f, 4f, 0f);
                         gold.transform.SetPositionAndRotation(TropicalRiverCourse.CenterAtDistance(20f) + Vector3.up * .22f, Quaternion.LookRotation(initialTangent));
                         gold.GetComponent<BoxCollider>().size = new Vector3(16f, 2.4f, 40f);
                         gold.gameObject.SetActive(true);
                         extraCollider.enabled = true;
                         due = Time.time + .12f; stage++; break;
-                    case 6:
+                    case 9:
                         Check(boat.IsRiverBoostActive, "A real physics trigger activates the moving hull.");
                         entryTarget = boat.RiverBoostTargetSpeed;
-                        Check(entryTarget > .1f && entryTarget <= ExpectedSpeed + .01f, $"Trigger samples the current entry speed after ordinary water drag: target={entryTarget:F3}.");
+                        Near(entryTarget, ExpectedSpeed, .001f, "A real trigger applies the fixed target speed, not the entry speed.");
                         activation = Time.time;
                         due = Time.time + .3f; stage++; break;
-                    case 7:
+                    case 10:
                         Near(boat.RiverBoostTargetSpeed, entryTarget, .001f, "Repeated OnTriggerStay does not multiply speed again.");
                         extraCollider.enabled = false;
                         due = activation + Settings.duration + .15f; stage++; break;
-                    case 8:
+                    case 11:
                         Check(!boat.IsRiverBoostActive, "Remaining inside the field does not extend the 1.5s timer; another collider exiting cannot rearm it.");
                         Near(boat.RiverBoostTargetSpeed, entryTarget, .001f, "Multiple hull colliders do not compound the boost.");
                         ResetBoat(20f, 4f, 0f);
                         gold.enabled = false;
                         gold.gameObject.SetActive(true);
                         due = Time.time + .25f; stage++; break;
-                    case 9:
+                    case 12:
                         Check(!boat.IsRiverBoostActive, "A disabled tile cannot activate a boost.");
                         gold.gameObject.SetActive(false);
                         gold.enabled = true;
-                        ResetBoat(20f, 4f, 0f);
+                        ResetBoat(20f, 0f, 0f);
                         gold.gameObject.SetActive(true);
                         due = Time.time + .2f; stage++; break;
                     default:
-                        Check(boat.IsRiverBoostActive, "A fresh tile entry can activate again.");
+                        Check(boat.IsRiverBoostActive, "A fresh stationary tile entry activates through the real trigger.");
+                        Near(boat.RiverBoostTargetSpeed, ExpectedSpeed, .001f, "A stationary trigger entry gets the fixed target speed.");
                         boat.RecoverToCourse();
                         Check(!boat.IsRiverBoostActive, "Recovery clears the boost.");
                         Finish(0); break;

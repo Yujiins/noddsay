@@ -12,3 +12,6 @@ tests/*.sh text eol=lf
 
 # Synty TerrainData is binary; preserve its bytes during checkout and commit.
 Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle/Terrain/Terrain_Tropical_01.asset binary
+
+# Unified diff context lines intentionally contain one space on otherwise blank lines.
+docs/integration/*.patch text eol=lf -whitespace

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
@@ -21,11 +21,12 @@ namespace Noddsay.Nodleihi
         private VisionInputRouter subscribedRouter;
         private RaceSession subscribedRace;
         private CrocodileEncounter subscribedCrocodile;
+        private RaceItemEffects subscribedItems;
         private string stageLoadError;
         private readonly float[] calloutUntil = new float[2], lastAwardShown = { -100f, -100f };
         private readonly string[] transientCallout = new string[MatchSession.TeamCount], crocodileHeldText = new string[MatchSession.TeamCount];
         private float nextStatusAt;
-        private static readonly string[] ItemNames = { "날개", "사이렌", "번개 화살" };
+        private static readonly string[] ItemNames = { "날개", "세이렌", "번개 화살" };
 
         // ---------------------------------------------------------------- stage lifetime
         private void EnsureStageLoading()
@@ -77,6 +78,8 @@ namespace Noddsay.Nodleihi
             if (subscribedRace != null) { subscribedRace.Finished += OnRaceFinished; subscribedRace.Notice += OnRaceNotice; }
             subscribedCrocodile = Stage ? Stage.Crocodile : null;
             if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged += OnCrocodileTeamChanged; subscribedCrocodile.Notice += OnCrocodileNotice; }
+            subscribedItems = Stage ? Stage.Items : null;
+            if (subscribedItems != null) { subscribedItems.Used += OnItemUsed; subscribedItems.Countered += OnItemCountered; subscribedItems.Notice += OnRaceNotice; }
             for (int t = 0; t < MatchSession.TeamCount; t++) crocodileHeldText[t] = null;
             if (raceMotionGuide) raceMotionGuide.Bind(Stage);
             if (raceWrongWay) raceWrongWay.Bind(Stage);
@@ -92,10 +95,43 @@ namespace Noddsay.Nodleihi
             }
             if (subscribedRace != null) { subscribedRace.Finished -= OnRaceFinished; subscribedRace.Notice -= OnRaceNotice; }
             if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged -= OnCrocodileTeamChanged; subscribedCrocodile.Notice -= OnCrocodileNotice; }
-            subscribedRouter = null; subscribedRace = null; subscribedCrocodile = null;
+            if (subscribedItems != null) { subscribedItems.Used -= OnItemUsed; subscribedItems.Countered -= OnItemCountered; subscribedItems.Notice -= OnRaceNotice; }
+            subscribedRouter = null; subscribedRace = null; subscribedCrocodile = null; subscribedItems = null;
+        }
+
+        // ---------------------------------------------------------------- items (use request from the HUD, record of real successes)
+        /// <summary>HUD slot click: the use request goes to the stage, which validates, applies the effect and spends the item.</summary>
+        public void UseItem(int team)
+        {
+            var items = Stage ? Stage.Items : null;
+            if (items == null) { Notify("이 맵에는 아이템 효과가 연결되어 있지 않아요."); return; }
+            if (Current != NodleihiPage.Race || !RaceRunning) return;
+            items.TryUse(team);
+        }
+        private void OnItemUsed(int team, RaceItemType item) => ReportItem(item, false);
+        private void OnItemCountered(int team) => ReportItem(RaceItemType.LightningArrow, true);
+        /// <summary>Records one real use or counter on the server catalog id of GameRules; development input never records (simulation).</summary>
+        private void ReportItem(RaceItemType item, bool counter)
+        {
+            string id = ServerItemId(item);
+            if (string.IsNullOrEmpty(id)) return; // catalog id not configured: nothing to record, never an invented id
+            try { Service.ReportItem(id, counter); }
+            catch (Exception e) { Debug.LogWarning("[Nodleihi] item " + (counter ? "counter" : "use") + " not recorded: " + e.Message, this); }
+        }
+        private string ServerItemId(RaceItemType item)
+        {
+            if (!rules) return "";
+            switch (item)
+            {
+                case RaceItemType.Wings: return rules.WingsItemId;
+                case RaceItemType.Siren: return rules.SirenItemId;
+                case RaceItemType.LightningArrow: return rules.LightningArrowItemId;
+                default: return "";
+            }
         }
         private void ReleaseStage()
         {
+            ClearTeamMemories();
             CancelCountdown();
             if (raceIntro) raceIntro.Release();
             if (stageLoad != null) { StopCoroutine(stageLoad); stageLoad = null; }
@@ -439,11 +475,16 @@ namespace Noddsay.Nodleihi
             calloutUntil[team] = Time.unscaledTime + seconds;
             if (Race != null) RefreshCallout(team, Race, Race.FinishTime(team));
         }
-        /// <summary>Callout priority: finish line, then the crocodile hold (stays until the team claps free), grace countdown, then the latest transient notice.</summary>
+        /// <summary>Finish, crocodile hold, physical recovery, lightning defense, grace, then transient notices. SOS reuse cooldown never locks movement.</summary>
         private void RefreshCallout(int t, RaceSession race, float finish)
         {
+            var boat = Stage ? Stage.Boat(t) : null;
+            var sos = raceSosViews != null && t < raceSosViews.Length ? raceSosViews[t] : null;
+            string recovery = boat && boat.IsEscapeHeld && sos && sos.style
+                ? string.Format(sos.style.sosRecoveryNoticeFormat, Mathf.CeilToInt(boat.EscapeHoldRemaining)) : null;
             string text = finish >= 0f ? "도착! " + NodleihiSession.TimeText(finish)
-                : crocodileHeldText[t] ?? (race.GraceRemaining > 0f ? "완주까지 " + Mathf.CeilToInt(race.GraceRemaining) + "초"
+                : crocodileHeldText[t] ?? recovery ?? (subscribedItems != null && subscribedItems.IsLightningStruck(t) ? "번개에 맞았어요! 안내된 방어 동작을 둘이 함께"
+                : race.GraceRemaining > 0f ? "완주까지 " + Mathf.CeilToInt(race.GraceRemaining) + "초"
                 : Time.unscaledTime <= calloutUntil[t] ? transientCallout[t] ?? "" : "");
             Set(NodleihiPage.Race, "Callout" + t, text);
         }
@@ -459,7 +500,22 @@ namespace Noddsay.Nodleihi
             crocodileHeldText[team] = croc != null && croc.State(team) == CrocodileTeamState.Held
                 ? "악어에게 잡혔어요! 둘 다 악어 박수 " + croc.Claps(team) + "/" + croc.Required : null;
         }
-        private static string ItemName(RaceItemType item) => (int)item >= 0 && (int)item < ItemNames.Length ? ItemNames[(int)item] : "—";
+        private Sprite ItemIcon(RaceItemType item) => item == RaceItemType.Wings ? wingsItemIcon : item == RaceItemType.Siren ? sirenItemIcon
+            : item == RaceItemType.LightningArrow ? lightningArrowItemIcon : null;
+        /// <summary>The icon image of a race item slot, added once under the slot button (no raycast, inset from the frame).</summary>
+        private static UnityEngine.UI.Image SlotIcon(Button slot)
+        {
+            var existing = slot.transform.Find("Icon");
+            if (existing) return existing.GetComponent<UnityEngine.UI.Image>();
+            var rect = new GameObject("Icon", typeof(RectTransform), typeof(UnityEngine.UI.Image)).GetComponent<RectTransform>();
+            rect.SetParent(slot.transform, false);
+            rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(4f, 4f); rect.offsetMax = new Vector2(-4f, -4f);
+            var image = rect.GetComponent<UnityEngine.UI.Image>();
+            image.preserveAspect = true; image.raycastTarget = false; image.enabled = false;
+            return image;
+        }
+        private static string ItemName(RaceItemType item) =>(int)item >= 0 && (int)item < ItemNames.Length ? ItemNames[(int)item] : "—";
         private void UpdateRace()
         {
             var race = Race; var root = Stage;
@@ -475,12 +531,21 @@ namespace Noddsay.Nodleihi
                     raceComboViews[t].Present(race.ComboCount(t), race.ComboCapacity, boat.IsComboBoostActive);
                 var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = 18 + boat.Progress * 536; marker.anchoredPosition = pos;
                 var inventory = root.Inventory(t);
+                bool usable = root.Items != null && root.Items.CanUse(t);
                 for (int s = 0; s < RaceItems.MaximumHeld; s++)
                 {
-                    string label = inventory == null ? "—" : s < inventory.Count ? ItemName(inventory.ItemAt(s)) : inventory.IsRouletteRolling && s == inventory.Count ? "룰렛…" : "—";
+                    bool held = inventory != null && s < inventory.Count;
+                    var slot = raceItemSlots[t * RaceItems.MaximumHeld + s];
+                    // A held item shows its icon; the name stays as the fallback when no icon is assigned.
+                    Sprite icon = held ? ItemIcon(inventory.ItemAt(s)) : null;
+                    var image = SlotIcon(slot);
+                    if (image.sprite != icon) image.sprite = icon;
+                    if (image.enabled != (icon != null)) image.enabled = icon != null;
+                    string label = inventory == null ? "—" : held ? (icon != null ? "" : ItemName(inventory.ItemAt(s))) : inventory.IsRouletteRolling && s == inventory.Count ? "룰렛…" : "—";
                     Set(NodleihiPage.Race, "Item" + t + "_" + s + "/Label", label);
+                    if (slot.interactable != (held && usable)) slot.interactable = held && usable;
                 }
-                if (inventory != null && inventory.LastAwardedAt > lastAwardShown[t]) { lastAwardShown[t] = inventory.LastAwardedAt; Callout(t, "아이템 획득: " + ItemName(inventory.LastAwardedItem) + " (효과 준비 중)", 2f); }
+                if (inventory != null && inventory.LastAwardedAt > lastAwardShown[t]) { lastAwardShown[t] = inventory.LastAwardedAt; Callout(t, "아이템 획득: " + ItemName(inventory.LastAwardedItem), 2f); }
                 float finish = race.FinishTime(t);
                 RefreshCallout(t, race, finish);
                 bool canEscape = race.IsRacing && finish < 0f && boat.CanEscape;
@@ -520,18 +585,25 @@ namespace Noddsay.Nodleihi
             int winner = race.Winner;
             try { if (!Service.RecordFinish(winner >= 0, winner, times, rates)) Notify("결과를 기록하지 못했어요."); }
             catch (Exception e) { Notify(MatchService.Describe(e)); }
-            Navigate(NodleihiPage.Result);
+            if(smileShutter)smileShutter.Stop();
+            resultTransition=StartCoroutine(ShowResultAfterCheer(pageVersion));
+        }
+        private IEnumerator ShowResultAfterCheer(int version)
+        {
+            yield return new WaitForSecondsRealtime(resultPresentation?resultPresentation.finishCelebrationSeconds:0);
+            resultTransition=null;
+            if(IsCurrent(version)&&Current==NodleihiPage.Race&&Race&&Race.State==RaceState.Finished)Navigate(NodleihiPage.Result);
         }
 
         // ---------------------------------------------------------------- result
         private void ShowResult()
         {
+            if(smileShutter)smileShutter.Stop();
             if (river && river.IsLoaded) river.SetSplit(false);
             int winner = Match.winnerTeam;
-            string mapName = string.IsNullOrEmpty(Match.mapName) ? "강" : Match.mapName;
             Set(NodleihiPage.Result, "Winner/Team", winner < 0 ? "기록 없음" : Match.GetTeamName(winner));
             Set(NodleihiPage.Result, "Winner/Time", winner < 0 ? "완주한 팀이 없어요" : "완주 " + NodleihiSession.TimeText(Match.finishTimes[winner]));
-            for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {Match.GetTeamName(t)} ({t * 2 + 1}P·{t * 2 + 2}P)     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }
+            for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {Match.GetTeamName(t)}     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }
             string chemistry = winner < 0 ? "함께 노를 저어 기록을 만들어보세요"
                 : Match.GetTeamName(winner) + " 함께 젓기 " + Mathf.RoundToInt(Match.syncRates[winner] * 100) + "% · " + (Match.syncRates[winner] >= .8f ? "눈빛만 봐도 통하는 사이!" : Match.syncRates[winner] >= .55f ? "조금만 더 맞추면 완벽해요!" : "다음 판엔 박자를 더 맞춰봐요!");
             Set(NodleihiPage.Result, "Chemistry/Text", IsOffline ? chemistry : chemistry + "\n업적을 저장하는 중…");
@@ -544,8 +616,15 @@ namespace Noddsay.Nodleihi
                     text.fontSizeMax = text.fontSize; text.fontSizeMin = path == "Winner/Team" ? 10 : 14; text.enableAutoSizing = true;
                 }
             }
-            Set(NodleihiPage.Result, "VictoryPlayers", winner < 0 ? "완주하면 우승팀이 이곳에 등장해요" : (winner * 2 + 1) + "P & " + (winner * 2 + 2) + "P · " + mapName + " 완주!");
             Set(NodleihiPage.Result, "Home/Label", "선택으로");
+            for (int team = 0; team < MatchSession.TeamCount; team++)
+            {
+                var label = Label(NodleihiPage.Result, "TeamPhoto" + team + "/TeamLabel");
+                if (!label) continue;
+                label.text = Match.GetTeamName(team);
+                label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 134);
+                label.fontSizeMax = 24; label.fontSizeMin = 10; label.enableAutoSizing = true;
+            }
             var celebration = pages[(int)NodleihiPage.Result].GetComponent<NodleihiVictoryStage>();
             if (celebration)
             {
@@ -553,7 +632,7 @@ namespace Noddsay.Nodleihi
                 if (!celebration.raftPrefab) celebration.raftPrefab = celebrationRaftPrefab;
                 celebration.Show(winner, Session.picks);
             }
-            ShowPhoto(0);
+            ShowTeamMemories();
             SaveProgress(chemistry);
         }
         private async void SaveProgress(string chemistry)
@@ -594,29 +673,6 @@ namespace Noddsay.Nodleihi
             try { Service.ReturnToSelection(); }
             catch (Exception e) { Notify(MatchService.Describe(e)); return; }
             Navigate(NodleihiPage.Character);
-        }
-        private void ShowPhoto(int page)
-        {
-            photoIndex = Mathf.Clamp(page, 0, Math.Max(0, photos.Count - 1));
-            var image = Find<RawImage>(NodleihiPage.Result, "Picture"); image.gameObject.SetActive(photos.Count > 0);
-            Find<TMP_Text>(NodleihiPage.Result, "Empty").gameObject.SetActive(photos.Count == 0);
-            if (photos.Count > 0) { image.texture = photos[photoIndex]; FitResultPhoto(image, photos[photoIndex]); }
-            Set(NodleihiPage.Result, "Photo/Caption", photos.Count > 0 ? photoZones[photoIndex] + " 통과!" : "찍힌 사진이 없어요");
-            Set(NodleihiPage.Result, "Photo/Page", photos.Count > 0 ? $"{photoIndex + 1} / {photos.Count}장" : "0장");
-            Find<Button>(NodleihiPage.Result, "Download").interactable = photos.Count > 0;
-            Find<Button>(NodleihiPage.Result, "PhotoPrev").interactable = photoIndex > 0;
-            Find<Button>(NodleihiPage.Result, "PhotoNext").interactable = photoIndex < photos.Count - 1;
-        }
-        private void SavePhoto()
-        {
-            if (photos.Count == 0) return;
-            try
-            {
-                string dir = Path.Combine(Application.persistentDataPath, "NodleihiPhotos"); Directory.CreateDirectory(dir);
-                string file = Path.Combine(dir, "noddsay_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".png");
-                File.WriteAllBytes(file, photos[photoIndex].EncodeToPNG()); Notify("사진을 저장했어요: " + file);
-            }
-            catch (Exception e) { Debug.LogWarning(e.Message); Notify("사진을 저장하지 못했어요."); }
         }
     }
 }

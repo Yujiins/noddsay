@@ -14,7 +14,12 @@ namespace Noddsay.Editor
             bool placedInScene = row.gameObject.scene.IsValid() && PrefabStageUtility.GetPrefabStage(row.gameObject) == null;
             EditorGUI.BeginChangeCheck();
             DrawDefaultInspector();
-            if (EditorGUI.EndChangeCheck()) RiverBoostSetup.ArrangeRow(row, placedInScene);
+            if (EditorGUI.EndChangeCheck())
+            {
+                // An edited lane pattern also sets the lane count, so the directions shown are the directions placed.
+                if (row.LanePattern.Length > 0 && row.LanePattern.Length != row.Lanes.Length) RiverBoostPlacement.ApplyLanePattern(row, row.LanePattern);
+                else RiverBoostSetup.ArrangeRow(row, placedInScene);
+            }
             EditorGUILayout.HelpBox($"{row.Lanes.Length} lanes | {row.Pattern} | centred pivot | yellow: forward, red: reverse", MessageType.Info);
             if (GUILayout.Button("Centre and Space Lanes")) RiverBoostSetup.ArrangeRow(row, false);
             using (new EditorGUI.DisabledScope(!placedInScene))

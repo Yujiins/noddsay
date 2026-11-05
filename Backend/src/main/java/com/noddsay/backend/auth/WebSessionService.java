@@ -54,7 +54,7 @@ public class WebSessionService {
     public AuthDtos.Principal principal(Context context, boolean lock) {
         if (context == null || context.sessionId() == null || !clock.instant().isBefore(context.expiresAt())) throw unauthenticated();
         var rows = jdbc.query("SELECT s.user_id, s.expires_at, s.revoked_at, a.enabled FROM noddsay.auth_sessions s "
-                + "JOIN noddsay.accounts a USING (user_id) WHERE s.session_id = ?" + (lock ? " FOR UPDATE OF s" : ""),
+                + "JOIN noddsay.accounts a USING (user_id) WHERE s.session_id = ? AND s.credential_version=a.credential_version" + (lock ? " FOR UPDATE OF s" : ""),
                 (r, i) -> new Object[]{r.getObject("user_id", UUID.class), r.getTimestamp("expires_at").toInstant(), r.getTimestamp("revoked_at"), r.getBoolean("enabled")}, context.sessionId());
         if (rows.isEmpty()) throw unauthenticated();
         var row = rows.getFirst();

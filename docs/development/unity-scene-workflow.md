@@ -252,3 +252,25 @@ Windows 추가 빌드는 셰이더 컴파일 장기 소요로 중단했으며 �
 
 콤보 판정은 `RaceSession`과 `KeyboardRowingBoat`, 수치는 `GameRules.asset`, 디자인은 `Settings/UI/RaceActions.asset`에서 관리한다.
 새 맵도 공통 HUD를 재사용한다. [콤보 HUD 안내](unity-combo-hud.md)의 집중 검사와 등록된 맵의 직접 Play를 확인한다.
+
+## 시작 인사와 자동 복귀
+
+카메라 인식이 끝나면 1팀 클로즈업·두 캐릭터의 손 인사 → 2팀으로 이동·손 인사 → 두 팀 전체 샷으로
+뒤로 이동 → 기존 카메라 회전·분할 → 신호등 3·2·1 → START 순서다. 팀 위치와 얼굴 위치는 실제
+`RaceStageRoot`의 두 보트와 `RaftCrew` 좌석에서 읽는다. 인사 중에는 확인용 웹캠 UI를 가린다.
+도중 인식 소실이나 화면 이동은 인사·카메라 소유권·카운트다운을 취소한다.
+연출 시간·거리·FOV는 `Settings/UI/RaceIntro.asset`에서 조절한다.
+등록된 맵의 직접 Play도 같은 신호등 카운트다운을 거친다.
+
+`RaceSession`은 경기 중 각 팀이 같은 코스 거리 구간에 머문 시간을 따로 잰다.
+기본은 3m 구간에서 10초이며, 제자리 회전·작은 왕복으로는 초기화되지 않는다. 구간을 벗어나거나
+이미 리스폰한 경우에는 다시 측정한다. 준비·완주·SOS 복귀 중에는 자동 복귀가 발동하지 않는다.
+시간이 차면 기존 안전 복귀 경로로 강 중앙에 재배치하고 1.5초 깜빡인 뒤 입력을 다시 허용한다.
+두 팀의 복귀 위치가 겹치면 뒤쪽 중앙의 빈 공간을 사용한다. 코스의 급류·낙하 안전 위치와
+체크포인트 규칙을 유지하며 진행도를 앞당기지 않는다. 미해결 악어 잡힘도 복귀 이벤트로 정리한다.
+수동 SOS 횟수와 20초 쿨타임은 소모하거나 초기화하지 않는다.
+시간·거리·깜빡임 길이는 `Settings/GameRules.asset`의 Automatic recovery 설정을 사용한다.
+
+확인 메뉴: `noddsay > Product > Review Automatic Stuck Recovery`,
+`Review Race Start Signal`, `Review Responsive Race HUD`.
+실제 카메라 인식과 배포 Windows 플레이어 검증은 별도다.

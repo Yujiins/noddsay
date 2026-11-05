@@ -10,5 +10,6 @@ namespace Noddsay.Nodleihi.UI
         [Min(0)] public float edgeInset = 16;
         [Min(0)] public float centreInset = 18;
         [Range(.5f, 1)] public float minimumRowScale = .8f;
+        [Min(80)] public float minimumCameraHeight=120;
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -63,9 +63,9 @@ namespace Noddsay.Nodleihi
         private readonly bool[] ready = new bool[4];
         private readonly int[] pendingRequests = new int[4];
         private readonly List<Texture2D> photos = new List<Texture2D>();
-        private readonly List<string> photoZones = new List<string>();
+        private readonly List<int> photoTeams = new List<int>();
         private RenderTexture videoTexture;
-        private int pageVersion, photoIndex, selectedStage;
+        private int pageVersion, selectedStage;
         private int editingPlayer = -1;
         private float noticeUntil;
         private bool countdown, stageReady, contentLoaded, contentLoading;
@@ -122,14 +122,13 @@ namespace Noddsay.Nodleihi
             {
                 int team = t;
                 Bind(NodleihiPage.Race, "Sos" + t, () => { if (Race) Race.RequestEscape(team); });
+                // Any held slot asks the stage to spend the oldest item; the effect, consumption and refusal are decided there.
                 for (int i = 0; i < RaceItems.MaximumHeld; i++)
-                    raceItemSlots[team * RaceItems.MaximumHeld + i].onClick.AddListener(() => Notify("아이템 효과는 아직 준비 중이에요."));
+                    raceItemSlots[team * RaceItems.MaximumHeld + i].onClick.AddListener(() => UseItem(team));
             }
             Bind(NodleihiPage.Result, "Retry", RetryRound);
             Bind(NodleihiPage.Result, "Home", ReturnToSelection);
-            Bind(NodleihiPage.Result, "PhotoPrev", () => ShowPhoto(photoIndex - 1));
-            Bind(NodleihiPage.Result, "PhotoNext", () => ShowPhoto(photoIndex + 1));
-            Bind(NodleihiPage.Result, "Download", SavePhoto);
+            foreach (var album in pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true)) album.Saved += Notify;
             foreach (var b in optionsPanel.GetComponentsInChildren<Button>(true))
             {
                 if (b.name == "Mute") b.onClick.AddListener(ToggleSound);
@@ -200,6 +199,7 @@ namespace Noddsay.Nodleihi
             noticeUntil = 0;
             if (RaceRunning && target != NodleihiPage.Race && target != NodleihiPage.Result) AbortRace();
             CancelCountdown();
+            CancelResultTransition();
             if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
@@ -408,6 +408,7 @@ namespace Noddsay.Nodleihi
             if (Current == NodleihiPage.Tutorial) UpdateTutorial();
             if (Current == NodleihiPage.Camera) UpdateCameraCheck();
             if (Current == NodleihiPage.Race) UpdateRace();
+
             UpdateLiveCameraViews();
             var kb = Keyboard.current; if (kb == null || characterMapTransition) return;
             var selected = UnityEngine.EventSystems.EventSystem.current ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
@@ -416,13 +417,16 @@ namespace Noddsay.Nodleihi
         }
         private void OnEnable()
         {
+            if (Service != null && Current == NodleihiPage.Result) ShowTeamMemories();
             if (stageReady && Current == NodleihiPage.Camera)
             { autoStartAttempted = false; BeginCameraIntro(); }
         }
         private void OnDisable()
         {
             CancelCharacterMapTransition();
+            ClearTeamMemories();
             CancelCountdown();
+            CancelResultTransition();
             if (raceIntro) raceIntro.Release();
         }
         private void OnDestroy()

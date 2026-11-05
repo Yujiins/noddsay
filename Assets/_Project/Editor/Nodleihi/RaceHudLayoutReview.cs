@@ -111,7 +111,8 @@ namespace Noddsay.Nodleihi.Editor
                     Rect before = Bounds(card, view.page);
                     view.RefreshLayout();
                     AssertLayout(view);
-                    Check(Near(before, Bounds(card, view.page)), "camera frame size and crop area are preserved");
+                    Rect after=Bounds(card,view.page);
+                    Check(Mathf.Abs(before.xMin-after.xMin)<.01f&&Mathf.Abs(before.xMax-after.xMax)<.01f&&Mathf.Abs(before.yMin-after.yMin)<.01f&&after.height<=before.height+.01f,"camera horizontal span and bottom stay fixed; tall previews reserve the action row");
                     Vector2 position = view.combo.anchoredPosition;
                     Vector3 scale = view.combo.localScale;
                     view.RefreshLayout();
@@ -149,6 +150,8 @@ namespace Noddsay.Nodleihi.Editor
             Rect visualSos = Expand(sos,2*view.sos.localScale.x);
             Check(!visualCombo.Overlaps(card) && !visualSos.Overlaps(card), "camera clears combo, MAX aura and SOS");
             Check(!visualCombo.Overlaps(visualSos), "SOS and booster do not overlap each other");
+            Check(Mathf.Abs(visualCombo.center.y-visualSos.center.y)<.03f && (visualCombo.xMax<=visualSos.xMin || visualSos.xMax<=visualCombo.xMin), "SOS and booster remain a horizontally aligned row, never a vertical stack");
+            Check(visualCombo.xMin>=card.xMin-.02f&&visualCombo.xMax<=card.xMax+.02f&&visualSos.xMin>=card.xMin-.02f&&visualSos.xMax<=card.xMax+.02f,"both actions including MAX aura stay inside the camera's horizontal span");
             Rect page = view.page.rect;
             Check(visualCombo.xMin >= page.xMin-.01f && visualCombo.xMax <= page.xMax+.01f &&
                 visualSos.xMin >= page.xMin-.01f && visualSos.xMax <= page.xMax+.01f, "actions stay on screen");
@@ -156,7 +159,7 @@ namespace Noddsay.Nodleihi.Editor
                 Mathf.Max(visualCombo.xMax,visualSos.xMax) <= page.center.x, "actions stay within their own team viewport");
             float header = Bounds(view.headerBottom,view.page).yMin;
             Check(Mathf.Max(visualCombo.yMax,visualSos.yMax) <= header+.01f && Mathf.Min(visualCombo.yMin,visualSos.yMin) >= page.yMin-.01f, "actions clear the header and bottom edge");
-            Check(view.combo.localScale.x >= .65f && view.sos.localScale.x >= .65f, "actions remain readable at supported camera sizes");
+            Check(view.combo.rect.width*view.combo.localScale.x>=76&&view.sos.rect.width*view.sos.localScale.x>=32,"compact action faces remain readable at supported camera sizes");
         }
         private static Rect Expand(Rect rect,float padding) => Rect.MinMaxRect(rect.xMin-padding,rect.yMin-padding,rect.xMax+padding,rect.yMax+padding);
         private static bool Near(Rect a,Rect b) => (a.min-b.min).sqrMagnitude < .0001f && (a.size-b.size).sqrMagnitude < .0001f;

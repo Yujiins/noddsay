@@ -33,7 +33,17 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     ResponseEntity<ApiError> unsupportedMediaType(HttpServletRequest request) {
-        return response(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type은 application/json이어야 합니다.", request);
+        return response(415, "UNSUPPORTED_MEDIA_TYPE", "API에 맞는 Content-Type을 사용하세요.", request);
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiError> oversizedMultipart(HttpServletRequest request) {
+        return response(413, "PAYLOAD_TOO_LARGE", "요청 크기를 줄여주세요.", request);
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    ResponseEntity<ApiError> invalidMultipart(HttpServletRequest request) {
+        return response(400, "MALFORMED_REQUEST", "multipart 요청 형식을 확인하세요.", request);
     }
 
     @ExceptionHandler({DataAccessException.class, TransactionException.class})

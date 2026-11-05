@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using Noddsay.Motion;
 using Noddsay.Nodleihi.UI;
@@ -12,8 +12,6 @@ namespace Noddsay.Nodleihi
         public RacePhotoSettings photoSettings;
         private readonly int[] photoCheckpoints = new int[VisionInputRouter.TeamCount];
         private int photosInFlight, photoGeneration, photoNoticeVersion;
-        private bool photoBoundsKnown;
-        private Vector2 photoBounds, photoPosition;
 
         private void UpdateRacePhotoCheckpoints()
         {
@@ -64,7 +62,7 @@ namespace Noddsay.Nodleihi
                     try { shot = PlayerPhotoCapture.Capture(feed.Current, region, feed.IsMirrored, photoSettings.maximumDimension); }
                     catch (Exception error) { Debug.LogWarning("Player photo capture failed: " + error.Message); }
                 }
-                if (shot) { photos.Add(shot); photoZones.Add((team + 1) + "팀 · " + zone); }
+                if (shot) { photos.Add(shot); photoTeams.Add(team); }
             }
             finally { if (generation == photoGeneration) photosInFlight = Mathf.Max(0, photosInFlight - 1); }
             if (version != pageVersion) yield break;
@@ -75,26 +73,13 @@ namespace Noddsay.Nodleihi
             if (this && version == pageVersion && notice == photoNoticeVersion)
                 Find<RectTransform>(NodleihiPage.Race, "PhotoNotice").gameObject.SetActive(false);
         }
-        private void FitResultPhoto(RawImage image, Texture texture)
-        {
-            var rect = image.rectTransform;
-            if (!photoBoundsKnown) { photoBounds = rect.sizeDelta; photoPosition = rect.anchoredPosition; photoBoundsKnown = true; }
-            float ratio = texture.width / (float)Mathf.Max(1, texture.height);
-            var size = new Vector2(Mathf.Min(photoBounds.x, photoBounds.y * ratio), Mathf.Min(photoBounds.y, photoBounds.x / ratio));
-            rect.sizeDelta = size;
-            rect.anchoredPosition = photoPosition + Vector2.Scale(photoBounds - size, Vector2.one * .5f - rect.pivot);
-        }
         private void ClearPhotos()
         {
+            ClearTeamMemories();if(smileShutter)smileShutter.Clear();
             photoGeneration++; photosInFlight = 0; photoNoticeVersion++;
             Array.Clear(photoCheckpoints, 0, photoCheckpoints.Length);
-            if (pages != null && pages.Length > (int)NodleihiPage.Result && pages[(int)NodleihiPage.Result])
-            {
-                var picture = TryFind<RawImage>(NodleihiPage.Result, "Picture");
-                if (picture) picture.texture = null;
-            }
             foreach (var shot in photos) if (shot) Destroy(shot);
-            photos.Clear(); photoZones.Clear();
+            photos.Clear(); photoTeams.Clear();
         }
     }
 }

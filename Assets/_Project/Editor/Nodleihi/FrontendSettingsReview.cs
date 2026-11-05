@@ -96,9 +96,16 @@ namespace Noddsay.Nodleihi.Editor
                         flow.TickCharacterMapTransition(2);
                         Assert(flow.Current == NodleihiPage.Map && flow.frontendSettings.launcher.gameObject.activeSelf, "settings survives map navigation");
                         var map = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
-                        map.cards[0].onClick.Invoke(); map.Tick(2);
-                        Click(NodleihiPage.Map, "Begin"); Next(); break;
+                        if (map) { map.cards[0].onClick.Invoke(); map.Tick(2); }
+                        else Click(NodleihiPage.Map, "River");
+                        Next(); break;
                     case 4:
+                        if (flow.Current == NodleihiPage.Map)
+                        {
+                            var begin = flow.Find<Button>(NodleihiPage.Map, "Begin");
+                            if (begin.interactable) begin.onClick.Invoke();
+                            return;
+                        }
                         if (!flow.StageReady) return;
                         Assert(flow.Current == NodleihiPage.Tutorial && !flow.frontendSettings.launcher.gameObject.activeSelf,
                             "settings hidden during tutorial " + (tutorial + 1));
@@ -125,6 +132,20 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(flow.frontendSettings.launcher.gameObject.activeInHierarchy, "shared gear is visible during race");
                         var launcher = (RectTransform)flow.frontendSettings.launcher.transform;
                         Assert(Mathf.Approximately(launcher.rect.width, launcher.rect.height), "race gear keeps the circular button layout");
+                        Assert(launcher.anchorMin == Vector2.one && launcher.anchorMax == Vector2.one && launcher.pivot == Vector2.one,
+                            "shared gear is anchored to the upper-right corner");
+                        var launcherCorners = new Vector3[4]; launcher.GetWorldCorners(launcherCorners);
+                        Vector2 upperRight = flow.canvasRoot.InverseTransformPoint(launcherCorners[2]);
+                        Vector2 inset = flow.canvasRoot.rect.max - upperRight;
+                        Assert(inset.x > 0 && inset.x <= 32 && inset.y > 0 && inset.y <= 32,
+                            "gear stays inside the canvas upper-right margin: " + inset);
+                        foreach (var view in flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceComboView>())
+                            Assert(view.transform.Find("CaptionPlate/SpriteSkin").GetComponent<Image>().sprite == view.style.comboCaptionSprite
+                                && AssetDatabase.GetAssetPath(view.style.comboCaptionSprite).StartsWith("Assets/Hyper_Casual_UI/Sprites/"),
+                                "combo caption uses the shared Hyper Casual sprite");
+                        foreach (var view in flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceSosView>())
+                            Assert(view.transform.Find("WarningIcon").GetComponent<Image>().sprite == view.style.sosWarningSprite,
+                                "SOS uses the shared warning sprite");
                         flow.Stage.KeyboardSource.Input.Stroke(1); flow.Stage.KeyboardSource.Input.Stroke(2);
                         Next(); break;
                     case 8:

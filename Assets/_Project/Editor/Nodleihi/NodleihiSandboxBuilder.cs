@@ -76,6 +76,7 @@ namespace Noddsay.Nodleihi.Editor
             CharacterSelectionPalette.Configure(flow.pages[(int)NodleihiPage.Character]);
             FrontendSettingsInstaller.Configure(flow);
             RacePhotoInstaller.Configure(flow);
+            NodleihiResultInstaller.ConfigureSmileShutter(flow);
             RaceStartSignalInstaller.Configure(flow);
             RaceWrongWayInstaller.Configure(flow);
             NodleihiFlow.DisableLegacyAccountPage(flow.pages[(int)NodleihiPage.Login]);
