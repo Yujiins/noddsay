@@ -406,11 +406,13 @@ namespace Noddsay.Nodleihi
         }
         private void OnEnable()
         {
+            if (Service != null && Current == NodleihiPage.Result) ShowTeamMemories();
             if (stageReady && Current == NodleihiPage.Camera)
             { autoStartAttempted = false; BeginCameraIntro(); }
         }
         private void OnDisable()
         {
+            ClearTeamMemories();
             CancelCountdown();
             CancelResultTransition();
             if (raceIntro) raceIntro.Release();

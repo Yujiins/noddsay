@@ -131,6 +131,7 @@ namespace Noddsay.Nodleihi
         }
         private void ReleaseStage()
         {
+            ClearTeamMemories();
             CancelCountdown();
             if (raceIntro) raceIntro.Release();
             if (stageLoad != null) { StopCoroutine(stageLoad); stageLoad = null; }
@@ -456,7 +457,6 @@ namespace Noddsay.Nodleihi
         {
             if (Race == null || !Race.IsRacing) { Navigate(NodleihiPage.Camera); return; }
             ClearPhotos();
-            StartSmileShutter();
             river.SetSplit(true);
             var fake = Stage ? Stage.KeyboardSource : null;
             if (fake) fake.SimulatedGesture = MotionCode.Bow; // the low-log passages ask for Bow during the race
