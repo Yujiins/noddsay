@@ -79,10 +79,12 @@ namespace Noddsay.Nodleihi
             if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged += OnCrocodileTeamChanged; subscribedCrocodile.Notice += OnCrocodileNotice; }
             for (int t = 0; t < MatchSession.TeamCount; t++) crocodileHeldText[t] = null;
             if (raceMotionGuide) raceMotionGuide.Bind(Stage);
+            if (raceWrongWay) raceWrongWay.Bind(Stage);
         }
         private void UnsubscribeStage()
         {
             if (raceMotionGuide) raceMotionGuide.Bind(null);
+            if (raceWrongWay) raceWrongWay.Bind(null);
             if (subscribedRouter != null)
             {
                 subscribedRouter.GestureReceived -= OnGesture; subscribedRouter.RequestExpired -= OnRequestExpired;
