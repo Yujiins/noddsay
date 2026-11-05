@@ -34,6 +34,7 @@ namespace Noddsay.Nodleihi
         public RaceIntroSettings raceIntroSettings;
         [Tooltip("Team-local translucent guidance observing the stage's existing motion requests.")]
         public RaceMotionGuideOverlay raceMotionGuide;
+        public RaceWrongWayHud raceWrongWay;
         public RaceIntroDirector RaceIntro => raceIntro;
         private RaceIntroDirector raceIntro;
         private Coroutine countdownRoutine;
@@ -64,7 +65,7 @@ namespace Noddsay.Nodleihi
         private readonly List<Texture2D> photos = new List<Texture2D>();
         private readonly List<string> photoZones = new List<string>();
         private RenderTexture videoTexture;
-        private int pageVersion, photoIndex, nextPhoto, selectedStage;
+        private int pageVersion, photoIndex, selectedStage;
         private int editingPlayer = -1;
         private float noticeUntil;
         private bool countdown, stageReady, contentLoaded, contentLoading;

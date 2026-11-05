@@ -17,6 +17,8 @@ namespace Noddsay.Nodleihi.UI
             public bool isPaired;
             [Tooltip("When several requests target one team, the highest priority is shown first.")]
             public int priority;
+            [Tooltip("Optional transparent animation views, played in order. Empty keeps the vector fallback.")]
+            public MotionGuideAnimationClip[] animations;
 
             public Entry(MotionCode motion, string title, string instruction, bool isPaired, int priority)
             {
@@ -48,8 +50,8 @@ namespace Noddsay.Nodleihi.UI
             new Entry(MotionCode.Peek, "눈 가리기", "두 손으로 눈을 가려 주세요", false, 50),
             new Entry(MotionCode.Hula, "울라울라", "둘이 함께 팔을 앞으로 들고 흔들어 주세요", true, 60),
             new Entry(MotionCode.Surprise, "상상도 못한 정체", "한 팔은 위로, 다른 팔은 아래로 꺾어 주세요", true, 60),
-            new Entry(MotionCode.Patmat, "패트와 매트", "그림처럼 서로를 향해 손을 맞대 주세요", true, 60),
-            new Entry(MotionCode.Fusion, "퓨전", "서로를 향해 기울여 손끝을 모아 주세요", true, 60),
+            new Entry(MotionCode.Patmat, "패트와 매트", "둘 다 팔을 곧게 뻗어 주먹을 맞대 주세요", true, 60),
+            new Entry(MotionCode.Fusion, "퓨전", "기울이며 위아래 손을 모두 맞대 주세요", true, 60),
             new Entry(MotionCode.Tada, "짜란", "그림처럼 두 사람의 서로 다른 자세를 따라 해요", true, 60)
         };
     }

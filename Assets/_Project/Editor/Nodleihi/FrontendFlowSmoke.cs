@@ -296,7 +296,8 @@ namespace Noddsay.Nodleihi.Editor
                         Check(Stage.Boat(0).Progress > startProgress[0] + .2f && Stage.Boat(1).Progress > startProgress[1] + .2f, "both rafts moved through the course on fake strokes (progress " + Stage.Boat(0).Progress.ToString("0.00") + " / " + Stage.Boat(1).Progress.ToString("0.00") + ")");
                         Check(bowsSeen > 0, "low-log bow passages were requested and answered through the router (" + bowsSeen + ")");
                         Check(pickupsSeen > 0, "mystery boxes were collected into the real inventories (" + pickupsSeen + ")");
-                        Check(flow.PhotoCount > 0, "race photos captured from the stage camera (" + flow.PhotoCount + ")");
+                        Check(Stage.Feed.Current ? flow.PhotoCount > 0 : flow.PhotoCount == 0,
+                            "player photos require a shared webcam preview; no scene-camera fallback (" + flow.PhotoCount + ")");
                         var croc = Stage.Crocodile;
                         Check(croc != null, "stage root references the crocodile obstacle");
                         if (croc != null)

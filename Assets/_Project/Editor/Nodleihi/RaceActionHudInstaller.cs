@@ -78,6 +78,7 @@ namespace Noddsay.Nodleihi.Editor
             var so=new SerializedObject(flow);var property=so.FindProperty("raceComboViews");property.arraySize=views.Length;
             for(int i=0;i<views.Length;i++)property.GetArrayElementAtIndex(i).objectReferenceValue=views[i];
             so.ApplyModifiedPropertiesWithoutUndo();EditorUtility.SetDirty(flow);
+            RaceHudLayoutInstaller.Configure(flow);
         }
 
         [MenuItem("noddsay/UI/Apply SOS Cooldown Widgets")]
