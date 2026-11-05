@@ -308,7 +308,7 @@ namespace Noddsay.Nodleihi.Editor
             var overline=Text(p,"Overline","여행 지도",42,30,270,20,12,Hex("E4FFED"),true,TextAlignmentOptions.MidlineLeft);
             overline.characterSpacing=3; TextShadow(overline);
             var heading=Text(p,"Heading","어디로 떠날까요?",40,60,330,43,31,Color.white,true,TextAlignmentOptions.MidlineLeft);
-            TextShadow(heading); ConfigureHeadingOutline(heading);
+            ConfigureHeadingOutline(heading);
             view.cards=new Button[2]; view.cardBorders=new Graphic[2]; view.cardStates=new TMP_Text[2];
             for(int i=0;i<2;i++)
             {
@@ -497,9 +497,21 @@ namespace Noddsay.Nodleihi.Editor
                 AssetDatabase.CreateAsset(material,path);
             }
             material.SetColor("_OutlineColor",Color.black);
-            material.SetFloat("_OutlineWidth",.28f);
+            material.SetFloat("_OutlineWidth",0);
             material.SetFloat("_OutlineSoftness",0);
-            material.EnableKeyword("OUTLINE_ON");
+            material.SetFloat("_FaceDilate",0);
+            material.DisableKeyword("OUTLINE_ON");
+            material.DisableKeyword("UNDERLAY_INNER");
+            // A centred outer underlay is composited behind the original glyph coverage.
+            // Unlike the centred SDF outline, it never consumes the white letter strokes.
+            material.EnableKeyword("UNDERLAY_ON");
+            material.SetColor("_UnderlayColor",Color.black);
+            material.SetFloat("_UnderlayOffsetX",0);
+            material.SetFloat("_UnderlayOffsetY",0);
+            material.SetFloat("_UnderlayDilate",.55f);
+            material.SetFloat("_UnderlaySoftness",0);
+            var shadow = heading.GetComponent<Shadow>();
+            if (shadow) Object.DestroyImmediate(shadow);
             heading.fontSharedMaterial = material;
             heading.UpdateMeshPadding();
             EditorUtility.SetDirty(material);
