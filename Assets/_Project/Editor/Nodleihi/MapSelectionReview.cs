@@ -27,6 +27,9 @@ namespace Noddsay.Nodleihi.Editor
         private static Material releasedComposite;
         private static Vector3[] restingCardScales;
         private static Vector2[] restingCardPositions;
+        private static Rect[] restingCardBounds;
+        private static float selectedCardGap = float.NaN;
+        private static MapDioramaRig authoredWorld;
         static MapSelectionReview()
         {
             if (SessionState.GetBool(Key, false))
@@ -48,7 +51,10 @@ namespace Noddsay.Nodleihi.Editor
         {
             step = product ? -3 : 0; checks = 0; since = 0; Report.Clear(); flow = null; view = null;
             releasedTarget = null; releasedBlurTargets = null; releasedComposite = null;
-            restingCardScales = null; restingCardPositions = null;
+            restingCardScales = null; restingCardPositions = null; restingCardBounds = null;
+            selectedCardGap = float.NaN;
+            authoredWorld = null;
+            MapSelectionWorkspace.StopPreview();
             SessionState.SetBool(Key + ".Product", product);
             Directory.CreateDirectory(MapSelectionBuilder.Output);
             SessionState.SetString(Key + ".StartScene", AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene));
@@ -72,6 +78,9 @@ namespace Noddsay.Nodleihi.Editor
                 {
                     case -3:
                         Require(flow.Current == NodleihiPage.Title, "Bootstrap opens the normal product title");
+                        authoredWorld = view.sceneWorld;
+                        Require(authoredWorld && !authoredWorld.gameObject.activeSelf && !authoredWorld.lens.enabled && !view.World,
+                            "production title keeps its saved map environment and camera dormant");
                         Noddsay.Core.AppBootstrap.Instance.InputMode = Noddsay.Core.MotionInputMode.Keyboard;
                         flow.Find<Button>(NodleihiPage.Title,"Start").onClick.Invoke(); break;
                     case -2:
@@ -87,11 +96,17 @@ namespace Noddsay.Nodleihi.Editor
                     case 0:
                         Require(flow.IsOffline && flow.Session.Count == 4, "four offline characters are ready");
                         Require(flow.Current == NodleihiPage.Map && view.World, "shared map page and its diorama are active");
+                        if (authoredWorld)
+                            Require(view.World == authoredWorld && view.World.gameObject.scene == flow.gameObject.scene &&
+                                view.World.gameObject.hideFlags == HideFlags.None,
+                                "product map uses the exact environment authored in Frontend without a runtime clone");
                         Require(view.Selected == null && !view.beginButton.gameObject.activeSelf, "entry shows the overview without a premature start button");
                         Require(view.World.GetComponentsInChildren<AudioListener>(true).Length == 0, "preview adds no AudioListener");
                         Require(view.World.GetComponentsInChildren<Collider>(true).Length == 0, "diorama adds no gameplay collision");
                         Require(view.World.GetComponentsInChildren<Renderer>(true).All(r => r.sharedMaterials.All(m => m && m.shader && m.shader.isSupported)), "all diorama materials have supported shaders");
                         ReviewComposition();
+                        ReviewDestinationScroll();
+                        ReviewOverviewMotion();
                         Capture("01-overview", view);
                         ReviewBlur();
                         ReviewActionHover();
@@ -100,6 +115,7 @@ namespace Noddsay.Nodleihi.Editor
                     case 1:
                         Require(view.SelectedIndex == 1 && view.title.text == "헬리오스의 모래시계", "desert title is bound to the selected destination");
                         Require(flow.SelectedStage == null && !view.beginButton.interactable, "preview-only desert never starts the river by mistake");
+                        ReviewCardSpacing("desert selection");
                         Require(!view.IsMoving, "camera reaches desert closeup"); Capture("03-desert", view);
                         view.cards[0].onClick.Invoke(); view.Tick(.2f);
                         var before = view.World.lens.transform.position;
@@ -112,6 +128,7 @@ namespace Noddsay.Nodleihi.Editor
                         Require(view.description.text == "포세이돈이 삼지창은 숨겨 놓고 노 두 개만 내어준 물길. 어떻게든 집으로 가자!", "requested description is preserved");
                         Require(!view.description.isTextOverflowing && !view.title.isTextOverflowing, "title and description fit their allocated area");
                         ReviewSelectedFeedback();
+                        ReviewCardSpacing("river selection");
                         ReviewActionPackSprites();
                         Capture("02-river", view);
                         ReviewSelectionToggle();
@@ -130,11 +147,24 @@ namespace Noddsay.Nodleihi.Editor
                         releasedComposite = view.viewport.material;
                         flow.Find<Button>(NodleihiPage.Map,"Back").onClick.Invoke(); break;
                     case 4:
-                        Require(flow.Current == NodleihiPage.Character && view.World == null && view.Target == null && !releasedTarget, "leaving releases world, camera and render texture");
+                        Require(flow.Current == NodleihiPage.Character && view.World == null && view.Target == null && !releasedTarget, "leaving releases active world binding, camera and render texture");
+                        if (authoredWorld)
+                            Require(view.sceneWorld == authoredWorld && !authoredWorld.gameObject.activeSelf &&
+                                !authoredWorld.lens.enabled && !authoredWorld.lens.targetTexture,
+                                "leaving preserves the authored environment with no active camera or target");
                         Require(!Backdrop().BlurredTexture && releasedBlurTargets.All(t => !t) && !releasedComposite,
                             "leaving destroys both blur targets and its composite material");
                         flow.Navigate(NodleihiPage.Map);
                         Require(view.World && view.Target && view.Selected == null, "reentry recreates one clean overview");
+                        if (authoredWorld)
+                        {
+                            Require(view.World == authoredWorld, "reentry reuses the same saved environment");
+                            flow.Navigate(NodleihiPage.Character);
+                            flow.Navigate(NodleihiPage.Map);
+                            Require(view.World == authoredWorld && authoredWorld.gameObject.activeInHierarchy &&
+                                authoredWorld.lens.enabled && authoredWorld.lens.targetTexture == view.Target,
+                                "same-frame exit and reentry keep the authored world and render target connected");
+                        }
                         ReviewBlur();
                         view.cards[0].onClick.Invoke(); view.Tick(2);
                         view.beginButton.onClick.Invoke(); break;
@@ -147,6 +177,9 @@ namespace Noddsay.Nodleihi.Editor
                         Require(flow.Stage && flow.Stage.IsComplete, "departure uses the existing playable river and tutorial flow");
                         Require(flow.Stage.IsKeyboardInput, "review uses development keyboard input without webcam recognition");
                         Require(view.World == null && view.Target == null, "gameplay preparation leaves no menu render target alive");
+                        if (authoredWorld)
+                            Require(!authoredWorld.gameObject.activeInHierarchy && !authoredWorld.lens.enabled,
+                                "gameplay keeps every authored map light, renderer and camera inactive");
                         Require(!Backdrop().BlurredTexture && BlurTargets().Length == 0, "gameplay preparation leaves no navigation blur targets alive");
                         Require(Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsInactive.Exclude).Length == 1, "one EventSystem after gameplay scene loads");
                         flow.Navigate(NodleihiPage.Map); break;
@@ -167,6 +200,19 @@ namespace Noddsay.Nodleihi.Editor
             Require(view.World.lens.clearFlags == CameraClearFlags.Skybox && skybox && skybox.enabled &&
                 skybox.material && skybox.material.shader && skybox.material.shader.isSupported,
                 "preview camera owns a supported local skybox material");
+            Require(skybox.material.HasProperty("_Tex") && skybox.material.GetTexture("_Tex") &&
+                AssetDatabase.GetAssetPath(skybox.material.GetTexture("_Tex")).StartsWith("Assets/AllSkyFree/"),
+                "local sky renders the original AllSkyFree cubemap");
+            var landmarks = view.World.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == MapSelectionDesertLandmarks.RootName);
+            Require(landmarks && landmarks.childCount == 3 && landmarks.GetComponentsInChildren<MeshFilter>()
+                .All(filter => AssetDatabase.GetAssetPath(filter.sharedMesh).StartsWith(MapSelectionDesertLandmarks.Source)) &&
+                landmarks.GetComponentsInChildren<Renderer>().SelectMany(renderer => renderer.sharedMaterials)
+                .All(material => AssetDatabase.GetAssetPath(material).StartsWith(MapSelectionDesertLandmarks.Source)),
+                "desert uses the original 182 pyramid and sphinx geometry with their authored materials");
+            var sea = view.World.transform.Find("Horizon ocean").GetComponent<Renderer>().sharedMaterial;
+            Require(sea.shader.name == "Noddsay/MapSelection/Coastal Sea" && sea.GetTexture("_CoastMap") &&
+                sea.GetTexture("_SkyCube") == skybox.material.GetTexture("_Tex"),
+                "ocean follows the baked coastline and reflects the same local sky");
             var nodes = view.GetComponentsInChildren<Transform>(true);
             Require(nodes.All(t => t.name != "Game logo" && t.name != "Navigation rail"),
                 "map composition contains neither a redundant game logo nor a navigation rail");
@@ -185,6 +231,100 @@ namespace Noddsay.Nodleihi.Editor
             Require(group && !group.interactable && !group.blocksRaycasts &&
                 future[0].GetComponentsInChildren<Button>(true).Length == 0,
                 "Uncharted is a noninteractive future row with no selectable button");
+        }
+        private static void ReviewDestinationScroll()
+        {
+            var behavior = view.GetComponentInChildren<MapDestinationScroll>();
+            Require(behavior && behavior.scroll && !behavior.scroll.horizontal &&
+                behavior.scroll.viewport.GetComponent<RectMask2D>() &&
+                view.cards.All(card => card.transform.IsChildOf(behavior.scroll.content)),
+                "destination cards share one vertically clipped scroll list");
+            var scroll = behavior.scroll;
+            var edge = scroll.GetComponent<MapScrollEdgeBlur>();
+            Require(edge && edge.blurShader && edge.blurShader.isSupported,
+                "destination scroll has its supported edge blur shader");
+            Canvas.ForceUpdateCanvases();
+            behavior.Refresh(); edge.Refresh();
+            Require(!behavior.HasOverflow && !scroll.vertical && scroll.content.anchoredPosition == Vector2.zero,
+                "two maps and the future row fit without unnecessary scrolling at the standard layout");
+            var offset = scroll.viewport.offsetMin;
+            var text = view.cards[0].GetComponentInChildren<TMPro.TMP_Text>();
+            var fontMaterial = text.fontSharedMaterial;
+            int selected = view.SelectedIndex;
+            try
+            {
+                scroll.viewport.offsetMin += new Vector2(0,160);
+                Canvas.ForceUpdateCanvases();
+                behavior.Refresh(); edge.Refresh();
+                Require(behavior.HasOverflow && scroll.vertical && scroll.viewport.GetComponent<RectMask2D>().softness.y > 0,
+                    "a shorter viewport enables scrolling and soft clipped edges");
+                scroll.OnScroll(new PointerEventData(EventSystem.current) { scrollDelta = new Vector2(0,-1) });
+                Require(scroll.content.anchoredPosition.y > 0 && view.SelectedIndex == selected,
+                    "wheel movement scrolls destinations without selecting a map");
+                float beforeDrag = scroll.content.anchoredPosition.y;
+                Vector2 center = RectTransformUtility.WorldToScreenPoint(null,
+                    scroll.viewport.TransformPoint(scroll.viewport.rect.center));
+                var drag = new PointerEventData(EventSystem.current)
+                    { button = PointerEventData.InputButton.Left, position = center, pressPosition = center };
+                scroll.OnInitializePotentialDrag(drag);
+                scroll.OnBeginDrag(drag);
+                drag.position += Vector2.up * 45;
+                scroll.OnDrag(drag);
+                scroll.OnEndDrag(drag);
+                scroll.StopMovement();
+                Require(scroll.content.anchoredPosition.y > beforeDrag && view.SelectedIndex == selected,
+                    "dragging moves the list without changing the selected destination");
+                scroll.content.anchoredPosition = Vector2.zero;
+                behavior.EnsureVisible(view.cards[1].transform as RectTransform);
+                var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(scroll.viewport,view.cards[1].transform);
+                Require(bounds.min.y >= scroll.viewport.rect.yMin + 20 && bounds.max.y <= scroll.viewport.rect.yMax - 20,
+                    "keyboard focus can reveal the full destination card above the soft edges");
+                Require(text.fontSharedMaterial == fontMaterial,
+                    "edge blur preserves the original SDF text material");
+                scroll.content.anchoredPosition = new Vector2(0,65);
+                edge.Refresh(); Canvas.ForceUpdateCanvases();
+                Capture("08-scroll-edges",view);
+            }
+            finally
+            {
+                scroll.viewport.offsetMin = offset;
+                scroll.StopMovement();
+                scroll.content.anchoredPosition = Vector2.zero;
+                Canvas.ForceUpdateCanvases();
+                behavior.Refresh(); edge.Refresh();
+            }
+        }
+        private static void ReviewOverviewMotion()
+        {
+            view.ShowOverview(); view.Tick(2);
+            var anchor = view.World.overview;
+            Vector3 position = anchor.position;
+            Quaternion rotation = anchor.rotation;
+            view.TickOverviewMotion(Vector2.one, .016f);
+            float firstStep = Vector3.Distance(view.World.lens.transform.position, position);
+            Require(firstStep > .001f && firstStep < .2f, "overview mouse motion starts with a small eased step");
+            for (int i = 0; i < 100; i++) view.TickOverviewMotion(Vector2.one, .033f);
+            Vector3 offset = view.World.lens.transform.position - position;
+            Require(offset.magnitude > .5f && offset.magnitude < 1.5f &&
+                Quaternion.Angle(view.World.lens.transform.rotation, rotation) < 1.8f,
+                "overview mouse motion remains within a subtle orbit");
+            for (int i = 0; i < 100; i++) view.TickOverviewMotion(-Vector2.one, .033f);
+            Require(Vector3.Dot(view.World.lens.transform.position - position, offset) < 0 &&
+                anchor.position == position && anchor.rotation == rotation,
+                "opposite pointer directions orbit the saved pose without modifying it");
+            for (int i = 0; i < 140; i++) view.TickOverviewMotion(Vector2.zero, .033f);
+            Require(Vector3.Distance(view.World.lens.transform.position, position) < .001f,
+                "neutral pointer input smoothly returns to the authored overview");
+            view.TickOverviewMotion(Vector2.right, .2f);
+            Vector3 beforeClick = view.World.lens.transform.position;
+            view.Select(0);
+            Require(Vector3.Distance(view.World.lens.transform.position, beforeClick) < .001f,
+                "selecting during mouse motion starts from the displayed camera without a jump");
+            view.Tick(2);
+            Vector3 closeup = view.World.lens.transform.position;
+            view.TickOverviewMotion(Vector2.one, 1);
+            Require(view.World.lens.transform.position == closeup, "mouse motion never changes the selected map closeup");
+            view.ShowOverview(); view.Tick(2);
         }
         private static MapBackdropBlur Backdrop()
         {
@@ -232,6 +372,7 @@ namespace Noddsay.Nodleihi.Editor
             var focus = new BaseEventData(system);
             restingCardScales = new Vector3[view.cards.Length];
             restingCardPositions = new Vector2[view.cards.Length];
+            restingCardBounds = new Rect[view.cards.Length];
             for (int i = 0; i < view.cards.Length; i++)
             {
                 var feedback = view.cards[i].GetComponent<MapButtonFeedback>();
@@ -244,6 +385,7 @@ namespace Noddsay.Nodleihi.Editor
                 feedback.OnPointerExit(pointer); feedback.OnDeselect(focus); feedback.SetSelected(false); Settle(feedback);
                 restingCardScales[i] = Visual(feedback).localScale;
                 restingCardPositions[i] = Visual(feedback).anchoredPosition;
+                restingCardBounds[i] = CardBounds(feedback);
                 Require(Close(feedback.face.color, feedback.normalFace) && Close(feedback.border.color, feedback.normalBorder) && !feedback.selectedMark.activeSelf,
                     "destination card " + i + " begins with neutral styling and no selection mark");
             }
@@ -253,7 +395,7 @@ namespace Noddsay.Nodleihi.Editor
                 first.OnPointerEnter(pointer); Settle(first);
                 Require(first.IsHovered && !first.IsSelected && AtPose(first, 0, first.hoverScale, first.hoverOffset) &&
                     Close(first.face.color, first.hoverFace) && Close(first.border.color, first.hoverBorder),
-                    "pointer hover lifts the card and changes its face and border");
+                    "pointer hover enlarges and shifts the card right with its hover face and border");
                 float hoverShadow = first.shadow.color.a;
                 Capture("04-hover", view);
                 first.OnPointerDown(pointer); Settle(first);
@@ -292,12 +434,46 @@ namespace Noddsay.Nodleihi.Editor
             Settle(selected); Settle(other);
             Require(selected.IsSelected && selected.selectedMark.activeSelf && !other.IsSelected && !other.selectedMark.activeSelf &&
                 AtPose(selected, 0, selected.selectedScale, selected.selectedOffset) && Close(selected.border.color, selected.selectedBorder),
-                "committed map keeps its raised selected pose, outline and checkmark");
+                "committed map retains its enlarged rightward pose, outline and checkmark");
             other.OnPointerEnter(pointer); Settle(other); Settle(selected);
             Require(other.IsHovered && !other.IsSelected && selected.IsSelected && selected.selectedMark.activeSelf &&
                 AtPose(selected, 0, selected.selectedScale, selected.selectedOffset) && Close(selected.border.color, selected.selectedBorder) && view.SelectedIndex == 0,
                 "hovering another map preserves the committed destination and its selection treatment");
             other.OnPointerExit(pointer); Settle(other);
+        }
+        private static Rect CardBounds(MapButtonFeedback feedback)
+        {
+            var corners = new Vector3[4];
+            Visual(feedback).GetWorldCorners(corners);
+            Vector3 lowerLeft = view.transform.InverseTransformPoint(corners[0]);
+            Vector3 upperRight = view.transform.InverseTransformPoint(corners[2]);
+            return Rect.MinMaxRect(lowerLeft.x, lowerLeft.y, upperRight.x, upperRight.y);
+        }
+        private static void ReviewCardSpacing(string state)
+        {
+            var bounds = new Rect[view.cards.Length];
+            for (int i = 0; i < view.cards.Length; i++)
+            {
+                var feedback = view.cards[i].GetComponent<MapButtonFeedback>();
+                feedback.OnPointerExit(new PointerEventData(EventSystem.current));
+                feedback.OnDeselect(new BaseEventData(EventSystem.current));
+                Settle(feedback);
+                bounds[i] = CardBounds(feedback);
+                float scale = feedback.IsSelected ? feedback.selectedScale : 1;
+                Vector2 offset = feedback.IsSelected ? feedback.selectedOffset : Vector2.zero;
+                Require(Vector2.Distance(bounds[i].size,restingCardBounds[i].size * scale) < .03f &&
+                    Vector2.Distance(bounds[i].center,restingCardBounds[i].center + offset) < .03f &&
+                    (!feedback.IsSelected || scale > 1 && offset.x > 0 && Mathf.Abs(offset.y) < .001f),
+                    state + " keeps card " + i + " vertically centred while the selected card grows and moves right");
+            }
+            float gap = bounds[0].yMin - bounds[1].yMax;
+            float originalGap = restingCardBounds[0].yMin - restingCardBounds[1].yMax;
+            float expected = originalGap - bounds.Select((rect,index) =>
+                (rect.height - restingCardBounds[index].height) * .5f).Sum();
+            Require(gap > 0 && Mathf.Abs(gap-expected) < .03f &&
+                (float.IsNaN(selectedCardGap) || Mathf.Abs(gap-selectedCardGap) < .03f),
+                state + " preserves the same visible inter-card gap whichever map is selected");
+            selectedCardGap = gap;
         }
         private static void RequireOverviewSelection(string reason)
         {

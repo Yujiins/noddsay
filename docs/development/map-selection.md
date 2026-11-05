@@ -1,15 +1,14 @@
-# 180 · 3D 맵 선택 화면
-
-작업 브랜치: `feature/S15P31A206-180-map-selection-bg`
-통합 기준: `develop`의 `1287077` (2026-11-04).
+# 3D 맵 선택 화면
 
 ## 실행과 편집
 
 - 제품 실행은 `Assets/_Project/Scenes/Bootstrap.unity`에서 시작한다. 로그인 없이 타이틀 → 캐릭터 선택 → 맵 선택으로 이동한다.
-- 배경을 바로 확인하려면 `Assets/_Project/Scenes/Sandbox/Sandbox_MapSelection_Presentation.unity`를 열고 Play한다. 샌드박스는 캐릭터 네 명을 준비해 맵 선택으로 진입하며 빌드 씬 목록에는 포함하지 않는다.
-- 제품과 샌드박스 모두 `Assets/_Project/Prefabs/UI/Nodleihi/Screens/03_Map.prefab`을 사용한다.
-- 배경 모델은 씬에 직접 배치하지 않는다. 위 프리팹의 `MapSelectionPresentation.worldPrefab`이 `Assets/_Project/Prefabs/UI/Nodleihi/MapSelectionWorld.prefab`을 참조하며, 페이지 활성화 중 `Map selection · preview world`를 생성한다.
-- 지형·모델 배치는 `MapSelectionWorld.prefab`, 카메라 도착 위치와 회전은 `MapDioramaRig.overview/closeups`에서 편집한다.
+- 제품 화면을 편집하려면 `noddsay > Map Selection > Open production map selection`을 사용한다. 실제 빌드에 포함된 `Assets/_Project/Scenes/Frontend.unity`가 열리고, Scene 뷰는 배경을 향하며 Game 뷰에는 맵 선택 화면이 표시된다.
+- Hierarchy의 `Map Selection Environment`를 펼쳐 지형·모델을 직접 선택하고 배치한다. `MapDioramaRig.overview/closeups`는 전체·강·사막 카메라의 도착 위치와 회전이다. **Frontend 씬을 저장하면 변경된 배치가 실제 게임에도 적용된다.** 프리팹을 따로 열거나 Apply할 필요가 없다.
+- `맵 선택 편집` 창의 전체 풍경·강·사막 버튼으로 Play 전에도 실제 카메라와 UI 구도를 확인한다. 미리보기 RT와 임시 선택 상태는 씬 저장·스크립트 리로드·Play 진입 전에 정리된다. Play는 기존처럼 타이틀에서 시작한다.
+- 카메라 구도는 미리볼 화면을 고른 뒤 `현재 카메라 기준 선택`을 누르고 Transform의 Position·Rotation으로 조정한다. 기준 오브젝트의 변경과 Undo/Redo가 Game 뷰에 실시간 반영되며, 매번 미리보기 버튼을 다시 누를 필요가 없다. 씬 저장 후에도 보고 있던 전체 풍경·강·사막 미리보기를 유지한다.
+- UI는 `Assets/_Project/Prefabs/UI/Nodleihi/Screens/03_Map.prefab`이다. 제품 씬의 `MapSelectionPresentation.sceneWorld`는 씬에 저장된 배경을 직접 참조한다. 배경의 공통 원본은 `Assets/_Project/Prefabs/UI/Nodleihi/MapSelectionWorld.prefab`이며, 씬의 배치 override가 우선한다.
+- `Sandbox/Sandbox_MapSelection_Presentation.unity`는 캐릭터 네 명을 자동 준비하는 기존 격리 테스트용 씬이며 빌드에 포함되지 않는다. 제품 편집용으로 사용하지 않는다. `sceneWorld`가 없는 이 테스트 화면에서만 `worldPrefab`을 런타임에 생성한다.
 - 맵 제목·설명·컨셉 이미지·경기 정의는 `Assets/_Project/Settings/UI/MapSelection/River.asset`, `Desert.asset`에서 편집한다.
 
 ## 화면과 선택 동작
@@ -19,8 +18,11 @@
 UI는 1280×720 기준이다. 설명 패널은 816×170, 제목은 31, 본문은 17 크기를 사용한다. 선택 카메라를 낮추고 가까이 배치해 폭포·뗏목·오아시스·피라미드가 패널 위에 보이도록 구성했다. 전체 풍경 버튼은 x=1014에 있어 공통 설정 버튼과 20px 간격을 둔다.
 
 - `MapSelectionPresentation.travelSeconds/travelArc`: 카메라 전환 시간과 곡률.
+- 전체 풍경에서는 마우스 위치를 따라 수평 ±1.1°·수직 ±0.55° 범위로 카메라가 천천히 움직인다. `overviewMouseMotion`, `overviewYawDegrees`, `overviewPitchDegrees`, `overviewResponseSeconds`로 조정한다. 창 밖이나 포커스 해제 시 중앙으로 복귀하며, 맵 선택 시 표시 중인 위치에서 확대 이동을 시작한다. 선택된 맵에서는 마우스 움직임을 적용하지 않는다.
 - `MapBackdropBlur`: 배경에만 적용하는 왼쪽 블러. 기본값은 fullBlurUntil=0.17, blurEndsAt=0.40, strength=0.7, radius=1.05, downsample=2, iterations=2다.
-- `MapButtonFeedback`: hover·press·keyboard focus·selected·disabled 상태. 두 맵 선택 체크 배경은 청록색 `#18BDA7`로 통일한다.
+- `MapButtonFeedback`: hover·press·keyboard focus·selected·disabled 상태. 선택 카드는 중앙 pivot을 기준으로 1.04배 확대되고 오른쪽으로 8px 이동하며, hover는 1.025배·오른쪽 3px이다. 수직 이동을 없애고 위아래로 동일하게 확대해 강·사막 중 어느 쪽을 선택하든 두 카드 사이 간격이 같게 유지한다(기본 19px, 한 카드 선택 시 15.28px). 누를 때는 0.985배로 줄고 선택 시 짧은 pop이 있다. 선택은 금색 테두리·밝은 배경·청록색 `#18BDA7` 체크로도 표시한다.
+- 여행지 목록은 `Destinations/Content` 아래의 세로 ScrollRect다. 19px 간격의 VerticalLayoutGroup으로 정렬하며, 현재 두 카드와 잠금 항목은 기본 화면 안에 모두 들어간다. 화면 높이가 부족하거나 항목을 추가하면 휠·드래그 스크롤을 활성화하고 키보드 포커스도 화면 안으로 이동한다. 헤더와 이전으로 버튼은 스크롤하지 않는다.
+- `MapScrollEdgeBlur`는 넘치는 목록의 위아래 24px에서 썸네일·아이콘에 약한 블러를 적용하고, 카드·텍스트는 RectMask2D로 부드럽게 페이드한다. 별도 렌더 텍스처 없이 기존 TMP SDF 머티리얼을 보존한다. 목록이 모두 보이면 경계 효과도 끈다.
 - 안개 속 세 번째 지역은 개발 예정 표시다. 선택 가능한 맵이나 임의 경기 ID는 추가하지 않는다.
 
 ## 배경과 에셋
@@ -29,28 +31,41 @@ UI는 1280×720 기준이다. 설명 패널은 816×170, 제목은 31, 본문은
 
 사막 에셋은 `feature/S15P31A206-182-theme2-desert`의 `c642937`에서 `Assets/CGM_EgyptPack`, `Assets/GameReady3D` 및 원본 GUID를 가져왔다. 사막 경기 코드와 씬은 포함하지 않았다. 사막은 현재 배경 미리보기만 가능하고 출발은 비활성화된다. 경기 통합 시 `Desert.asset.stage`에 실제 정의를 연결하고 공통 StageCatalog에 등록해야 한다.
 
+208에서는 같은 커밋의 `Assets/_Project/Art/Maps/DesertCarpet/ImportedLandmarks` 원본 FBX·텍스처·URP 머티리얼도 가져왔다(폴더 meta 포함 30개 파일, 약 16.9 MiB). 기존 단순 생성 피라미드를 원본 피라미드 두 개와 스핑크스 한 개로 교체했다. `Desert landmarks · original 182 models` 아래에서 배치를 편집할 수 있다. 원본 모델의 축을 보정하고 받침을 지형에 묻어 배치하며, 메뉴에는 게임용 스크립트·물리 컴포넌트를 포함하지 않는다.
+
 UI는 Hyper Casual UI Pack 1.0의 버튼·자물쇠·별 스프라이트를 사용한다. 버튼 높이 50px에 맞춰 `pixelsPerUnitMultiplier=원본높이/UI높이`, 9-slice border=(26,24,26,24)를 적용해 곡선 끝을 보존한다. 컨셉 카드는 별도 생성한 일러스트이며 실제 플레이 화면과 다르다. 생성 도구와 원문 프롬프트는 `Assets/_Project/Art/UI/MapSelection/Concepts/README.md`에 기록했다.
 
-하늘은 기존 Farland Low Poly 패키지의 전용 복제 머티리얼을 카메라의 Skybox에 지정한다. 바다는 반경 1800의 완만한 구면이며 섬 주변은 기존 물길과 맞도록 평탄하게 연결한다. `MapSelectionLighting.Apply`는 미리보기의 주광·보조광, `World colour.asset`, 복제한 잎 머티리얼에 따뜻한 측면 햇빛·차가운 환경광·Neutral 톤매핑·약한 Bloom을 적용한다. 지형은 기존 URP SSAO를 사용한다. 원본 패키지 머티리얼이나 게임 전체의 RenderSettings·URP 설정은 변경하지 않는다.
+하늘은 AllSkyFree의 `Epic_BlueSunset/Epic_BlueSunset_EquiRect_flat.png` 큐브맵을 사용한다. 전용 `Archipelago daylight sky.mat`에 회전 35°, 노출 1.05, 수평선 보정 0.18을 적용하고 카메라의 Skybox에 지정한다. 바다는 반경 3500의 완만한 구면이며 섬 주변은 기존 물길과 맞도록 평탄하게 연결한다. `MapSelectionLighting.Apply`는 미리보기의 주광·보조광, `World colour.asset`, 복제한 잎 머티리얼에 따뜻한 측면 햇빛·차가운 환경광·Neutral 톤매핑·약한 Bloom을 적용한다. 지형은 기존 URP SSAO를 사용한다. 원본 패키지 머티리얼이나 게임 전체의 RenderSettings·URP 설정은 변경하지 않는다.
+
+주요 여행지 주변에는 작은 야자 사주·바위 해안을 배치했다. `Surrounding archipelago` 아래에서 개별 지형과 소품을 씬에서 수정할 수 있다. 단순한 점토 덩어리처럼 보이던 먼 능선 세 개와 원형 얕은 물 오버레이는 비활성화했다. 안개 속 미래 지역은 오른쪽 먼 바다에 분리했다.
+
+`MapSelectionCoastRefinement`는 기존 지형 윗부분을 유지하면서 낮은 해변 가장자리를 불규칙하게 다듬는다. 해변의 젖은 모래는 픽셀 단위로 부드럽게 연결한다. 실제 지형에서 생성한 `CoastDistance.png`로 얕은 물과 깊은 바다의 색을 연결하고, 바다는 같은 AllSky 큐브맵의 약한 반사와 불규칙한 잔물결을 사용한다. 해안 지형을 크게 옮기거나 변경한 경우 거리 텍스처를 다시 생성해야 한다.
 
 ## 구성과 수명
 
-페이지가 전용 월드와 RenderTexture를 소유하며 카메라는 레이어 29만 렌더링한다. 미리보기에는 AudioListener와 물리 콜라이더가 없다. 화면을 벗어나면 월드·카메라 RT·블러 RT·런타임 머티리얼을 해제하고, 재진입하면 전체 풍경으로 시작한다. 카메라와 버튼 효과는 unscaled 시간을 사용한다.
+제품 씬이 월드를 소유하고 페이지는 RenderTexture를 소유한다. 카메라는 레이어 29만 렌더링하며 배경에는 AudioListener와 물리 콜라이더가 없다. 화면을 벗어나면 씬 월드는 비활성화하고 카메라 RT·블러 RT·런타임 머티리얼을 해제한다. 재진입하면 같은 월드를 전체 풍경으로 재사용한다. `MapSelectionSceneWorld`는 타이틀 시작 시에도 배경과 조명이 비활성화되도록 보장한다. 카메라와 버튼 효과는 unscaled 시간을 사용한다.
 
 기존 NodleihiFlow가 캐릭터 선택·경기 준비·튜토리얼·실제 경기 로딩을 담당한다. 맵 선택은 명시적인 StageDefinition을 전달하며, 출발 준비 중 카드·전체 풍경·출발 버튼을 잠근다.
 
 ## 생성 도구
 
-- `noddsay > Map Selection > Create Sandbox (only when missing)`: 씬이 없으면 초기 구성 생성, 있으면 열기.
+- `noddsay > Map Selection > Open production map selection`: 실제 제품 씬에서 배경 편집과 Game 뷰 미리보기.
+- `Testing > Open isolated sandbox`: 기존 격리 테스트 씬 열기.
 - `Rebuild UI from current assets`: 월드 배치를 보존하고 맵 UI 재생성.
 - `Refresh Sky and Sea (preserve islands)`: 섬 배치를 보존하고 하늘·바다·조명·카메라 기본값 갱신.
 - `MapSelectionBuilder.Build`: 월드와 UI를 모두 재생성하므로 수작업 배치 후에는 실행하지 않는다.
+- `MapSelectionComposition.Apply`: 주변 해안 그룹만 다시 구성하는 명시적 생성 함수. 일상 편집에서는 Hierarchy의 배치를 수정하고 씬을 저장한다.
+- `MapSelectionDesertLandmarks.Apply`: 182 원본 피라미드·스핑크스 그룹을 기본 배치로 다시 구성한다.
+- `MapSelectionCoastRefinement.Apply`: 낮은 해안 지형·머티리얼과 해안 거리 텍스처를 생성한다. 수작업 배치를 보존하려면 전체 월드 Build 대신 필요한 생성 함수만 실행한다.
 
 ## 검증
 
-Unity 6000.6.7f1에서 최신 develop 통합 후 다음 검증을 통과했다.
+Unity 6000.6.7f1에서 다음 검증을 통과했다.
 
-- `MapSelectionReview.RunBootstrap`: 115개 검사. 로그인 없는 진입, UI 상태, 선택·선택 해제, 곡선 이동과 재선택, 블러·자원 해제, 강 경기 준비, 셰이더 오류 검사.
-- `FrontendFlowSmoke.RunPreparation`: 149개 검사. 기존 제품 흐름, 새 경기 인트로·자동 출발, 양 팀 이동, 콤보 HUD 연결.
+- `MapSelectionReview.RunBootstrap`: 선택 확대·오른쪽 이동 복원 후 146개 검사. 로그인 없는 진입, 저장된 씬 월드 재사용, 타이틀·경기 중 비활성화, 같은 프레임의 이탈·재진입, 선택 카드 확대·오른쪽 이동·수직 중심 유지, 강·사막 선택 간 실제 카드 간격 비교, 선택·선택 해제, 곡선 이동, 마우스 움직임과 중립 복귀, AllSky·원본 랜드마크·해안 셰이더 연결, 블러·자원 해제, 강 경기 준비, 셰이더 오류 검사. 스크롤 검증은 짧은 viewport에서 휠·드래그 이벤트 핸들러, 포커스 카드 표시, 경계 블러, TMP 머티리얼 보존을 검사한다.
+- `FrontendFlowSmoke.RunPreparation`: 이번 미술 수정 전 208의 제품 씬 통합 상태에서 149개 검사. 기존 제품 흐름, 새 경기 인트로·자동 출발, 양 팀 이동, 콤보 HUD 연결.
+- 강 선택을 에디터에서 미리본 상태로 저장해도 씬 파일이 미리보기 전과 바이트 단위로 동일함을 확인했다. 임시 설명·선택 상태·렌더 텍스처가 저장되지 않는다.
+- 스크롤 viewport를 임시로 줄여 경계 블러를 활성화한 뒤 원래 크기로 복구하고 씬을 저장해도 파일이 동일함을 확인했다. 임시 UI 머티리얼·마스크 softness·LayoutGroup의 driven 값이 씬 override로 남지 않는다(`Artifacts/MapSelection208/scroll-save-check.txt`).
+- 실시간 카메라 편집 검증 5개: 전체 풍경·강·사막 각각 위치·회전 변경 시 자동 추종, 저장 후 같은 맵 미리보기 복귀, 검증 전 기준 Transform 보존을 확인했다(`Artifacts/MapSelection208/live-camera-review.txt`).
 
-검증은 개발용 키보드 입력을 사용하며 실카메라 인식과 사막 경기 실행은 포함하지 않는다. 커밋에 포함한 화면과 보고서는 [검증 자료](reviews/S15P31A206-180/)에 있다. 전체 로컬 실행 결과는 ignored 경로 `Artifacts/MapSelection180/`, `Artifacts/Frontend195/`에 저장한다.
+검증은 개발용 키보드 입력을 사용하며 실카메라 인식과 사막 경기 실행은 포함하지 않는다. 최초 구현의 [180 검증 자료](reviews/S15P31A206-180/)는 변경 전 기준이다. 최신 로컬 실행 결과는 ignored 경로 `Artifacts/MapSelection208/`, `Artifacts/MapSelection180/`, `Artifacts/Frontend195/`에 저장한다.

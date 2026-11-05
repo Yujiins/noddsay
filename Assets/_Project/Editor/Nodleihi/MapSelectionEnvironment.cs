@@ -21,6 +21,7 @@ namespace Noddsay.Nodleihi.Editor
             try
             {
                 Apply(root.GetComponent<MapDioramaRig>());
+                MapSelectionCoastRefinement.Apply(root.GetComponent<MapDioramaRig>());
                 PrefabUtility.SaveAsPrefabAsset(root, World);
                 AssetDatabase.SaveAssets();
             }
@@ -34,20 +35,15 @@ namespace Noddsay.Nodleihi.Editor
             var dome = rig.transform.Find("Local sky dome • no global sky settings");
             if (dome) UnityEngine.Object.DestroyImmediate(dome.gameObject);
 
-            var source = AssetDatabase.LoadAssetAtPath<Material>("Assets/Farland Skies/Low Poly/Skyboxes/LowPolySkybox.mat");
-            if (!source) throw new InvalidOperationException("Farland daytime sky source is missing.");
-            var sky = new Material(source) { name = "Archipelago daylight sky" };
-            sky.EnableKeyword("SUN_OFF"); sky.EnableKeyword("MOON_OFF"); sky.EnableKeyword("STARS_OFF");
-            sky.DisableKeyword("CLOUDS_OFF");
-            sky.SetColor("_TopColor", new Color(.10f, .46f, .77f));
-            sky.SetColor("_MiddleColor", new Color(.52f, .78f, .91f));
-            sky.SetColor("_BottomColor", new Color(.45f, .69f, .82f));
-            sky.SetFloat("_TopExponent", .7f); sky.SetFloat("_BottomExponent", 1);
-            sky.SetColor("_CloudsTint", new Color(.40f, .43f, .46f));
-            // The globe horizon is below the mathematical skybox equator.
-            sky.SetFloat("_CloudsHeight", -.17f); sky.SetFloat("_CloudsRotation", 15);
-            sky.SetFloat("_Exposure", 1);
-            sky.SetTexture("_CloudsTex", AssetDatabase.LoadAssetAtPath<Cubemap>("Assets/Farland Skies/Low Poly/Textures/Clouds/Clouds_LP_01.png"));
+            var source = AssetDatabase.LoadAssetAtPath<Material>("Assets/AllSkyFree/Epic_BlueSunset/Epic_BlueSunset Equirect.mat");
+            if (!source) throw new InvalidOperationException("AllSkyFree Blue Sunset source is missing.");
+            var sky = new Material(Shader.Find("Noddsay/MapSelection/Local Cubemap Sky")) { name = "Archipelago daylight sky" };
+            sky.SetTexture("_Tex", source.GetTexture("_Tex"));
+            sky.SetColor("_Tint", new Color(.5f, .51f, .52f));
+            sky.SetFloat("_Exposure", 1.05f); sky.SetFloat("_Rotation", 35);
+            // A curved ocean reveals sky below the ordinary cube equator. Align the horizon without
+            // showing the source panorama's mirrored lower hemisphere above the water.
+            sky.SetFloat("_HorizonLift", .18f);
             var camera = rig.lens;
             var skybox = camera.GetComponent<Skybox>();
             if (!skybox) skybox = camera.gameObject.AddComponent<Skybox>();
@@ -60,7 +56,7 @@ namespace Noddsay.Nodleihi.Editor
             var ocean = rig.transform.Find("Horizon ocean");
             if (!ocean) throw new InvalidOperationException("Preview ocean is missing.");
             const int steps = 160;
-            const float radius = 1800;
+            const float radius = 3500;
             var mesh = new Mesh { name = "Horizon ocean" };
             var vertices = new Vector3[(steps + 1) * (steps + 1)];
             var indices = new int[steps * steps * 6];
@@ -84,12 +80,12 @@ namespace Noddsay.Nodleihi.Editor
             sea.SetColor("_Deep", new Color(.045f, .40f, .55f));
             sea.SetColor("_Shallow", new Color(.055f, .64f, .64f));
             sea.SetColor("_Horizon", new Color(.15f, .49f, .63f));
-            sea.SetTexture("_CloudsTex", skybox.material.GetTexture("_CloudsTex"));
+            sea.SetTexture("_CloudsTex", skybox.material.GetTexture("_Tex"));
             var renderer = ocean.GetComponent<Renderer>();
             renderer.sharedMaterial = Save(sea, Art + "/Materials/Ocean.mat");
             renderer.shadowCastingMode = ShadowCastingMode.Off; renderer.receiveShadows = false;
 
-            SetPose(rig.overview, new Vector3(-5, 30, -54), new Vector3(-4, 1.5f, 8));
+            SetPose(rig.overview, new Vector3(-7, 29, -50), new Vector3(-6, 1, 8));
             // Lower and closer viewpoints place the landmarks above the full-size details panel.
             SetPose(rig.closeups[0], new Vector3(-15, 9.5f, -26), new Vector3(-17, 2.8f, 6));
             SetPose(rig.closeups[1], new Vector3(31, 10, -19), new Vector3(12, 2.8f, 15));

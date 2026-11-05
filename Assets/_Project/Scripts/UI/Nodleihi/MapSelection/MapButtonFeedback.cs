@@ -38,6 +38,7 @@ namespace Noddsay.Nodleihi.MapSelection
         [Range(1, 1.12f)] public float hoverScale = 1.025f;
         [Range(1, 1.15f)] public float selectedScale = 1.04f;
         [Range(.9f, 1)] public float pressedScale = .975f;
+        [Range(0, .1f)] public float selectionPopAmount = .045f;
         public Vector2 hoverOffset = new Vector2(3, 2);
         public Vector2 selectedOffset = new Vector2(8, 0);
         public Vector2 pressedOffset = new Vector2(0, -3);
@@ -137,7 +138,7 @@ namespace Noddsay.Nodleihi.MapSelection
             float smoothing = Mathf.Max(.03f, responseSeconds);
             currentScale = instant ? targetScale : Mathf.SmoothDamp(currentScale, targetScale, ref scaleVelocity, smoothing, Mathf.Infinity, dt);
             float pop = selected && !down && enabled && selectionAge < .4f
-                ? Mathf.Sin(selectionAge / .4f * Mathf.PI) * Mathf.Exp(-selectionAge * 7) * .045f : 0;
+                ? Mathf.Sin(selectionAge / .4f * Mathf.PI) * Mathf.Exp(-selectionAge * 7) * selectionPopAmount : 0;
             animatedRoot.localScale = restingScale * (currentScale + pop);
             animatedRoot.anchoredPosition = instant ? restingPosition + offset
                 : Vector2.SmoothDamp(animatedRoot.anchoredPosition, restingPosition + offset, ref positionVelocity, smoothing, Mathf.Infinity, dt);

@@ -24,7 +24,7 @@ namespace Noddsay.Nodleihi.Editor
         public const string Settings = "Assets/_Project/Settings/UI/MapSelection";
         public const string Output = "Artifacts/MapSelection180";
 
-        [MenuItem("noddsay/Map Selection/Create Sandbox (only when missing)")]
+        [MenuItem("noddsay/Map Selection/Testing/Open isolated sandbox")]
         public static void Create()
         {
             if (File.Exists(ScenePath)) { EditorSceneManager.OpenScene(ScenePath); return; }
@@ -40,11 +40,140 @@ namespace Noddsay.Nodleihi.Editor
             RebuildPage();
             MapSelectionReview.RunBootstrap();
         }
+        // Targeted migration: retain every object/file ID, font, illustration and scene binding.
+        [MenuItem("noddsay/Map Selection/Normalize destination card spacing")]
+        public static void NormalizeCardLayout()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play before editing destination cards.");
+            MapSelectionWorkspace.StopPreview();
+            var page = PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                var view = page.GetComponent<MapSelectionPresentation>();
+                if (!view || view.cards == null || view.cards.Length != 2)
+                    throw new InvalidOperationException("The map page must contain its two destination cards.");
+                foreach (var card in view.cards)
+                {
+                    var feedback = card.GetComponent<MapButtonFeedback>();
+                    if (!feedback || !feedback.content)
+                        throw new InvalidOperationException("Destination card feedback is incomplete.");
+                    NormalizeCardVisual(feedback.content, feedback);
+                }
+                PrefabUtility.SaveAsPrefabAsset(page, PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+            Debug.Log("[MapSelection208] Destination cards keep equal spacing in every settled selection state.");
+        }
+
+        private static void NormalizeCardVisual(RectTransform visual, MapButtonFeedback feedback)
+        {
+            // Centre the temporary press/pop animation without moving any resting edge.
+            Vector3 centre = visual.TransformPoint(visual.rect.center);
+            visual.pivot = new Vector2(.5f, .5f);
+            visual.position = centre;
+            // Equal-height cards expand equally above/below their centre. Either selected row
+            // therefore consumes the same half-height from the shared gap, while moving right.
+            feedback.selectedScale = 1.04f;
+            feedback.hoverScale = 1.025f;
+            feedback.selectedOffset = new Vector2(8,0);
+            feedback.hoverOffset = new Vector2(3,0);
+            feedback.pressedScale = .985f;
+            feedback.pressedOffset = Vector2.zero;
+            feedback.selectionPopAmount = .045f;
+        }
+
+        [MenuItem("noddsay/Map Selection/Enable scrolling destination list")]
+        public static void InstallDestinationScroll()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play before editing the destination list.");
+            MapSelectionWorkspace.StopPreview();
+            var page = PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                ConfigureDestinationScroll(page);
+                PrefabUtility.SaveAsPrefabAsset(page, PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+        }
+
+        private static void ConfigureDestinationScroll(GameObject page)
+        {
+            var view = page.GetComponent<MapSelectionPresentation>();
+            var existing = page.transform.Find("Destinations");
+            var root = existing ? (RectTransform)existing : Node(page.transform,"Destinations",32,104,336,536);
+            root.anchorMin = new Vector2(0,0);
+            root.anchorMax = new Vector2(0,1);
+            root.pivot = new Vector2(0,1);
+            root.offsetMin = new Vector2(32,80);
+            // Include the selected card's rightward motion and animated checkmark inside the clip.
+            root.offsetMax = new Vector2(368,-104);
+            var surface = root.GetComponent<UnityEngine.UI.Image>();
+            if (!surface) surface = root.gameObject.AddComponent<UnityEngine.UI.Image>();
+            surface.color = Color.clear;
+            surface.raycastTarget = true;
+            var mask = root.GetComponent<RectMask2D>();
+            if (!mask) mask = root.gameObject.AddComponent<RectMask2D>();
+            var content = root.Find("Content") as RectTransform;
+            if (!content) content = Node(root,"Content",0,0,336,530);
+            content.anchorMin = new Vector2(0,1);
+            content.anchorMax = new Vector2(1,1);
+            content.pivot = new Vector2(0,1);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(0,530);
+            var unknown = page.transform.Find("Uncharted") ?? content.Find("Uncharted");
+            var rows = view.cards.Select(c => c.transform).Concat(new[] { unknown }).Where(t => t).ToArray();
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var item = (RectTransform)rows[i];
+                if (i < view.cards.Length)
+                {
+                    var feedback = item.GetComponent<MapButtonFeedback>();
+                    NormalizeCardVisual(feedback.content, feedback);
+                }
+                item.SetParent(content, false);
+                item.SetSiblingIndex(i);
+                var layout = item.GetComponent<LayoutElement>();
+                if (!layout) layout = item.gameObject.AddComponent<LayoutElement>();
+                layout.minWidth = layout.preferredWidth = i < view.cards.Length ? 288 : 286;
+                layout.minHeight = layout.preferredHeight = i < view.cards.Length ? 186 : 64;
+                layout.flexibleWidth = layout.flexibleHeight = 0;
+            }
+            var group = content.GetComponent<VerticalLayoutGroup>();
+            if (!group) group = content.gameObject.AddComponent<VerticalLayoutGroup>();
+            group.padding = new RectOffset(8,40,28,28);
+            group.spacing = 19;
+            group.childAlignment = TextAnchor.UpperLeft;
+            group.childControlHeight = group.childControlWidth = true;
+            group.childForceExpandHeight = group.childForceExpandWidth = false;
+            var fit = content.GetComponent<ContentSizeFitter>();
+            if (!fit) fit = content.gameObject.AddComponent<ContentSizeFitter>();
+            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fit.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            var scroll = root.GetComponent<ScrollRect>();
+            if (!scroll) scroll = root.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content; scroll.viewport = root;
+            scroll.horizontal = false; scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.inertia = true; scroll.decelerationRate = .12f; scroll.scrollSensitivity = 32;
+            var behavior = root.GetComponent<MapDestinationScroll>();
+            if (!behavior) behavior = root.gameObject.AddComponent<MapDestinationScroll>();
+            behavior.scroll = scroll;
+            var edge = root.GetComponent<MapScrollEdgeBlur>();
+            if (!edge) edge = root.gameObject.AddComponent<MapScrollEdgeBlur>();
+            edge.viewport = root;
+            edge.blurShader = AssetDatabase.LoadAssetAtPath<Shader>(Art + "/Effects/MapScrollEdge.shader");
+            edge.edgePixels = 24;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            behavior.Refresh();
+        }
         // Allows UI iteration without replacing an artist's world arrangement.
         [MenuItem("noddsay/Map Selection/Rebuild UI from current assets")]
         public static void RebuildPage()
         {
             if(EditorApplication.isPlaying) throw new InvalidOperationException("Stop Play before authoring.");
+            MapSelectionWorkspace.StopPreview();
             var world=AssetDatabase.LoadAssetAtPath<MapDioramaRig>(WorldPath);
             var destinations=new[]{AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/River.asset"),AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/Desert.asset")};
             if(!world || destinations.Any(d=>!d)) throw new InvalidOperationException("Build the sandbox first.");
@@ -52,8 +181,7 @@ namespace Noddsay.Nodleihi.Editor
             try
             {
                 foreach(Transform child in page.transform.Cast<Transform>().ToArray()) Object.DestroyImmediate(child.gameObject);
-                foreach(var component in page.GetComponents<Component>())
-                    if(component is MapSelectionPresentation || component is MapBackdropBlur) Object.DestroyImmediate(component);
+                // Keep component file IDs stable: Frontend binds its saved world to this presenter.
                 BuildPage(page,world,destinations);
                 PrefabUtility.SaveAsPrefabAsset(page,PagePath);
             }
@@ -82,8 +210,6 @@ namespace Noddsay.Nodleihi.Editor
             try
             {
                 foreach (Transform child in page.transform.Cast<Transform>().ToArray()) Object.DestroyImmediate(child.gameObject);
-                foreach(var component in page.GetComponents<Component>())
-                    if(component is MapSelectionPresentation || component is MapBackdropBlur) Object.DestroyImmediate(component);
                 BuildPage(page, savedWorld, new[] { river, desert });
                 PrefabUtility.SaveAsPrefabAsset(page, PagePath);
             }
@@ -114,12 +240,15 @@ namespace Noddsay.Nodleihi.Editor
             Noddsay.Nodleihi.UI.NodleihiUi.Font=MenuFont("MalgunGothic","MapBody");
             Heading=MenuFont("Jalnan2","MapTitle");
             Heading.fallbackFontAssetTable=new List<TMP_FontAsset>{Noddsay.Nodleihi.UI.NodleihiUi.Font};
-            var view=page.AddComponent<MapSelectionPresentation>(); view.worldPrefab=world; view.destinations=destinations;
+            var view=page.GetComponent<MapSelectionPresentation>();
+            if(!view) view=page.AddComponent<MapSelectionPresentation>();
+            view.worldPrefab=world; view.destinations=destinations;
             var p=page.transform;
             var raw=Node(p,"Living world",0,0,1280,720).gameObject.AddComponent<RawImage>(); raw.raycastTarget=false; view.viewport=raw;
             raw.rectTransform.anchorMin=raw.rectTransform.anchorMax=raw.rectTransform.pivot=new Vector2(.5f,.5f);
             raw.rectTransform.anchoredPosition=Vector2.zero;
-            var blur=page.AddComponent<MapBackdropBlur>();
+            var blur=page.GetComponent<MapBackdropBlur>();
+            if(!blur) blur=page.AddComponent<MapBackdropBlur>();
             blur.Configure(raw,AssetDatabase.LoadAssetAtPath<Shader>(Art+"/Effects/MapNavigationBlur.shader"),AssetDatabase.LoadAssetAtPath<Shader>(Art+"/Effects/MapNavigationComposite.shader"));
             blur.fullBlurUntil=.17f; blur.blurEndsAt=.40f; blur.radius=1.05f;
             blur.strength=.7f; blur.downsample=2; blur.iterations=2;
@@ -152,11 +281,12 @@ namespace Noddsay.Nodleihi.Editor
                 var b=root.gameObject.AddComponent<Button>(); b.targetGraphic=border;
                 var feedback=root.gameObject.AddComponent<MapButtonFeedback>(); feedback.Configure(b,face,border,shadow,visual,mark.gameObject,shine);
                 feedback.normalBorder=Color.white; feedback.selectedBorder=Hex("FFD66A"); feedback.hoverBorder=Hex("FFF2A5");
-                feedback.selectedOffset=new Vector2(10,0); feedback.selectedScale=1.035f; feedback.hoverScale=1.018f;
+                NormalizeCardVisual(visual,feedback);
                 feedback.normalFace=Hex("FFF9EB"); feedback.selectedFace=Hex("FFF2C7");
                 view.cards[i]=b; view.cardBorders[i]=border; view.cardStates[i]=state;
             }
             BuildUncharted(p);
+            ConfigureDestinationScroll(page);
             Action(p,"Back","이전으로",40,652,148,44,Hex("FCF8E8"),false);
             view.overviewButton=Action(p,"Overview","전체 풍경",1014,30,160,44,Hex("FCF8E8"),false);
             var info=Node(p,"Info",424,516,816,170);
