@@ -47,6 +47,7 @@ namespace Noddsay.Motion
         // 4명을 한 번에 매기면 약 7ms가 한 장면에 몰려서 나눴다. 모델(Resources/Models/SmileFerPlus)이 없으면 안 함.
         SmileScorer m_Smile;
         HighlightRecorder m_Highlight; // 경기 동안 웃음 하이라이트를 담는다(웃음 모델이 있을 때만)
+        readonly float[] m_SlotSmile = new float[4];
         double m_NextSmile;
         const double k_SmileMs = 50;
 
@@ -88,23 +89,25 @@ namespace Noddsay.Motion
         public float SmileMs => m_Smile?.LastMs ?? 0; // 웃음 점수 한 번(한 명)에 걸린 시간
 
         // ---- 웃음 하이라이트(HighlightRecorder): 경기(RaceSession)가 출발 · 끝 · 그만둠을 알려 준다 ----
-        // 경기 끝에 고른 최대 10초 하이라이트. 카메라 입력이 아니었거나 아직 없으면 null, 웃은 순간이 없었으면 Clips가 빈 것.
-        public Highlight LastHighlight { get; private set; }
-        public event Action<Highlight> HighlightReady; // 경기 끝에 하이라이트를 다 골랐을 때(메인 스레드)
+        // 경기 끝에 고른 팀별 하이라이트(최대 10초씩, [0] = 1팀 · [1] = 2팀). 카메라 입력이 아니었거나 아직 없으면 null,
+        // 그 팀이 웃은 순간이 없었으면 그 팀 Clips가 빈 것.
+        public Highlight[] LastHighlights { get; private set; }
+        public Highlight TeamHighlight(int team) => LastHighlights != null && team >= 0 && team < LastHighlights.Length ? LastHighlights[team] : null;
+        public event Action<Highlight[]> HighlightReady; // 경기 끝에 하이라이트를 다 골랐을 때(메인 스레드)
         public bool HighlightRecording => m_Highlight != null && m_Highlight.Recording;
 
         public void BeginHighlight()
         {
-            LastHighlight = null;
+            LastHighlights = null;
             if (isActiveAndEnabled && m_Highlight != null) m_Highlight.Begin();
         }
 
-        public Highlight EndHighlight()
+        public Highlight[] EndHighlight()
         {
-            if (m_Highlight == null || !m_Highlight.Recording) return LastHighlight;
-            LastHighlight = m_Highlight.End(Now());
-            HighlightReady?.Invoke(LastHighlight);
-            return LastHighlight;
+            if (m_Highlight == null || !m_Highlight.Recording) return LastHighlights;
+            LastHighlights = m_Highlight.End(Now());
+            HighlightReady?.Invoke(LastHighlights);
+            return LastHighlights;
         }
 
         public void CancelHighlight() => m_Highlight?.Cancel();
@@ -242,15 +245,8 @@ namespace Noddsay.Motion
             }
             if (m_Highlight != null && m_Highlight.Recording)
             {
-                float sum = 0;
-                var smilers = 0;
-                for (var slot = 1; slot <= 4; slot++)
-                {
-                    var s = Smile(slot);
-                    if (s > 0) sum += s;
-                    if (s >= HighlightRecorder.SmilerOn) smilers |= 1 << (slot - 1);
-                }
-                m_Highlight.AddFrame(m_Cam, m_Cam.videoVerticallyMirrored, t, sum, smilers);
+                for (var slot = 1; slot <= 4; slot++) m_SlotSmile[slot - 1] = Smile(slot);
+                m_Highlight.AddFrame(m_Cam, m_Cam.videoVerticallyMirrored, t, m_SlotSmile);
             }
             if (m_Log != null)
             {
@@ -298,7 +294,7 @@ namespace Noddsay.Motion
             m_Tracker?.Dispose();
             m_Smile?.Dispose();
             m_Smile = null;
-            m_Highlight?.Dispose(); // 경기 중에 꺼지면 담던 것은 버린다(이미 고른 LastHighlight는 남음)
+            m_Highlight?.Dispose(); // 경기 중에 꺼지면 담던 것은 버린다(이미 고른 LastHighlights는 남음)
             m_Highlight = null;
             m_Tracker = null;
         }

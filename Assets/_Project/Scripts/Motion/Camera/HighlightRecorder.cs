@@ -1,11 +1,11 @@
-// 웃음 하이라이트: 경기 동안 웹캠 장면을 JPG로 최근 8초만 들고 있다가, 플레이어들이 웃은 '웃음 덩어리'마다 앞뒤 장면을 후보로 떼어 두고,
-// 경기가 끝나면 가장 크게 웃은 순간들로 최대 10초를 고른다. 영상은 메모리에만 있다(파일로 남기지 않음, 다음 경기 시작 때 지움).
-//   웃음 합 = 그 순간 플레이어들의 웃음 점수(SmileScorer, 0~1) 합 — 여럿이 같이 웃으면 커진다. SmileOn 이상이면 웃는 중.
-//   웃음 덩어리 = 웃는 순간이 1초 안으로 이어진 묶음. 클립 = 웃기 1.5초 전(무슨 일로 웃었는지)부터 웃음이 끝나고 0.5초 뒤까지,
-//   2초보다 짧으면 늘리고 3.5초보다 길면 가장 크게 웃은 때 앞 2.2초 ~ 뒤 1.3초.
-//   고르기: 최고 웃음 합 높은 순으로, 이미 고른 클립과 15초 이상 떨어진 것만, 합이 10초를 넘으면 남은 만큼(2초 이상)만 잘라 넣고 끝. 재생은 시간 순서.
-//   (2026-11-05 녹화 6분 반으로 맞춤: 웃음 덩어리 24개 → 3개, 합 10초)
-// 게임 쪽 부담: 장면마다 웹캠을 800px 이하로 줄여 GPU에서 비동기로 읽고(AsyncGPUReadback), JPG 압축은 별도 스레드. 메모리는 최근 8초 + 후보 8개(약 50MB 이하).
+// 웃음 하이라이트: 경기 동안 웹캠 장면을 JPG로 최근 8초만 들고 있다가, 플레이어들이 웃은 '웃음 덩어리'마다 가장 크게 웃은 때 앞뒤 3초를 후보로 떼어 두고,
+// 경기가 끝나면 가장 크게 웃은 순간 4개로 2초 · 3초 · 2초 · 3초(최대 10초)를 만든다. 영상은 메모리에만 있다(파일로 남기지 않음, 다음 경기 시작 때 지움).
+//   팀마다 따로 본다(1팀 1P · 2P, 2팀 3P · 4P). 웃음 합 = 그 팀 두 사람 웃음 점수(SmileScorer, 0~1) 합, SmileOn 이상이면 웃는 중.
+//   웃음 덩어리 = 웃는 순간이 1초 안으로 이어진 묶음. 점수 = 덩어리의 가장 큰 웃음 합(그때 둘 다 웃었으면 +0.5 — 같이 웃은 장면 먼저).
+//   고르기: 팀마다 따로 10초 — 그 팀 후보 중 점수 순으로, 이미 고른 순간과 6초 이상 떨어진 것만 4개 → 시간 순서로 2초 · 3초 · 2초 · 3초,
+//   가장 크게 웃은 때 앞 60% · 뒤 40%. 장면은 화면 전체(재생 · 저장할 때 그 팀 쪽 절반을 보여 줌).
+//   (2026-11-05 녹화로 두 방식을 비교해 사용자가 고름: 웃기 전 상황까지 길게 3개보다, 짧게 자주 바뀌는 4개가 더 재밌었음)
+// 게임 쪽 부담: 장면마다 웹캠을 800px 이하로 줄여 GPU에서 비동기로 읽고(AsyncGPUReadback), JPG 압축은 별도 스레드. 메모리는 최근 8초 + 후보 10개(약 50MB 이하).
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -25,19 +25,22 @@ namespace Noddsay.Motion
         public HighlightFrame(double timeMs, byte[] jpg) { TimeMs = timeMs; Jpg = jpg; }
     }
 
-    // 클립 하나: 장면들(시간 순서), 클립 구간, 가장 크게 웃은 때와 그때 웃음 합, 웃은 자리(비트, 1P = 1 · 2P = 2 · 3P = 4 · 4P = 8)
+    // 클립 하나: 장면들(시간 순서, 화면 전체), 클립 구간, 웃은 팀(0 = 1팀 1P · 2P, 1 = 2팀 3P · 4P), 가장 크게 웃은 때와 그때 점수,
+    // 웃은 자리(비트, 1P = 1 · 2P = 2 · 3P = 4 · 4P = 8)
     public sealed class HighlightClip
     {
         public double StartMs, EndMs, PeakMs;
+        public int Team;
         public float Peak;
         public int Smilers;
         public List<HighlightFrame> Frames = new();
         public double Seconds => (EndMs - StartMs) / 1000.0;
     }
 
-    // 경기 하나의 하이라이트(최대 10초). Clips가 비면 웃은 순간이 없었던 것.
+    // 한 팀의 하이라이트(최대 10초). 경기 하나에 팀마다 하나(Highlight[2], 0 = 1팀 · 1 = 2팀). Clips가 비면 그 팀은 웃은 순간이 없었던 것.
     public sealed class Highlight
     {
+        public int Team;
         public readonly List<HighlightClip> Clips = new();
         public double Seconds { get { double s = 0; foreach (var c in Clips) s += c.Seconds; return s; } }
         public int FrameCount { get { var n = 0; foreach (var c in Clips) n += c.Frames.Count; return n; } }
@@ -46,32 +49,36 @@ namespace Noddsay.Motion
     public sealed class HighlightRecorder : IDisposable
     {
         public const float SmileOn = 0.6f, SmilerOn = 0.5f;
-        const double JoinMs = 1000, PreMs = 1500, PostMs = 500, MinClipMs = 2000, MaxClipMs = 3500, PeakPreMs = 2200, PeakPostMs = 1300;
-        const double LimitMs = 10000, SeparateMs = 15000, BufferMs = 8000, EncodeLagMs = 300;
-        const int MaxCandidates = 8, MaxWidth = 800, Quality = 80, MaxPending = 8;
+        const float TogetherBonus = 0.5f;
+        static readonly double[] ClipMs = { 2000, 3000, 2000, 3000 };          // 고른 순간(시간 순서)마다 길이
+        const double Before = 0.6, JoinMs = 1000, SeparateMs = 6000;            // 가장 크게 웃은 때 앞 60%, 덩어리 잇기 1초, 순간끼리 6초 이상
+        const double PeakPreMs = 1800, PeakPostMs = 1200;                       // 후보로 떼어 두는 구간(가장 긴 3초 클립의 앞 60% · 뒤 40%)
+        const double BufferMs = 8000, EncodeLagMs = 300;
+        const int MaxCandidates = 6, MaxWidth = 800, Quality = 80, MaxPending = 8; // 후보는 팀마다 6개
 
         sealed class Episode
         {
-            public double Start, LastOn, PeakT;
+            public int Team;
+            public double LastOn, PeakT;
             public float Peak;
             public int Smilers;
-            public List<HighlightFrame> PeakFrames; // 길게 웃을 때 가장 크게 웃은 때 앞뒤를 미리 떼어 둔 것
+            public List<HighlightFrame> PeakFrames; // 가장 크게 웃은 때 앞뒤를 지나가기 전에 떼어 둔 것
         }
 
         struct Raw { public double t; public byte[] rgba; public int w, h; }
 
         readonly List<HighlightFrame> m_Ring = new();
         readonly object m_Lock = new();
-        readonly List<HighlightClip> m_Candidates = new();
+        readonly List<HighlightClip>[] m_Candidates = { new(), new() }; // 팀마다(한 팀이 많이 웃어도 다른 팀 후보가 밀리지 않게)
         readonly Queue<(AsyncGPUReadbackRequest req, double t, int w, int h)> m_Pending = new();
         readonly BlockingCollection<Raw> m_Encode = new(new ConcurrentQueue<Raw>(), 30);
         readonly ConcurrentBag<byte[]> m_Pool = new();
         readonly Thread m_Thread;
         RenderTexture m_Rt;
-        Episode m_Cur;
+        readonly Episode[] m_Cur = new Episode[2]; // 팀마다 지금 웃는 덩어리
 
         public bool Recording { get; private set; }
-        public Highlight Last { get; private set; }
+        public Highlight[] Last { get; private set; } // 팀마다(0 = 1팀 · 1 = 2팀), 경기 끝에 고름
         public int Dropped { get; private set; } // 밀려서 못 담은 장면 수(기록용)
         public Action<string> Log;               // 기록용(카메라 인식 로그 HL 줄)
 
@@ -84,29 +91,34 @@ namespace Noddsay.Motion
         // 경기 출발: 지난 하이라이트 · 후보를 지우고 새로 담기 시작
         public void Begin()
         {
-            lock (m_Lock) m_Ring.Clear();
-            m_Candidates.Clear();
-            m_Pending.Clear();
-            m_Cur = null;
+            Clear();
             Last = null;
             Dropped = 0;
             Recording = true;
             Log?.Invoke("begin");
         }
 
+        void Clear()
+        {
+            lock (m_Lock) m_Ring.Clear();
+            m_Candidates[0].Clear();
+            m_Candidates[1].Clear();
+            m_Pending.Clear();
+            m_Cur[0] = m_Cur[1] = null;
+        }
+
         // 경기 끝: 담기를 멈추고 하이라이트를 고른다(Last). 웃는 중이던 덩어리도 지금까지 담긴 장면으로 넣는다.
-        public Highlight End(double nowMs)
+        public Highlight[] End(double nowMs)
         {
             if (!Recording) return Last;
             Recording = false;
             DrainPending(true);
             Thread.Sleep(50); // 압축 중인 마지막 장면들
-            if (m_Cur != null) Close(m_Cur, nowMs, true);
-            m_Cur = null;
-            Last = Select();
-            lock (m_Lock) m_Ring.Clear();
-            m_Candidates.Clear();
-            Log?.Invoke($"end,{Last.Clips.Count},{Last.Seconds:0.0},{Dropped}");
+            for (var team = 0; team < 2; team++)
+                if (m_Cur[team] != null) Close(m_Cur[team], true);
+            Last = new[] { Select(0), Select(1) };
+            Clear();
+            Log?.Invoke($"end,{Last[0].Clips.Count},{Last[0].Seconds:0.0},{Last[1].Clips.Count},{Last[1].Seconds:0.0},{Dropped}");
             return Last;
         }
 
@@ -114,21 +126,30 @@ namespace Noddsay.Motion
         public void Cancel()
         {
             Recording = false;
-            lock (m_Lock) m_Ring.Clear();
-            m_Candidates.Clear();
-            m_Pending.Clear();
-            m_Cur = null;
+            Clear();
         }
 
-        // 웹캠 새 장면마다(카메라 모듈 Update). smileSum = 플레이어 웃음 점수 합, smilers = 웃은 자리 비트.
-        public void AddFrame(Texture cam, bool flipY, double tMs, float smileSum, int smilers)
+        // 웹캠 새 장면마다(카메라 모듈 Update). smile[자리 - 1] = 그 자리 플레이어 웃음 점수(0~1, 못 봤으면 음수).
+        public void AddFrame(Texture cam, bool flipY, double tMs, IReadOnlyList<float> smile)
         {
             if (!Recording) return;
             DrainPending(false);
             Capture(cam, flipY, tMs);
             lock (m_Lock)
                 while (m_Ring.Count > 0 && m_Ring[0].TimeMs < tMs - BufferMs) m_Ring.RemoveAt(0);
-            Track(tMs, smileSum, smilers);
+            for (var team = 0; team < 2; team++)
+            {
+                float sum = 0;
+                var smilers = 0;
+                for (var k = 0; k < 2; k++)
+                {
+                    var slot = team * 2 + k + 1;
+                    var s = smile[slot - 1];
+                    if (s > 0) sum += s;
+                    if (s >= SmilerOn) smilers |= 1 << (slot - 1);
+                }
+                Track(team, tMs, sum, smilers);
+            }
         }
 
         // ---- 장면 담기: 줄여서 GPU에서 비동기로 읽고, 다 읽힌 것부터 압축 스레드로 ----
@@ -195,75 +216,66 @@ namespace Noddsay.Motion
             return list;
         }
 
-        // ---- 웃음 덩어리 → 후보 ----
-        void Track(double t, float sum, int smilers)
+        // ---- 팀마다 웃음 덩어리 → 후보 ----
+        void Track(int team, double t, float sum, int smilers)
         {
-            if (m_Cur != null && t - m_Cur.LastOn > JoinMs && t >= m_Cur.LastOn + PostMs + EncodeLagMs)
+            var cur = m_Cur[team];
+            if (cur != null && t - cur.LastOn > JoinMs && cur.PeakFrames != null)
             {
-                Close(m_Cur, t, false); // 웃음이 1초 넘게 끊겼다: 한 덩어리 끝
-                m_Cur = null;
+                Close(cur, false); // 웃음이 1초 넘게 끊겼다: 한 덩어리 끝
+                cur = m_Cur[team] = null;
             }
             if (sum >= SmileOn)
             {
-                if (m_Cur == null) m_Cur = new Episode { Start = t, LastOn = t, PeakT = t, Peak = sum, Smilers = smilers };
+                var score = sum + (Bits(smilers) >= 2 ? TogetherBonus : 0);
+                if (cur == null) cur = m_Cur[team] = new Episode { Team = team, LastOn = t, PeakT = t, Peak = score, Smilers = smilers };
                 else
                 {
-                    m_Cur.LastOn = t;
-                    m_Cur.Smilers |= smilers;
-                    if (sum > m_Cur.Peak) { m_Cur.Peak = sum; m_Cur.PeakT = t; m_Cur.PeakFrames = null; }
+                    cur.LastOn = t;
+                    cur.Smilers |= smilers;
+                    if (score > cur.Peak) { cur.Peak = score; cur.PeakT = t; cur.PeakFrames = null; }
                 }
             }
-            if (m_Cur == null) return;
-            // 길게 웃는 중이면 가장 크게 웃은 때 앞뒤를 지나가기 전에 떼어 둔다(최근 8초만 들고 있어서)
-            if (m_Cur.PeakFrames == null && t >= m_Cur.PeakT + PeakPostMs + EncodeLagMs)
-                m_Cur.PeakFrames = Copy(m_Cur.PeakT - PeakPreMs, m_Cur.PeakT + PeakPostMs);
+            if (cur == null) return;
+            // 가장 크게 웃은 때 앞뒤 3초가 다 담기면 떼어 둔다(최근 8초만 들고 있어서). 더 크게 웃으면 다시 뗀다.
+            if (cur.PeakFrames == null && t >= cur.PeakT + PeakPostMs + EncodeLagMs)
+                cur.PeakFrames = Copy(cur.PeakT - PeakPreMs, cur.PeakT + PeakPostMs);
         }
 
-        void Close(Episode e, double now, bool atEnd)
+        static int Bits(int v) { var n = 0; for (; v != 0; v &= v - 1) n++; return n; }
+
+        void Close(Episode e, bool atEnd)
         {
-            double s = e.Start - PreMs, z = e.LastOn + PostMs;
-            if (z - s < MinClipMs) z = s + MinClipMs;
-            List<HighlightFrame> frames;
-            if (z - s <= MaxClipMs) frames = Copy(s, z);
-            else
-            {
-                s = e.PeakT - PeakPreMs; z = e.PeakT + PeakPostMs;
-                frames = e.PeakFrames ?? Copy(s, z); // 경기 끝에 웃는 중이었으면 지금 있는 장면으로
-            }
+            var frames = e.PeakFrames ?? Copy(e.PeakT - PeakPreMs, e.PeakT + PeakPostMs); // 경기 끝에 웃는 중이었으면 지금 있는 장면으로
             if (frames.Count < 10) return; // 장면이 거의 없음(막 시작함 · 밀림)
-            var clip = new HighlightClip { StartMs = frames[0].TimeMs, EndMs = frames[^1].TimeMs, PeakMs = e.PeakT, Peak = e.Peak, Smilers = e.Smilers, Frames = frames };
-            m_Candidates.Add(clip);
-            m_Candidates.Sort((a, b) => b.Peak.CompareTo(a.Peak));
-            if (m_Candidates.Count > MaxCandidates) m_Candidates.RemoveAt(m_Candidates.Count - 1);
-            Log?.Invoke($"cand,{clip.StartMs / 1000:0.00},{clip.EndMs / 1000:0.00},{clip.Peak:0.00},{clip.Smilers}{(atEnd ? ",atEnd" : "")}");
+            var clip = new HighlightClip { StartMs = frames[0].TimeMs, EndMs = frames[^1].TimeMs, PeakMs = e.PeakT, Team = e.Team, Peak = e.Peak, Smilers = e.Smilers, Frames = frames };
+            var list = m_Candidates[e.Team];
+            list.Add(clip);
+            list.Sort((a, b) => b.Peak.CompareTo(a.Peak));
+            if (list.Count > MaxCandidates) list.RemoveAt(list.Count - 1);
+            Log?.Invoke($"cand,{e.Team + 1},{clip.StartMs / 1000:0.00},{clip.EndMs / 1000:0.00},{clip.Peak:0.00},{clip.Smilers}{(atEnd ? ",atEnd" : "")}");
         }
 
-        // ---- 경기 끝: 최대 10초 고르기 ----
-        Highlight Select()
+        // ---- 경기 끝: 한 팀의 10초 — 그 팀 후보 중 점수 순으로 6초 이상 떨어진 순간 4개 → 시간 순서로 2초 · 3초 · 2초 · 3초 ----
+        Highlight Select(int team)
         {
-            var hl = new Highlight();
-            double total = 0;
-            foreach (var c in m_Candidates) // 이미 최고 웃음 합 순
+            var picked = new List<HighlightClip>();
+            foreach (var c in m_Candidates[team]) // 이미 점수 높은 순
             {
-                if (hl.Clips.Exists(o => c.StartMs < o.EndMs + SeparateMs && o.StartMs < c.EndMs + SeparateMs)) continue;
-                var d = c.EndMs - c.StartMs;
-                var clip = c;
-                if (total + d > LimitMs)
-                {
-                    var left = LimitMs - total;
-                    if (left < MinClipMs) continue;
-                    var s = Math.Max(c.StartMs, c.PeakMs - left * 0.6);
-                    var z = s + left;
-                    clip = new HighlightClip { StartMs = s, EndMs = z, PeakMs = c.PeakMs, Peak = c.Peak, Smilers = c.Smilers, Frames = c.Frames.FindAll(f => f.TimeMs >= s && f.TimeMs <= z) };
-                    if (clip.Frames.Count == 0) continue;
-                    clip.StartMs = clip.Frames[0].TimeMs; clip.EndMs = clip.Frames[^1].TimeMs;
-                    d = clip.EndMs - clip.StartMs;
-                }
-                hl.Clips.Add(clip);
-                total += d;
-                if (total >= LimitMs - 1) break;
+                if (picked.Exists(o => Math.Abs(o.PeakMs - c.PeakMs) < SeparateMs)) continue;
+                picked.Add(c);
+                if (picked.Count == ClipMs.Length) break;
             }
-            hl.Clips.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
+            picked.Sort((a, b) => a.PeakMs.CompareTo(b.PeakMs));
+            var hl = new Highlight { Team = team };
+            for (var i = 0; i < picked.Count; i++)
+            {
+                var c = picked[i];
+                double s = c.PeakMs - ClipMs[i] * Before, z = s + ClipMs[i];
+                var frames = c.Frames.FindAll(f => f.TimeMs >= s && f.TimeMs <= z);
+                if (frames.Count == 0) continue;
+                hl.Clips.Add(new HighlightClip { StartMs = frames[0].TimeMs, EndMs = frames[^1].TimeMs, PeakMs = c.PeakMs, Team = team, Peak = c.Peak, Smilers = c.Smilers, Frames = frames });
+            }
             return hl;
         }
 

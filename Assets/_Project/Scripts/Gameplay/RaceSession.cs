@@ -247,7 +247,7 @@ namespace Noddsay.Gameplay
                 var boat = stage.Boat(team);
                 if (boat != null) SetHeld(boat, true);
             }
-            if (stage.CameraSource) stage.CameraSource.EndHighlight(); // 웃음 하이라이트(최대 10초)를 골라 둔다 → CameraSource.LastHighlight
+            if (stage.CameraSource) stage.CameraSource.EndHighlight(); // 팀별 웃음 하이라이트(최대 10초씩)를 골라 둔다 → CameraSource.LastHighlights
             Finished?.Invoke(this);
         }
 
