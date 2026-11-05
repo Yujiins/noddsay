@@ -201,11 +201,13 @@ namespace Noddsay.Motion
             if (m_Tracking[first - 1] != TrackingState.Tracked || m_Tracking[second - 1] != TrackingState.Tracked) return null;
             foreach (var c in r.motionCodes)
             {
-                if (IsPairCode(c) || c == MotionCode.Surprise)
+                if (IsPairCode(c))
                 {
-                    if (PairOn((int)r.team, c)) return c; // 상상도 못한 정체를 팀에 요청하면 둘이 1초 안에 각자(두 명 판정)
+                    if (PairOn((int)r.team, c)) return c;
                     continue;
                 }
+                // 혼자 하는 모션(상상도 못한 정체 포함): 요청 시간 안에 두 사람이 각자 한 번씩 하면 성공(같은 때가 아니어도 됨).
+                // 상상도 못한 정체는 예전에 둘이 1초 안에 같이 해야 했는데, 2026-11-05 시험에서 두 사람이 1.7초 엇갈려 실패해 바꿨다.
                 if (SoloOn(p, first, c)) p.soloMask |= 1;
                 if (SoloOn(p, second, c)) p.soloMask |= 2;
                 if (p.soloMask == 3) return c;

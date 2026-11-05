@@ -282,7 +282,7 @@ namespace Noddsay.Gameplay
             if (escapeRequests[team] > 0) return; // waiting for the gesture or the window to expire
             if (!wedged || Time.time - stuckSince[team] < promptAfter || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
             int id = router.AllocateRequestId();
-            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 4f) * 1000f);
+            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 6f) * 1000f);
             bool accepted = router.Request(new MotionRequest { requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { MotionCode.EscapeX }, windowMs = window });
             if (accepted) { escapeRequests[team] = id; Notice?.Invoke(team, "배가 걸렸어요 · 둘이 함께 X!"); }
             else escapeRetryAt[team] = Time.time + 1f;

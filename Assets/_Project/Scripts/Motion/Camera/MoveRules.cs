@@ -102,15 +102,19 @@ namespace Noddsay.Motion
             return (D(L_INDEX, L_EYE) + D(R_INDEX, R_EYE) + D(L_INDEX, R_EYE) + D(R_INDEX, L_EYE)) / 4;
         }
 
-        // 두 손목이 팔꿈치보다 위 + 검지가 눈에서 떨어짐 + (손목이 서로 반대편으로 엇갈림 또는 가운데에 모임)
+        // 두 손목이 팔꿈치보다 위 + (손목이 서로 반대편으로 엇갈림 또는 검지가 눈에서 떨어진 채 가운데에 모임)
         public static bool IsXFrame(PoseLandmark[] lm, double ar)
         {
             if (lm == null) return false;
             double cx = (lm[L_SH].x + lm[R_SH].x) / 2, sw = Math.Abs(lm[L_SH].x - lm[R_SH].x);
             if (sw == 0) sw = 1e-3;
             double Bx(int k) => (lm[k].x - cx) / sw;
-            if (!(lm[L_WR].y < lm[L_EL].y && lm[R_WR].y < lm[R_EL].y) || IndexEyeGap(lm, ar) <= EscapeEye) return false;
+            if (!(lm[L_WR].y < lm[L_EL].y && lm[R_WR].y < lm[R_EL].y)) return false;
             var crossed = Bx(L_WR) < -EscapeCross && Bx(R_WR) > EscapeCross;
+            // 손목이 엇갈렸으면 얼굴 앞(검지가 눈 가까이)이어도 X: 눈 가리기는 두 손이 제 쪽 눈 위라 엇갈리지 않는다.
+            // 2026-11-05 경기에서 얼굴 높이로 한 X가 눈 가리기로 판정돼 탈출을 놓쳤다. 녹화 5개 탈출 요청 11/12 → 12/12, 눈 가리기 구간 X 켜짐 4.7% 그대로.
+            if (crossed) return true;
+            if (IndexEyeGap(lm, ar) <= EscapeEye) return false;
             var gathered = Math.Abs(Bx(L_WR)) < EscapeGather && Math.Abs(Bx(R_WR)) < EscapeGather && Math.Abs(Bx(L_WR) - Bx(R_WR)) < EscapeGap;
             return crossed || gathered;
         }
