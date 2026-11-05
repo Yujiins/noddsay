@@ -1,0 +1,1019 @@
+using System;
+using Noddsay.Core;
+using Noddsay.EnvironmentSandbox;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Noddsay.Gameplay
+{
+    /// <summary>
+    /// Two independent paddle strokes driving a buoyant prototype canoe. The canoe floats on the
+    /// river's height profile, pitches with the slope, fights the current in the rapids and must
+    /// duck (hold S) under low logs. A fall returns it to the last checkpoint it earned; an emergency
+    /// escape (E) puts it back on the centreline where it is. Motion recognition later feeds the same
+    /// public entry points.
+    /// </summary>
+    [DisallowMultipleComponent, RequireComponent(typeof(Rigidbody))]
+    public sealed class KeyboardRowingBoat : MonoBehaviour
+    {
+        private IRowingCourseMotor courseMotor;
+        public IRowingCourseMotor CourseMotor => courseMotor ??= GetComponent<IRowingCourseMotor>();
+        public Vector3 CourseForward => CourseMotor != null ? CourseMotor.CourseForward : TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(RouteDistance));
+        public Vector3 CourseVelocity => CourseMotor != null ? CourseMotor.Velocity : Body.linearVelocity;
+        public enum OarSide { Left, Right }
+        public enum StrokeDirection { Forward, Backward }
+        /// <summary>Timed stuns an item can put on the hull; each source is tracked on its own (see <see cref="ApplyStun"/>).</summary>
+        public enum StunSource { Siren = 0, LightningArrow = 1 }
+        private const int ExternalStunSourceCount = 2;
+
+        [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
+        [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
+        [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
+        [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
+        [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
+        [SerializeField, Min(0f), Tooltip("Speed one backstroke adds against the heading; it also turns the boat the other way.")]
+        private float backstrokeSpeed = 0.7f;
+        [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;
+        [Header("Water handling")]
+        [SerializeField] private float floatingHeight = 0.03f;
+        [SerializeField, Min(0f)] private float forwardDrag = 0.55f;
+        [SerializeField, Min(0f), Tooltip("Constant deceleration on top of the drag, so a coasting boat comes to a full stop instead of creeping forever.")]
+        private float restingDeceleration = 0.3f;
+        [SerializeField, Min(0f)] private float sidewaysDrag = 4f;
+        [SerializeField, Min(0f)] private float turnDrag = 2.5f;
+        [SerializeField, Min(1f)] private float buoyancySpring = 35f;
+        [SerializeField, Min(0f)] private float buoyancyDamping = 12f;
+        [SerializeField, Min(0f), Tooltip("Downward speed kept when the canoe plunges into water after a fall.")]
+        private float splashEntrySpeed = 6f;
+        [SerializeField, Min(0.2f), Tooltip("A boat that has come to rest out of the water (on a rock beside the plunge pool, say) returns to its checkpoint after this long.")]
+        private float strandedRecoverySeconds = 1.2f;
+        [Header("Bouncing off banks and walls")]
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the approach speed thrown back along the wall normal.")]
+        private float wallBounce = 0.55f;
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed along the wall lost in the scrape.")]
+        private float wallFriction = 0.5f;
+        [SerializeField, Min(0f), Tooltip("Slower approaches slide along the wall instead of bouncing.")]
+        private float wallBounceMinimumSpeed = 0.5f;
+        [SerializeField, Min(0f), Tooltip("A bounce pushes the boat off the wall at least this fast (never faster than it arrived), so even a slow bump is visible.")]
+        private float wallReboundMinimumSpeed = 2f;
+        [SerializeField, Min(0f), Tooltip("Sideways water drag is relaxed for this long after a bounce; otherwise a glancing rebound is damped away before it moves the hull.")]
+        private float wallReboundSeconds = 0.9f;
+        [SerializeField, Min(0f), Tooltip("Yaw kick at full speed, turning the nose away from the wall.")]
+        private float wallHitTurnDegrees = 50f;
+        [SerializeField, Min(0f), Tooltip("Strokes are ignored for this long after a bounce, so the boat is not rowed straight back in.")]
+        private float wallHitStunSeconds = 0.35f;
+        [Header("Ducking under low logs (hold S)")]
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed through the log thrown back upstream when the rowers hit it upright.")]
+        private float logBounce = 0.45f;
+        [SerializeField, Min(0f), Tooltip("An upright log hit pushes the boat back at least this fast (never faster than it arrived).")]
+        private float logReboundMinimumSpeed = 1.5f;
+        [SerializeField, Min(0f)] private float logHitStunSeconds = 0.9f;
+        [SerializeField, Tooltip("Trigger volume for the seated rowers' heads, relative to the hull.")]
+        private Vector3 rowerHeadCenter = new Vector3(0f, 1.6f, -0.65f);
+        [SerializeField] private Vector3 rowerHeadSize = new Vector3(2.4f, 0.8f, 1.4f);
+        [Header("Emergency escape (E) and respawns")]
+        [SerializeField, Min(0f), Tooltip("The boat blinks and cannot row for this long after an escape.")]
+        private float escapeHoldSeconds = 3f;
+        [SerializeField, Min(0f), Tooltip("Standalone fallback: seconds from SOS activation to its next use. Registered races use GameRules.")]
+        private float escapeCooldownSeconds = 20f;
+        [SerializeField, Min(0f), Tooltip("How far behind its earned progress an escape puts the boat on the centreline.")]
+        private float escapeSetback = 4f;
+        [Header("Paddle visuals")]
+        [SerializeField, Min(0.01f), Tooltip("One full stroke: reach to the catch, drive through the water, lift out, swing back to rest.")]
+        private float strokeAnimationSeconds = 0.7f;
+        [SerializeField, Range(0f, 80f), Tooltip("How far ahead of the rower the blade reaches at the catch, in degrees along the hull.")]
+        private float oarCatchSweep = 32f;
+        [SerializeField, Range(0f, 80f), Tooltip("How far astern the blade ends the drive.")]
+        private float oarFinishSweep = 42f;
+        [SerializeField, Range(0f, 45f), Tooltip("How far the blade is pushed down into the water through the drive.")]
+        private float oarDriveDip = 15f;
+        [SerializeField, Range(0f, 45f), Tooltip("How far the blade is lifted clear of the water on the way back.")]
+        private float oarLiftDip = 13f;
+        [SerializeField, Range(0f, 90f), Tooltip("Roll of the blade about the shaft while it swings back through the air (feathering).")]
+        private float oarFeather = 55f;
+        [SerializeField] private Transform leftOar;
+        [SerializeField] private Transform rightOar;
+        [Header("Input")]
+        [SerializeField, Tooltip("Development keyboard (A/D forward, Z/C back, S duck, E escape, R restart). VisionTeamBoatDriver disables it while an IMotionSource is active to avoid duplicate input.")]
+        private bool keyboardControl = true;
+
+        /// <summary>
+        /// Angles of one oar relative to its rest pose: sweep along the hull (+ towards the bow),
+        /// dip of the blade (+ into the water) and feather (roll about the shaft).
+        /// </summary>
+        public struct OarPose
+        {
+            public float Sweep, Dip, Feather;
+            public OarPose(float sweep, float dip, float feather) { Sweep = sweep; Dip = dip; Feather = feather; }
+            public static OarPose Lerp(OarPose a, OarPose b, float t) =>
+                new OarPose(Mathf.Lerp(a.Sweep, b.Sweep, t), Mathf.Lerp(a.Dip, b.Dip, t), Mathf.Lerp(a.Feather, b.Feather, t));
+        }
+
+        // Fractions of the stroke animation spent on each phase, in order: reach, drive, release; the rest is the recovery.
+        private const float ReachEnd = 0.15f, DriveEnd = 0.6f, ReleaseEnd = 0.72f;
+
+        private Rigidbody body;
+        private Vector3 startPosition;
+        private Quaternion startRotation, leftRest, rightRest;
+        private float leftStrokeTime = -100f, rightStrokeTime = -100f;
+        /// <summary>Where each oar was when its latest stroke began (the reach blends from there) and where it is now.</summary>
+        private OarPose leftOarFrom, rightOarFrom, leftOarPose, rightOarPose;
+        /// <summary>Strokes queued for the next physics step per oar: +1 forward, -1 backward.</summary>
+        private int pendingLeft, pendingRight;
+        private StrokeDirection leftStrokeDirection, rightStrokeDirection;
+        /// <summary>Planar velocity written by the last physics step, i.e. the speed a wall is hit with.</summary>
+        private Vector3 lastPlanarVelocity;
+        private float wallHitImmunityUntil = -100f, wallReboundUntil = -100f;
+        private float startedAt = -1f, finishedAt;
+        private Vector3 previousPhysicsPosition;
+        private float routeDistance;
+        private bool leftDucking, rightDucking, keyboardDucking;
+        private float stunnedUntil = -100f, obstacleImmunityUntil = -100f, pitch;
+        /// <summary>Item stuns (siren, lightning arrow) as independent sources; impact stuns stay in <see cref="stunnedUntil"/>.</summary>
+        private readonly TimedStunSources externalStuns = new TimedStunSources(ExternalStunSourceCount);
+        private float escapeHoldUntil = -100f, escapeReadyAt = -100f;
+        private GameRules emergencyRules;
+        /// <summary>How long the boat has sat still out of the water; a fall that misses the pool must not strand it.</summary>
+        private float strandedSeconds;
+        private Renderer[] blinkRenderers;
+        private bool[] previousRenderingOff;
+        private bool blinkHidden;
+        private RigidbodyConstraints? constraintsBeforeEscape;
+        private RigidbodyConstraints? constraintsBeforeCrocodile;
+        /// <summary>Internal gates every 5% of the course that stop shortcuts; the visible respawn checkpoints are coarser.</summary>
+        private const int RouteCheckpointCount = 20;
+
+        public Rigidbody Body => body != null ? body : GetComponent<Rigidbody>();
+        /// <summary>Whether the development keyboard moves this boat. Turning it off releases a duck the keyboard was holding.</summary>
+        public bool KeyboardControl
+        {
+            get => keyboardControl;
+            set
+            {
+                keyboardControl = value;
+                if (value || !keyboardDucking) return;
+                keyboardDucking = false;
+                SetDucking(OarSide.Left, false);
+                SetDucking(OarSide.Right, false);
+            }
+        }
+        public bool KeyboardInput { get => KeyboardControl; set => KeyboardControl = value; }
+        public int LeftStrokes { get; private set; }
+        public int RightStrokes { get; private set; }
+        /// <summary>Backward strokes per rower; they are included in the stroke totals above.</summary>
+        public int LeftBackstrokes { get; private set; }
+        public int RightBackstrokes { get; private set; }
+        /// <summary>Direction of the latest stroke on each side, for the oar and rower animations.</summary>
+        public StrokeDirection LeftStrokeDirection => leftStrokeDirection;
+        public StrokeDirection RightStrokeDirection => rightStrokeDirection;
+        public int WallHits { get; private set; }
+        /// <summary>When the hull last bounced off a bank or wall; the HUD flashes and the camera shakes on it.</summary>
+        public float LastWallHitTime { get; private set; } = -100f;
+        private bool riverFinished;
+        public bool HasFinished { get => CourseMotor != null ? CourseMotor.Finished : riverFinished; private set => riverFinished = value; }
+        public float Progress => HasFinished ? 1f : (CourseMotor != null ? CourseMotor.Progress : Mathf.Clamp01(routeDistance / TropicalRiverCourse.ApproximateLength));
+        public float RouteDistance => CourseMotor != null ? CourseMotor.Distance : routeDistance;
+        public int PassedCheckpoints { get; private set; }
+        public int CheckpointCount => RouteCheckpointCount;
+        public int FallRecoveries { get; private set; }
+        /// <summary>Index into <see cref="TropicalRiverCourse.Checkpoints"/> of the last visible checkpoint earned; -1 before the first.</summary>
+        public int LastCheckpointIndex { get; private set; } = -1;
+        /// <summary>Number of the last earned checkpoint, which is where a fall returns to; 0 means the start.</summary>
+        public int LastCheckpointNumber => LastCheckpointIndex + 1;
+        public int EmergencyEscapes { get; private set; }
+        public int AutomaticRecoveries { get; private set; }
+        public float LastRespawnTime { get; private set; } = -100f;
+        /// <summary>True during the stop after an emergency escape: the boat blinks and ignores strokes.</summary>
+        public bool IsEscapeHeld => Time.time < escapeHoldUntil;
+        public float EscapeHoldRemaining => Mathf.Max(0f, escapeHoldUntil - Time.time);
+        public float EscapeCooldownRemaining => Mathf.Max(0f, escapeReadyAt - Time.time);
+        /// <summary>Total recharge time from activation; the emergency stop is part of this interval.</summary>
+        public float EscapeCooldownDuration => emergencyRules ? emergencyRules.EmergencyCooldownSeconds : Mathf.Max(0f, escapeCooldownSeconds);
+        public float EscapeReadyFraction => EscapeCooldownDuration > 0f ? Mathf.Clamp01(1f - EscapeCooldownRemaining / EscapeCooldownDuration) : 1f;
+        /// <summary>The same gate used by HUD, motion and direct keyboard escape requests.</summary>
+        public bool CanEscape => isActiveAndEnabled && Application.isPlaying && !HasFinished && !IsAirborne && !IsEscapeHeld && !IsCrocodileHeld && (CourseMotor == null || CourseMotor.CanRow) && EscapeCooldownRemaining <= 0f;
+        /// <summary>Inject the race's shared policy without changing authored standalone tuning or the active timer.</summary>
+        public void ConfigureEmergencyReset(GameRules value) => emergencyRules = value;
+        /// <summary>A visible checkpoint was earned: its index and the race time in seconds.</summary>
+        public event Action<int, float> CheckpointPassed;
+        /// <summary>The boat returned to its initial round state; obstacles reset their own team state.</summary>
+        public event Action Restarted;
+        /// <summary>Raised only after this boat accepts a stroke, including direct development input.</summary>
+        public event Action<KeyboardRowingBoat, OarSide, StrokeDirection> StrokeAccepted;
+        /// <summary>The boat was put back on the course: the race log reason (ESCAPE or OUT_OF_BOUNDS) and the checkpoint index it returned to (-1 = the start).</summary>
+        public event Action<string, int> Respawned;
+        public int LogHits { get; private set; }
+        public float LastLogHitTime { get; private set; } = -100f;
+        /// <summary>True while flying above the river, as over the plunge; false once back on the water.</summary>
+        public bool IsAirborne { get; private set; }
+        /// <summary>When the canoe last hit the water after a fall; the camera shakes on it.</summary>
+        public float LastSplashTime { get; private set; } = -100f;
+        public float NextCheckpointDistance => CheckpointDistance(PassedCheckpoints);
+        public float Speed => CourseMotor != null ? Mathf.Abs(CourseMotor.Speed) : new Vector2(Body.linearVelocity.x, Body.linearVelocity.z).magnitude;
+        /// <summary>How far the hull origin sits under its resting waterline right now (negative when above it).</summary>
+        public float Submersion => SurfaceHeight + floatingHeight - Body.position.y;
+        public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
+        public float LeftStrokePulse => StrokePulse(leftStrokeTime);
+        public float RightStrokePulse => StrokePulse(rightStrokeTime);
+        /// <summary>Current oar angles relative to rest, for anything that moves with the oar.</summary>
+        public OarPose LeftOarPose => leftOarPose;
+        public OarPose RightOarPose => rightOarPose;
+        /// <summary>The animated paddle pivot used by the seated humanoid's hand constraints.</summary>
+        public Transform GetOar(OarSide side) => side == OarSide.Left ? leftOar : rightOar;
+        /// <summary>Rower body position that matches the oar: -1 reaching forward at the catch, +1 leaning back at the finish, 0 at rest.</summary>
+        public float LeftStrokeSwing => StrokeSwing(leftOarPose);
+        public float RightStrokeSwing => StrokeSwing(rightOarPose);
+        /// <summary>How far the blade is held up out of the water, 0 (resting or in the water) to 1 (fully lifted on the recovery).</summary>
+        public float LeftStrokeLift => StrokeLift(leftOarPose);
+        public float RightStrokeLift => StrokeLift(rightOarPose);
+        /// <summary>True while both rowers are crouched below the log clearance height.</summary>
+        public bool IsDucking => leftDucking && rightDucking;
+        /// <summary>No strokes right now: an impact or item stun, the emergency-escape hold, a crocodile hold, or a course motor that does not let the crew row.</summary>
+        public bool IsStunned => IsDazed || IsEscapeHeld || IsCrocodileHeld || (CourseMotor != null && !CourseMotor.CanRow);
+        /// <summary>
+        /// True while a real stun runs (wall or log impact, siren, lightning arrow). Unlike <see cref="IsStunned"/> it excludes the
+        /// escape and crocodile holds, which are separate states with their own presentation; the daze effect follows this.
+        /// </summary>
+        public bool IsDazed => StunRemaining > 0f;
+        /// <summary>Seconds until every impact and item stun has ended; 0 when none runs.</summary>
+        public float StunRemaining => Mathf.Max(0f, Mathf.Max(stunnedUntil - Time.time, externalStuns.Remaining(Time.time)));
+        public bool IsStunnedBy(StunSource source) => externalStuns.IsActive((int)source, Time.time);
+        public float StunRemainingOf(StunSource source) => externalStuns.RemainingOf((int)source, Time.time);
+
+        /// <summary>
+        /// An item stuns the hull for <paramref name="seconds"/> (positive infinity: until <see cref="ClearStun"/>). A source only ever
+        /// extends its own end time, so a short hit never cuts a longer one short, and clearing one source leaves the other sources and
+        /// the impact stun alone. Queued strokes are dropped and a wings flight ends. False while finished, not playing or not extended.
+        /// </summary>
+        public bool ApplyStun(StunSource source, float seconds)
+        {
+            if (!Application.isPlaying || HasFinished || float.IsNaN(seconds) || seconds <= 0f) return false;
+            if (!externalStuns.Apply((int)source, Time.time + seconds)) return false;
+            pendingLeft = pendingRight = 0;
+            StopWings();
+            return true;
+        }
+
+        /// <summary>Ends one item stun source only.</summary>
+        public void ClearStun(StunSource source) => externalStuns.Clear((int)source);
+        /// <summary>True while a crocodile holds the hull: no strokes, no escape, no boost until the team claps free.</summary>
+        public bool IsCrocodileHeld { get; private set; }
+        /// <summary>Water level under the hull, following the rapids climb, sky river and cave drop.</summary>
+        public float SurfaceHeight => CourseMotor != null ? CourseMotor.SurfaceHeight : SurfaceAt(Body.position);
+        public bool IsAfloat
+        {
+            get
+            {
+                if (CourseMotor != null) return CourseMotor.CanRow;
+                Vector3 position = Body.position;
+                float relative = position.y - (SurfaceAt(position) + floatingHeight);
+                return IsOverRiver(position) && relative < 0.7f && relative > -4f;
+            }
+        }
+
+        private void Awake()
+        {
+            body = GetComponent<Rigidbody>();
+            startPosition = body.position;
+            startRotation = body.rotation;
+            if (CourseMotor == null) ResetRouteState();
+            if (leftOar != null) leftRest = leftOar.localRotation;
+            if (rightOar != null) rightRest = rightOar.localRotation;
+            // Logs are detected against the rowers' heads, not the hull, so ducking has a physical meaning.
+            var heads = new GameObject("Rower heads | duck under logs");
+            heads.transform.SetParent(transform, false);
+            var box = heads.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.center = rowerHeadCenter;
+            box.size = rowerHeadSize;
+        }
+
+        private void Update()
+        {
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard != null && keyboardControl)
+            {
+                if (keyboard.rKey.wasPressedThisFrame) Restart();
+                if (keyboard.eKey.wasPressedThisFrame) TryEscape();
+                if (keyboard.aKey.wasPressedThisFrame) TryStroke(OarSide.Left);
+                if (keyboard.dKey.wasPressedThisFrame) TryStroke(OarSide.Right);
+                // Each rower backs water with the key under their forward key: Z for the left oar, C for the right.
+                if (keyboard.zKey.wasPressedThisFrame) TryStroke(OarSide.Left, StrokeDirection.Backward);
+                if (keyboard.cKey.wasPressedThisFrame) TryStroke(OarSide.Right, StrokeDirection.Backward);
+                // Only key edges write the crouch, so motion recognition or tests can set it without the keyboard clearing it.
+                bool duck = keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed;
+                if (duck != keyboardDucking)
+                {
+                    keyboardDucking = duck;
+                    SetDucking(OarSide.Left, duck);
+                    SetDucking(OarSide.Right, duck);
+                }
+            }
+            leftOarPose = EvaluateStroke(leftStrokeTime, leftStrokeDirection, leftOarFrom);
+            rightOarPose = EvaluateStroke(rightStrokeTime, rightStrokeDirection, rightOarFrom);
+            AnimateOar(leftOar, leftRest, leftOarPose, -1f);
+            AnimateOar(rightOar, rightRest, rightOarPose, 1f);
+            Blink();
+        }
+
+        /// <summary>Hides the boat 4 times a second while an escape hold runs, then shows it again.</summary>
+        private void Blink()
+        {
+            bool hide = IsEscapeHeld && Mathf.FloorToInt(EscapeHoldRemaining * 8f) % 2 == 1;
+            if (hide == blinkHidden) return;
+            if (!hide)
+            {
+                RestoreVisibility();
+                return;
+            }
+
+            blinkRenderers = GetComponentsInChildren<Renderer>(true);
+            previousRenderingOff = new bool[blinkRenderers.Length];
+            for (int i = 0; i < blinkRenderers.Length; i++)
+            {
+                previousRenderingOff[i] = blinkRenderers[i].forceRenderingOff;
+                blinkRenderers[i].forceRenderingOff = true;
+            }
+            blinkHidden = true;
+        }
+
+        private void RestoreVisibility()
+        {
+            if (!blinkHidden) return;
+            for (int i = 0; i < blinkRenderers.Length; i++)
+                if (blinkRenderers[i] != null) blinkRenderers[i].forceRenderingOff = previousRenderingOff[i];
+            blinkHidden = false;
+        }
+
+        private void ReleaseEscapeConstraints()
+        {
+            if (!constraintsBeforeEscape.HasValue) return;
+            Body.constraints = constraintsBeforeEscape.Value;
+            constraintsBeforeEscape = null;
+        }
+
+        /// <summary>
+        /// A crocodile (CrocodileEncounter) grabs or frees the hull. Planar motion and yaw are frozen on top of the
+        /// current constraints and restored exactly on release; buoyancy keeps working. Queued strokes are dropped on
+        /// both edges so nothing fires the moment the raft is free.
+        /// </summary>
+        public void SetCrocodileHeld(bool held)
+        {
+            if (held == IsCrocodileHeld) return;
+            body = Body;
+            IsCrocodileHeld = held;
+            pendingLeft = pendingRight = 0;
+            if (held)
+            {
+                StopWings();
+                constraintsBeforeCrocodile = body.constraints;
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = new Vector3(0f, body.linearVelocity.y, 0f);
+                    body.angularVelocity = Vector3.zero;
+                }
+                body.constraints |= RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ
+                    | RigidbodyConstraints.FreezeRotationY;
+            }
+            else if (constraintsBeforeCrocodile.HasValue)
+            {
+                body.constraints = constraintsBeforeCrocodile.Value;
+                constraintsBeforeCrocodile = null;
+            }
+        }
+
+        /// <summary>
+        /// Emergency escape for a stuck or wedged boat: back onto the centreline a few metres behind
+        /// its earned progress, stopped and blinking for the hold time. Inside the one-way sections
+        /// (rapids current, lip run, the plunge) it goes to that section's safe water instead. Returns
+        /// false while finished, airborne, held or cooling down.
+        /// </summary>
+        public bool TryEscape()
+        {
+            if (!CanEscape) return false;
+            RecoverToCentre(emergencyRules ? emergencyRules.EmergencyStopSeconds : Mathf.Max(0f, escapeHoldSeconds));
+            escapeReadyAt = Time.time + EscapeCooldownDuration;
+            EmergencyEscapes++;
+            Respawned?.Invoke("ESCAPE", LastCheckpointIndex);
+            return true;
+        }
+
+        /// <summary>Race-owned ten-second fallback; never charges or restarts the manual SOS cooldown.</summary>
+        public bool TryAutomaticRecovery(float blinkSeconds, KeyboardRowingBoat otherBoat = null)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsEscapeHeld || IsAirborne || Body.isKinematic) return false;
+            // An unresolved crocodile challenge must not trap a team indefinitely either.
+            SetCrocodileHeld(false);
+            RecoverToCentre(Mathf.Max(.1f, blinkSeconds), otherBoat);
+            AutomaticRecoveries++;
+            Respawned?.Invoke("AUTO_RECOVERY", LastCheckpointIndex);
+            return true;
+        }
+
+        private void RecoverToCentre(float holdSeconds, KeyboardRowingBoat otherBoat = null)
+        {
+            body = Body;
+            float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
+            if (CourseMotor != null)
+            {
+                CourseMotor.Recover(escapeSetback);
+                LastRespawnTime = Time.time;
+                stunnedUntil = -100f;
+                escapeHoldUntil = Time.time + holdSeconds;
+                Blink();
+                return;
+            }
+            distance = TropicalRiverCourse.EscapeDistance(distance, routeDistance);
+            if (otherBoat && otherBoat != this)
+            {
+                // Two idle teams can time out on the same frame. Keep the second raft upstream,
+                // on the centreline too, rather than respawning both hulls inside one another.
+                var ownHull = GetComponent<Collider>(); var otherHull = otherBoat.GetComponent<Collider>();
+                float clearance = (ownHull ? ownHull.bounds.extents.magnitude : 2f) + (otherHull ? otherHull.bounds.extents.magnitude : 2f);
+                for (int attempt=0; attempt<4 && distance>0; attempt++)
+                {
+                    var delta = Vector3.ProjectOnPlane(TropicalRiverCourse.CenterAtDistance(distance)-otherBoat.Body.position,Vector3.up);
+                    if (delta.sqrMagnitude >= clearance*clearance) break;
+                    distance = TropicalRiverCourse.EscapeDistance(Mathf.Max(0,distance-clearance),routeDistance);
+                }
+            }
+            ReleaseEscapeConstraints();
+            constraintsBeforeEscape = body.constraints;
+            // Keep vertical buoyancy active while preventing current or collisions from moving the boat away.
+            body.constraints |= RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ
+                | RigidbodyConstraints.FreezeRotationY;
+            // Teleport after changing constraints: the physics lock must use the new position.
+            PlaceOnCourse(distance);
+            stunnedUntil = -100f;
+            escapeHoldUntil = Time.time + holdSeconds;
+            Blink();
+        }
+
+        /// <summary>
+        /// Shared entry point for keyboard input and future motion recognition, one call per rower and
+        /// stroke. A forward left stroke turns the boat right; a backward left stroke slows it and
+        /// turns it left. Both directions share the oar's cooldown.
+        /// </summary>
+        public bool TryStroke(OarSide side, StrokeDirection direction = StrokeDirection.Forward)
+        {
+            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsStunned || !IsAfloat) return false;
+            float last = side == OarSide.Left ? leftStrokeTime : rightStrokeTime;
+            if (Time.time - last < strokeCooldown) return false;
+            if (CourseMotor != null && !CourseMotor.Stroke(side == OarSide.Left, direction == StrokeDirection.Backward)) return false;
+            if (startedAt < 0) startedAt = Time.time;
+            int sign = direction == StrokeDirection.Backward ? -1 : 1;
+            if (side == OarSide.Left)
+            {
+                leftStrokeTime = Time.time; leftStrokeDirection = direction; leftOarFrom = leftOarPose; pendingLeft += sign; LeftStrokes++;
+                if (sign < 0) LeftBackstrokes++;
+            }
+            else
+            {
+                rightStrokeTime = Time.time; rightStrokeDirection = direction; rightOarFrom = rightOarPose; pendingRight += sign; RightStrokes++;
+                if (sign < 0) RightBackstrokes++;
+            }
+            StrokeAccepted?.Invoke(this, side, direction);
+            return true;
+        }
+
+        /// <summary>Speed change one physics step of queued strokes adds along the heading; backstrokes are weaker.</summary>
+        private float StrokeImpulse(int strokes) => strokes > 0 ? strokes * strokeSpeed : strokes * backstrokeSpeed;
+
+        private void OnCollisionEnter(Collision collision) => Bounce(collision);
+        /// <summary>A curved bank keeps touching a sliding hull; once it moves into the wall again it bounces again.</summary>
+        private void OnCollisionStay(Collision collision) => Bounce(collision);
+
+        /// <summary>
+        /// The hull hit a bank, a wall or a rock. The physics solver already stopped the boat at the
+        /// surface; this throws part of the approach speed back along the wall normal, scrubs some of
+        /// the speed along the wall, kicks the nose away from the contact and blocks strokes briefly,
+        /// so the boat visibly bounces off and slows instead of sticking to the wall.
+        /// </summary>
+        public void ReportCourseCollision()
+        {
+            if (CourseMotor == null || !enabled || HasFinished || Time.time < wallHitImmunityUntil) return;
+            stunnedUntil = Time.time + wallHitStunSeconds;
+            wallHitImmunityUntil = Time.time + .25f;
+            LastWallHitTime = Time.time;
+            WallHits++;
+        }
+
+        private void Bounce(Collision collision)
+        {
+            if (CourseMotor != null) return;
+            if (!Application.isPlaying || HasFinished || IsEscapeHeld || IsCrocodileHeld || Time.time < wallHitImmunityUntil) return;
+            body = Body;
+            Vector3 normal = Vector3.zero, contact = Vector3.zero;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                ContactPoint point = collision.GetContact(i);
+                normal += point.normal;
+                contact += point.point;
+            }
+            normal = Vector3.ProjectOnPlane(normal, Vector3.up);
+            // Landing on the river bed or the plunge pool floor is not a wall.
+            if (normal.sqrMagnitude < 0.01f) return;
+            normal.Normalize();
+            contact /= Mathf.Max(1, collision.contactCount);
+            float approach = -Vector3.Dot(lastPlanarVelocity, normal);
+            if (approach < wallBounceMinimumSpeed) return;
+            Vector3 along = lastPlanarVelocity + normal * approach;
+            float rebound = Mathf.Max(approach * wallBounce, Mathf.Min(wallReboundMinimumSpeed, approach));
+            Vector3 planar = normal * rebound + along * (1f - wallFriction);
+            Vector3 velocity = body.linearVelocity;
+            body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
+            lastPlanarVelocity = planar;
+            // A contact ahead of the centre on the wall side pushes the nose away from the wall.
+            Vector3 offset = Vector3.ProjectOnPlane(contact - body.worldCenterOfMass, Vector3.up);
+            float lever = Mathf.Clamp(Vector3.Cross(offset, normal).y, -1f, 1f);
+            Vector3 spin = body.angularVelocity;
+            spin.y = lever * wallHitTurnDegrees * Mathf.Deg2Rad * Mathf.Clamp01(approach / maximumSpeed);
+            body.angularVelocity = spin;
+            stunnedUntil = Mathf.Max(stunnedUntil, Time.time + wallHitStunSeconds);
+            wallHitImmunityUntil = Time.time + 0.25f;
+            wallReboundUntil = Time.time + wallReboundSeconds;
+            pendingLeft = pendingRight = 0;
+            LastWallHitTime = Time.time;
+            WallHits++;
+        }
+
+        /// <summary>Crouch state per rower. Motion recognition reports each rower; the keyboard prototype sets both from S.</summary>
+        public void SetDucking(OarSide side, bool ducking)
+        {
+            if (side == OarSide.Left) leftDucking = ducking; else rightDucking = ducking;
+        }
+        public bool IsRowerDucking(OarSide side) => side == OarSide.Left ? leftDucking : rightDucking;
+
+        /// <summary>
+        /// Called by a log trigger touching the rowers' heads. Ducked rowers pass underneath; upright
+        /// ones are knocked back the way they came, like hitting a wall, so the boat cannot get past
+        /// a log without ducking. The log lies across the river, so its forward axis is the course.
+        /// </summary>
+        public bool StrikeLowObstacle(LowLogObstacle log)
+        {
+            if (!Application.isPlaying || HasFinished || IsDucking || Time.time < obstacleImmunityUntil) return false;
+            body = Body;
+            obstacleImmunityUntil = Time.time + 1.5f;
+            stunnedUntil = Time.time + logHitStunSeconds;
+            LastLogHitTime = Time.time;
+            LogHits++;
+            Vector3 velocity = body.linearVelocity;
+            Vector3 axis = Vector3.ProjectOnPlane(log.transform.forward, Vector3.up).normalized;
+            Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
+            float through = Vector3.Dot(planar, axis);
+            Vector3 across = planar - axis * through;
+            float rebound = Mathf.Max(Mathf.Abs(through) * logBounce, Mathf.Min(logReboundMinimumSpeed, Mathf.Abs(through)));
+            planar = axis * (-Mathf.Sign(through) * rebound) + across * (1f - wallFriction);
+            body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
+            lastPlanarVelocity = planar;
+            wallReboundUntil = Time.time + wallReboundSeconds;
+            body.angularVelocity = Vector3.zero;
+            pendingLeft = pendingRight = 0;
+            return true;
+        }
+
+        private float riverBoostSpeed, riverBoostStartHeading, riverBoostUntil = -1f;
+        /// <summary>Bow alignment of a course pad: degrees per second towards the route, and the yaw this alignment has applied so far.</summary>
+        private float riverBoostFollowRate, riverBoostAutoYaw;
+        private bool riverBoostReverse;
+        private float wingsUntil = -1f, wingsSpeed;
+        /// <summary>The wings item was granted and its time still runs; the finish line ends it, a stun only pauses the propulsion.</summary>
+        public bool IsWingsGranted => Time.time < wingsUntil && !HasFinished;
+        /// <summary>Wings propel the hull this step: granted and not stunned or held. Course pads and the combo boost take precedence.</summary>
+        public bool IsWingsActive => IsWingsGranted && !IsStunned;
+        public float WingsSecondsRemaining => Mathf.Max(0f, wingsUntil - Time.time);
+        public float WingsCruiseSpeed => wingsSpeed;
+
+        /// <summary>
+        /// Starts an automatic cruise along the heading for <paramref name="duration"/>: no rowing needed, strokes still steer but add no
+        /// speed. One flight at a time; refused while finished, stunned, held, airborne or out of the water.
+        /// </summary>
+        public bool TryStartWings(float cruiseSpeed, float duration)
+        {
+            if (float.IsNaN(cruiseSpeed) || float.IsInfinity(cruiseSpeed) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat || IsAirborne || IsWingsGranted) return false;
+            wingsSpeed = Mathf.Max(.1f, cruiseSpeed);
+            wingsUntil = Time.time + Mathf.Max(.01f, duration);
+            return true;
+        }
+
+        /// <summary>Ends a flight early (stun, hold, respawn, restart); the visual descent follows the state.</summary>
+        public void StopWings() => wingsUntil = -1f;
+        private Vector3 WingsVelocity() => Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized * wingsSpeed;
+        private float comboBoostUntil = -1f, comboBoostSpeed;
+        public bool IsComboBoostActive => Time.time < comboBoostUntil && !HasFinished && !IsStunned && !IsEscapeHeld;
+        public float ComboBoostSecondsRemaining => Mathf.Max(0f, comboBoostUntil - Time.time);
+        public bool TryStartComboBoost(float multiplier, float duration)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat || IsEscapeHeld) return false;
+            if (float.IsNaN(multiplier) || float.IsInfinity(multiplier) || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            comboBoostSpeed = maximumSpeed * Mathf.Max(1f, multiplier);
+            comboBoostUntil = Time.time + Mathf.Max(.01f, duration);
+            return true;
+        }
+        private Vector3 ComboBoostVelocity() => Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized * comboBoostSpeed;
+
+        public bool IsRiverBoostActive => Time.time < riverBoostUntil && !HasFinished && !IsStunned;
+        public float RiverBoostTargetSpeed => riverBoostSpeed;
+        public float RiverBoostSecondsRemaining => Mathf.Max(0f, riverBoostUntil - Time.time);
+
+        /// <summary>
+        /// Drive the hull at the fixed <paramref name="targetSpeed"/> (m/s, not a multiplier) whatever the entry speed, standing still
+        /// included. Follow the route for the full duration, with paddle steering relative to the entry heading; strokes never add speed.
+        /// With <paramref name="headingFollowDegreesPerSecond"/> above zero the bow also turns towards the route at that rate while the
+        /// boost runs (course pads pass their settings); the steering strokes add on top is kept apart from that alignment.
+        /// </summary>
+        public bool TryStartRiverBoost(bool reverse, float targetSpeed, float duration, float headingFollowDegreesPerSecond = 0f)
+        {
+            if (float.IsNaN(targetSpeed) || float.IsInfinity(targetSpeed) || targetSpeed < .1f || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
+            if (float.IsNaN(headingFollowDegreesPerSecond) || float.IsInfinity(headingFollowDegreesPerSecond) || headingFollowDegreesPerSecond < 0f) return false;
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat) return false;
+            // Crossing to the adjacent colour changes direction only; the speed and steering reference stay those of the first tile.
+            if (!IsRiverBoostActive)
+            {
+                riverBoostSpeed = targetSpeed;
+                riverBoostStartHeading = Body.rotation.eulerAngles.y;
+                riverBoostAutoYaw = 0f;
+            }
+            riverBoostReverse = reverse;
+            riverBoostFollowRate = headingFollowDegreesPerSecond;
+            riverBoostUntil = Time.time + Mathf.Max(.01f, duration);
+            Vector3 planar = RiverBoostVelocity(TropicalRiverCourse.Project(Body.position).Tangent);
+            Body.linearVelocity = new Vector3(planar.x, Body.linearVelocity.y, planar.z);
+            return true;
+        }
+
+        /// <summary>Yaw the player (strokes, bounces) added since the boost began, excluding the yaw the pad alignment applied.</summary>
+        private float RiverBoostSteering() => Mathf.DeltaAngle(riverBoostStartHeading + riverBoostAutoYaw, Body.rotation.eulerAngles.y);
+
+        private Vector3 RiverBoostVelocity(Vector3 tangent)
+        {
+            // The initial bow direction is irrelevant; subsequent paddle-driven yaw still steers.
+            return Quaternion.AngleAxis(RiverBoostSteering(), Vector3.up) * tangent * (riverBoostReverse ? -riverBoostSpeed : riverBoostSpeed);
+        }
+
+        /// <summary>
+        /// Yaw for this physics step. During a course pad boost with a follow rate the bow turns towards the current route tangent (on
+        /// both colours: a red pad pushes the hull astern instead of flipping it) while the steering offset of the strokes is kept; the
+        /// applied alignment is remembered so it is never mistaken for steering. Otherwise the yaw is whatever the physics left.
+        /// </summary>
+        private float RiverBoostAlignedYaw(Vector3 tangent)
+        {
+            float yaw = body.rotation.eulerAngles.y;
+            if (!IsRiverBoostActive || riverBoostFollowRate <= 0f) return yaw;
+            Vector3 flat = Vector3.ProjectOnPlane(tangent, Vector3.up);
+            if (flat.sqrMagnitude < 1e-6f) return yaw;
+            float routeYaw = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+            float next = Mathf.MoveTowardsAngle(yaw, routeYaw + RiverBoostSteering(), riverBoostFollowRate * Time.fixedDeltaTime);
+            riverBoostAutoYaw += Mathf.DeltaAngle(yaw, next);
+            return next;
+        }
+
+        private void FixedUpdate()
+        {
+            if (CourseMotor != null)
+            {
+                pendingLeft = pendingRight = 0;
+                CourseMotor.Step(IsComboBoostActive ? comboBoostSpeed : 0f, IsStunned || HasFinished);
+                return;
+            }
+            if (!IsEscapeHeld) ReleaseEscapeConstraints();
+            TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(body.position);
+            float surface = projection.SurfaceHeight;
+            bool afloat = IsAfloat;
+            if (afloat)
+            {
+                Vector3 velocity = body.linearVelocity;
+                if (IsAirborne && velocity.y < -3f) LastSplashTime = Time.time;
+                IsAirborne = false;
+                // The plunge pool catches a falling canoe: keep a splash, not the full fall speed.
+                if (velocity.y < -splashEntrySpeed) { velocity.y = -splashEntrySpeed; body.linearVelocity = velocity; }
+                // Counter gravity at the local waterline. Above the water, gravity handles the descent.
+                // On the rapids climb and the cave exit the surface itself rises under the hull: damping
+                // the vertical speed relative to that rise keeps the deck at the waterline instead of
+                // letting the spring sag the raft 0.6 m under while it climbs.
+                float surfaceRate = TropicalRiverCourse.Slope(projection.Parameter) * Vector3.Dot(velocity, projection.Tangent);
+                float lift = -Physics.gravity.y + (surface + floatingHeight - body.position.y) * buoyancySpring
+                    - (velocity.y - surfaceRate) * buoyancyDamping;
+                body.AddForce(Vector3.up * Mathf.Clamp(lift, 0f, 60f), ForceMode.Acceleration);
+                Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                Vector3 right = Vector3.Cross(Vector3.up, forward);
+                velocity = body.linearVelocity;
+                // Right after a bounce the hull slides off the wall sideways; the usual sideways drag would stop that within a few frames.
+                float lateralDrag = Time.time < wallReboundUntil ? forwardDrag : sidewaysDrag;
+                float sideways = Vector3.Dot(velocity, right) * Mathf.Exp(-lateralDrag * Time.fixedDeltaTime);
+                float ahead = Vector3.Dot(velocity, forward) * Mathf.Exp(-forwardDrag * Time.fixedDeltaTime);
+                // Exponential drag alone never reaches zero; a small constant deceleration lets the boat come to rest.
+                ahead = Mathf.MoveTowards(ahead, 0f, restingDeceleration * Time.fixedDeltaTime);
+                bool wings = IsWingsActive;
+                bool onBoost = IsRiverBoostActive || IsComboBoostActive || wings;
+                float speedLimit = IsRiverBoostActive ? Mathf.Max(maximumSpeed, riverBoostSpeed) : IsComboBoostActive ? comboBoostSpeed
+                    : wings ? Mathf.Max(maximumSpeed, wingsSpeed) : maximumSpeed;
+                Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, speedLimit);
+                body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
+                body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
+                // The rapids flow downhill against the canoe; the run to the lip races it towards the falls.
+                float current = TropicalRiverCourse.CurrentAcceleration(projection.Parameter);
+                if (!onBoost && !IsEscapeHeld && Mathf.Abs(current) > 0.001f)
+                    body.AddForce(projection.Tangent * current, ForceMode.Acceleration);
+
+                if (!HasFinished && !IsStunned)
+                {
+                    float impulse = StrokeImpulse(pendingLeft) + StrokeImpulse(pendingRight);
+                    // Applying both sides in one physics step cancels the yaw exactly.
+                    Vector3 propelled = onBoost ? planar : Vector3.ClampMagnitude(planar + forward * impulse, speedLimit);
+                    // Backing water is slower than rowing ahead.
+                    float astern = Vector3.Dot(propelled, forward);
+                    if (!onBoost && astern < -maximumReverseSpeed) propelled += forward * (-maximumReverseSpeed - astern);
+                    body.AddForce(propelled - planar, ForceMode.VelocityChange);
+                    body.AddTorque(Vector3.up * ((pendingLeft - pendingRight) * strokeTurnDegrees * Mathf.Deg2Rad),
+                        ForceMode.VelocityChange);
+                    planar = propelled;
+                }
+                if (onBoost)
+                {
+                    // Course pads retain their direction/priority while active; combo never multiplies their speed; wings cruise last.
+                    planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : IsComboBoostActive ? ComboBoostVelocity() : WingsVelocity();
+                    body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
+                }
+                lastPlanarVelocity = planar;
+                ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
+                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg, RiverBoostAlignedYaw(projection.Tangent));
+            }
+            else
+            {
+                Vector3 velocity = body.linearVelocity;
+                if (IsRiverBoostActive)
+                {
+                    Vector3 guided = RiverBoostVelocity(projection.Tangent);
+                    velocity = new Vector3(guided.x, velocity.y, guided.z);
+                    body.linearVelocity = velocity;
+                }
+                lastPlanarVelocity = new Vector3(velocity.x, 0f, velocity.z);
+                IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
+                float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
+                // Nose down while falling over the plunge.
+                ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch, body.rotation.eulerAngles.y);
+                // Landed on rock or bank instead of water: nothing can move it again, so send it back to its checkpoint.
+                strandedSeconds = velocity.sqrMagnitude < 0.09f ? strandedSeconds + Time.fixedDeltaTime : 0f;
+                if (strandedSeconds >= strandedRecoverySeconds && !HasFinished)
+                {
+                    strandedSeconds = 0f;
+                    RecoverToCourse();
+                    return;
+                }
+            }
+            strandedSeconds = afloat ? 0f : strandedSeconds;
+            pendingLeft = pendingRight = 0;
+            UpdateRouteProgress(afloat);
+            // A fallback outside the sky river recovery volume, relative to the local water level.
+            bool behindLaunch = Vector3.Dot(body.position - TropicalRiverCourse.Center(0), TropicalRiverCourse.Tangent(0)) < -25f
+                && projection.Distance < 1f;
+            if (body.position.y < surface - 14f || behindLaunch) RecoverToCourse();
+        }
+
+        /// <summary>Writes the pitch of the water slope and the yaw of this step in one rotation, so neither overwrites the other.</summary>
+        private void ApplyPitch(float target, float yaw)
+        {
+            pitch = Mathf.Lerp(pitch, target, 1f - Mathf.Exp(-5f * Time.fixedDeltaTime));
+            body.MoveRotation(Quaternion.Euler(pitch, yaw, 0f));
+        }
+
+        public void Restart()
+        {
+            riverBoostUntil = comboBoostUntil = wingsUntil = -1f;
+            externalStuns.ClearAll();
+            SetCrocodileHeld(false);
+            ReleaseEscapeConstraints();
+            body = Body;
+            body.position = startPosition;
+            body.rotation = startRotation;
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+            body.WakeUp();
+            pendingLeft = pendingRight = LeftStrokes = RightStrokes = LeftBackstrokes = RightBackstrokes = LogHits = WallHits = 0;
+            leftStrokeTime = rightStrokeTime = stunnedUntil = obstacleImmunityUntil = LastLogHitTime = LastSplashTime = -100f;
+            LastWallHitTime = wallHitImmunityUntil = wallReboundUntil = -100f;
+            leftStrokeDirection = rightStrokeDirection = StrokeDirection.Forward;
+            leftOarFrom = rightOarFrom = leftOarPose = rightOarPose = default;
+            lastPlanarVelocity = Vector3.zero;
+            pitch = 0f;
+            IsAirborne = false;
+            startedAt = -1f;
+            HasFinished = false;
+            FallRecoveries = EmergencyEscapes = AutomaticRecoveries = 0;
+            escapeHoldUntil = escapeReadyAt = LastRespawnTime = -100f;
+            Blink();
+            if (CourseMotor != null) CourseMotor.Restart();
+            else ResetRouteState();
+            Restarted?.Invoke();
+        }
+
+        private float StartDistance => TropicalRiverCourse.Project(startPosition).Distance;
+
+        public static bool IsOverRiver(Vector3 position) => TropicalRiverCourse.ContainsWater(position);
+        public static float SurfaceAt(Vector3 position) => TropicalRiverCourse.Project(position).SurfaceHeight;
+
+        private static float CheckpointDistance(int index)
+        {
+            float length = TropicalRiverCourse.ApproximateLength;
+            return Mathf.Min((Mathf.Clamp(index, 0, RouteCheckpointCount - 1) + 1) * length / RouteCheckpointCount, length - 4f);
+        }
+
+        private void ResetRouteState()
+        {
+            PassedCheckpoints = 0;
+            LastCheckpointIndex = -1;
+            routeDistance = Mathf.Min(TropicalRiverCourse.Project(body.position).Distance, CheckpointDistance(0));
+            previousPhysicsPosition = body.position;
+        }
+
+        /// <summary>Earns every visible checkpoint whose gate the route progress has reached, in order.</summary>
+        private void EarnCheckpoints()
+        {
+            var checkpoints = TropicalRiverCourse.Checkpoints;
+            while (LastCheckpointIndex + 1 < checkpoints.Length - 1 && routeDistance >= checkpoints[LastCheckpointIndex + 1].Distance)
+            {
+                LastCheckpointIndex++;
+                CheckpointPassed?.Invoke(LastCheckpointIndex, ElapsedSeconds);
+            }
+        }
+
+        private void RewindProgress(float distance)
+        {
+            // Recovery cannot award checkpoints. A return before a previously crossed
+            // gate makes the boat cross that gate again, while the race clock continues.
+            // A recovery anchor may sit exactly on an already earned gate. A small
+            // tolerance avoids putting it infinitesimally beyond an unearned plane
+            // because of projection rounding. Min still prevents awarding a gate.
+            int before = Mathf.Clamp(Mathf.FloorToInt((distance + 0.1f) * RouteCheckpointCount / TropicalRiverCourse.ApproximateLength), 0, RouteCheckpointCount - 1);
+            PassedCheckpoints = Mathf.Min(PassedCheckpoints, before);
+            routeDistance = Mathf.Min(distance, NextCheckpointDistance);
+            // A respawn point lies just beyond its own gate, so the gate stays earned without firing again.
+            LastCheckpointIndex = Mathf.Min(LastCheckpointIndex, Mathf.Min(TropicalRiverCourse.CheckpointIndexAt(distance), TropicalRiverCourse.Checkpoints.Length - 2));
+        }
+
+        private void UpdateRouteProgress(bool afloat)
+        {
+            Vector3 previous = previousPhysicsPosition;
+            Vector3 current = body.position;
+            previousPhysicsPosition = current;
+            if (HasFinished) return;
+            bool teleported = Vector3.Distance(previous, current) > Mathf.Max(8f, maximumSpeed * Time.fixedDeltaTime * 4f);
+            var global = TropicalRiverCourse.Project(current);
+            if (teleported && global.Distance < routeDistance - 3f
+                && global.SqrDistance < Mathf.Pow(TropicalRiverCourse.HalfWidth(global.Parameter), 2))
+            {
+                // An outside teleport (a test or an environment trigger) counts as an out-of-bounds reset.
+                RewindProgress(global.Distance);
+                FallRecoveries++;
+                LastRespawnTime = Time.time;
+                Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
+            }
+            if (HasFinished || startedAt < 0 || teleported) return;
+            // Airborne over the plunge still counts as travelling the course; only a fall beside it does not.
+            if (!afloat && global.SqrDistance > Mathf.Pow(TropicalRiverCourse.HalfWidth(global.Parameter), 2)) return;
+
+            // The nearest branch in world space is insufficient on a folded course.
+            // Stay near the last earned distance and cross every gate in order.
+            var local = TropicalRiverCourse.ProjectRange(current, Mathf.Max(0, routeDistance - 14f), NextCheckpointDistance + 5f);
+            if (local.SqrDistance > Mathf.Pow(TropicalRiverCourse.HalfWidth(local.Parameter), 2)) return;
+            routeDistance = Mathf.Min(local.Distance, NextCheckpointDistance);
+            // Visible gates lie between internal ones, so earn them on every progress update, not only on a crossing.
+            EarnCheckpoints();
+            float gateDistance = NextCheckpointDistance;
+            float gateT = TropicalRiverCourse.ParameterAtDistance(gateDistance);
+            Vector3 gate = TropicalRiverCourse.Center(gateT), downstream = TropicalRiverCourse.Tangent(gateT);
+            gate.y = 0f;
+            Vector3 flatPrevious = new Vector3(previous.x, 0f, previous.z), flatCurrent = new Vector3(current.x, 0f, current.z);
+            bool crossed = Vector3.Dot(flatPrevious - gate, downstream) <= 0f
+                && Vector3.Dot(flatCurrent - gate, downstream) > 0f
+                && Vector3.Dot(flatCurrent - flatPrevious, downstream) > 0f;
+            if (!crossed || Mathf.Abs(Vector3.Dot(flatCurrent - gate, TropicalRiverCourse.Right(gateT))) > TropicalRiverCourse.HalfWidth(gateT)) return;
+            PassedCheckpoints++;
+            routeDistance = local.Distance;
+            EarnCheckpoints();
+            if (PassedCheckpoints < RouteCheckpointCount) return;
+            HasFinished = true;
+            routeDistance = TropicalRiverCourse.ApproximateLength;
+            finishedAt = Time.time;
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+            // The finish line is the last checkpoint of the race log.
+            LastCheckpointIndex = TropicalRiverCourse.Checkpoints.Length - 1;
+            CheckpointPassed?.Invoke(LastCheckpointIndex, ElapsedSeconds);
+        }
+
+        /// <summary>
+        /// A fall or an out-of-bounds exit: back to the respawn point of the last earned checkpoint
+        /// (the launch position before the first), without erasing elapsed time or stroke counts.
+        /// </summary>
+        public void RecoverToCourse()
+        {
+            if (HasFinished) return;
+            if (CourseMotor != null)
+            {
+                CourseMotor.Recover(0f);
+                LastRespawnTime = Time.time;
+                FallRecoveries++;
+                Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
+                return;
+            }
+            body = Body;
+            int checkpoint = Mathf.Min(LastCheckpointIndex, TropicalRiverCourse.Checkpoints.Length - 2);
+            if (checkpoint < 0)
+            {
+                PlaceAt(startPosition, startRotation, StartDistance);
+            }
+            else PlaceOnCourse(TropicalRiverCourse.Checkpoints[checkpoint].RespawnDistance);
+            FallRecoveries++;
+            Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
+        }
+
+        /// <summary>Puts the stopped boat on the centreline at a travelled distance, facing downstream, and rewinds its progress there.</summary>
+        private void PlaceOnCourse(float distance)
+        {
+            PlaceAt(TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f),
+                Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance))), distance);
+        }
+
+        private void PlaceAt(Vector3 position, Quaternion rotation, float distance)
+        {
+            riverBoostUntil = comboBoostUntil = wingsUntil = -1f;
+            body.position = position;
+            body.rotation = rotation;
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+            body.WakeUp();
+            pendingLeft = pendingRight = 0;
+            lastPlanarVelocity = Vector3.zero;
+            strandedSeconds = 0f;
+            pitch = 0f;
+            IsAirborne = false;
+            RewindProgress(distance);
+            previousPhysicsPosition = body.position;
+            LastRespawnTime = Time.time;
+        }
+
+        private float StrokePulse(float strokeTime) => Mathf.Clamp01(1f - (Time.time - strokeTime) / Mathf.Max(0.01f, strokeAnimationSeconds));
+
+        private float StrokeSwing(OarPose pose) => Mathf.Clamp(-pose.Sweep / Mathf.Max(1f, Mathf.Max(oarCatchSweep, oarFinishSweep)), -1f, 1f);
+        private float StrokeLift(OarPose pose) => Mathf.Clamp01(-pose.Dip / Mathf.Max(1f, oarLiftDip));
+
+        /// <summary>
+        /// One stroke as a rower makes it, in four phases: the blade lifts and reaches ahead to the
+        /// catch, drops in and drives back through the water, lifts out at the finish, then swings
+        /// back flat through the air to rest. The reach starts from wherever the oar is, so a stroke
+        /// begun mid-animation flows on instead of snapping. A backstroke runs the same path mirrored.
+        /// </summary>
+        private OarPose EvaluateStroke(float strokeTime, StrokeDirection direction, OarPose from)
+        {
+            float t = (Time.time - strokeTime) / Mathf.Max(0.01f, strokeAnimationSeconds);
+            if (t < 0f || t >= 1f) return default;
+            float mirror = direction == StrokeDirection.Backward ? -1f : 1f;
+            var catchPose = new OarPose(mirror * oarCatchSweep, -oarLiftDip * 0.35f, 0f);
+            float finishSweep = -mirror * oarFinishSweep;
+            if (t < ReachEnd)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, t / ReachEnd);
+                OarPose pose = OarPose.Lerp(from, catchPose, u);
+                // Clear the water on the way forward.
+                pose.Dip -= oarLiftDip * 0.6f * Mathf.Sin(u * Mathf.PI);
+                return pose;
+            }
+            if (t < DriveEnd)
+            {
+                float u = (t - ReachEnd) / (DriveEnd - ReachEnd);
+                // The blade drops in over the first third of the drive and the pull builds up through it.
+                float entry = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u * 3f));
+                return new OarPose(Mathf.Lerp(catchPose.Sweep, finishSweep, Mathf.SmoothStep(0f, 1f, u)), Mathf.Lerp(catchPose.Dip, oarDriveDip, entry), 0f);
+            }
+            if (t < ReleaseEnd)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, (t - DriveEnd) / (ReleaseEnd - DriveEnd));
+                return new OarPose(finishSweep, Mathf.Lerp(oarDriveDip, -oarLiftDip, u), oarFeather * u);
+            }
+            float back = Mathf.SmoothStep(0f, 1f, (t - ReleaseEnd) / (1f - ReleaseEnd));
+            return new OarPose(Mathf.Lerp(finishSweep, 0f, back), Mathf.Lerp(-oarLiftDip, 0f, back), oarFeather * (1f - back));
+        }
+
+        /// <summary>Applies the pose in the oar pivot's own axes: the blade lies along local -Z, so X dips it and Y sweeps it along the hull.</summary>
+        private static void AnimateOar(Transform oar, Quaternion rest, OarPose pose, float side)
+        {
+            if (oar == null) return;
+            oar.localRotation = rest * Quaternion.Euler(-pose.Dip, -side * pose.Sweep, side * pose.Feather);
+        }
+
+        private void OnDisable()
+        {
+            pendingLeft = pendingRight = 0;
+            escapeHoldUntil = -100f;
+            wingsUntil = -1f;
+            externalStuns.ClearAll();
+            SetCrocodileHeld(false);
+            ReleaseEscapeConstraints();
+            RestoreVisibility();
+        }
+    }
+}

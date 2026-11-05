@@ -1,0 +1,261 @@
+// 카메라 판정 → 게임 신호(IMotionSource, 모션 규격 v0.1)(UnityEngine 없이 — 녹화 장면을 넣어 Unity 밖에서도 시험한다).
+// 장면 하나마다 Process를 부르면 그 장면에서 생긴 이벤트를 바로(같은 스레드에서) 낸다. 요청 · 판 · 자리 규칙은 팀 ManualMotionSource와 같게 맞췄다:
+//   · 자리 상태: 사람이 잡히면 Tracked, 아니면 Lost(바뀔 때만 TrackingChanged). 놓치면 그 자리 젓기를 None으로 내리고 젓기 판정도 처음부터.
+//     뒷사람(카메라에서 4.7m쯤 밖이거나 다른 플레이어의 절반도 안 되게 작음) · 서 있지 않은 사람(카메라 앞에 앉은 사람)은 Lost, 엉덩이가 화면 밖인 채로 5초 넘으면 OutOfArea로 보고 판정하지 않는다(SeatGate).
+//   · 노 젓기: RowStateChanged(Forward · Backward · None)만 낸다(스트로크 한 번씩 세기는 아직 — 게임 HeldRowRepeater가 상태를 스트로크로 바꾼다).
+//     판이 Start이고, 잡혀 있고, 그 자리를 대상으로 한 요청이 없을 때만 젓기를 알린다.
+//   · 요청: 대상(한 사람 또는 팀)의 허용 모션 중 판정기가 켠 것이 있으면 GestureDetected를 한 번 내고 요청을 끝낸다. windowMs + 0.5초가 지나면 조용히 지운다
+//     (성공 · 실패는 게임이 정함). 팀 요청은 두 사람 다 잡혀 있어야 하고, 한 사람 모션을 팀에 요청하면 두 사람이 각자 한 번씩 해야 한다.
+using System;
+using System.Collections.Generic;
+
+namespace Noddsay.Motion
+{
+    public sealed class CameraMotionCore : IMotionSource
+    {
+        const double k_GraceMs = 500; // 규격 6항: windowMs에 여유 0.5초
+
+        sealed class Pending
+        {
+            public MotionRequest req;
+            public double until;
+            public int soloMask; // 한 사람 모션을 팀에 요청했을 때 두 사람 중 누가 했나(비트)
+            public long[] crocAfter; // only cycles started after this request can answer it
+        }
+
+        readonly MotionBrain m_Brain;
+        readonly SeatGate m_Gate = new();
+        readonly SeatPose[] m_Gated = new SeatPose[MotionBrain.Seats];
+        readonly SeatPose m_Empty = new();
+        readonly Func<double> m_Clock; // 요청 받은 시각(ms, 장면 시각과 같은 시계: Time.realtimeSinceStartupAsDouble * 1000)
+        readonly TrackingState[] m_Tracking = { TrackingState.Lost, TrackingState.Lost, TrackingState.Lost, TrackingState.Lost };
+        readonly RowState[] m_Rows = new RowState[4];
+        readonly Dictionary<int, Pending> m_Requests = new();
+        readonly Queue<double> m_Recent = new();
+        long m_Sequence;
+        double m_LastFrameMs;
+        float m_MsPerFrame;
+
+        public RoundState Round { get; private set; } = RoundState.Ready;
+        public MotionBrain Brain => m_Brain;
+        public SeatGate Gate => m_Gate;
+#pragma warning disable CS0067 // 스트로크 한 번씩 세기는 아직 없어 내지 않는다(규격 5항: 그동안 RowStateChanged로 대신)
+        public event Action<StrokeEvent> StrokeDetected;
+#pragma warning restore CS0067
+        public event Action<RowStateEvent> RowStateChanged;
+        public event Action<GestureEvent> GestureDetected;
+        public event Action<TrackingEvent> TrackingChanged;
+
+        public CameraMotionCore(RowingModel model, Func<double> clock)
+        {
+            m_Brain = new MotionBrain(model ?? throw new ArgumentNullException(nameof(model)));
+            m_Clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        }
+
+        public MotionStatus Status
+        {
+            get
+            {
+                var n = 0;
+                foreach (var t in m_Tracking) if (t == TrackingState.Tracked) n++;
+                return new MotionStatus(m_Recent.Count, n, m_MsPerFrame);
+            }
+        }
+
+        public TrackingState GetTracking(int slot) => slot >= 1 && slot <= 4 ? m_Tracking[slot - 1] : TrackingState.Lost;
+        public RowState GetRow(int slot) => slot >= 1 && slot <= 4 ? m_Rows[slot - 1] : RowState.None;
+        public int PendingRequests => m_Requests.Count;
+
+        public void Request(MotionRequest request)
+        {
+            if (request == null || request.motionCodes == null || request.motionCodes.Length == 0) return;
+            if (request.playerSlot < 0 || request.playerSlot > 4) return;
+            var pending = new Pending { req = request, until = m_Clock() + request.windowMs + k_GraceMs };
+            if (Array.IndexOf(request.motionCodes, MotionCode.CrocClap) >= 0)
+            {
+                pending.crocAfter = new long[MotionBrain.Seats];
+                for (int slot = 1; slot <= MotionBrain.Seats; slot++)
+                    if (Targets(request, slot)) pending.crocAfter[slot - 1] = m_Brain.Solo(slot).CrocSequence;
+            }
+            m_Requests[request.requestId] = pending;
+            // 요청이 걸린 사람의 노 젓기는 요청 동안 판정하지 않는다(규격 6항)
+            for (var slot = 1; slot <= 4; slot++)
+                if (Targets(request, slot)) Row(slot, RowState.None, m_LastFrameMs);
+        }
+
+        public void Cancel(int requestId) => m_Requests.Remove(requestId);
+
+        public void SetRound(RoundState state)
+        {
+            Round = state;
+            if (state == RoundState.Start) return;
+            m_Requests.Clear();
+            for (var slot = 1; slot <= 4; slot++) Row(slot, RowState.None, m_LastFrameMs);
+        }
+
+        static bool Targets(MotionRequest r, int slot) => r.playerSlot > 0 ? r.playerSlot == slot : MotionBrain.TeamOfSlot(slot) == (int)r.team;
+
+        // 카메라 장면 하나. capturedAtMs = 그 장면을 받은 시각, seats = PoseTracker4.Seats(원본 영상 왼쪽부터), ar = 영상 세로 ÷ 가로, msPerFrame = 인식에 든 시간.
+        public void Process(double capturedAtMs, SeatPose[] seats, double ar, float msPerFrame)
+        {
+            m_LastFrameMs = capturedAtMs;
+            m_MsPerFrame = msPerFrame;
+            m_Recent.Enqueue(capturedAtMs);
+            while (m_Recent.Count > 0 && m_Recent.Peek() <= capturedAtMs - 1000) m_Recent.Dequeue();
+
+            // 뒷사람 · 너무 가까운 사람은 판정기에 사람 없음으로 넘긴다(SeatGate)
+            m_Gate.Apply(capturedAtMs, seats, ar, m_Gated, m_Empty);
+            m_Brain.Step(capturedAtMs, m_Gated, ar);
+
+            // 자리 상태
+            for (var slot = 1; slot <= 4; slot++)
+            {
+                var state = m_Brain.Present(slot) ? TrackingState.Tracked
+                    : m_Gate.Verdict[MotionBrain.TileOfSlot(slot)] == SeatVerdict.TooClose ? TrackingState.OutOfArea : TrackingState.Lost;
+                if (m_Tracking[slot - 1] == state) continue;
+                m_Tracking[slot - 1] = state;
+                if (state != TrackingState.Tracked)
+                {
+                    Row(slot, RowState.None, capturedAtMs);
+                    m_Brain.ResetRowing(slot);
+                    foreach (var p in m_Requests.Values)
+                        if (Targets(p.req, slot))
+                        {
+                            if (p.req.playerSlot == 0) p.soloMask = 0;
+                            if (p.crocAfter != null) p.crocAfter[slot - 1] = m_Brain.Solo(slot).CrocSequence;
+                        }
+                }
+                TrackingChanged?.Invoke(new TrackingEvent { playerSlot = slot, state = state, confidence01 = state == TrackingState.Tracked ? Confidence(slot) : 0, capturedAtMs = (long)capturedAtMs });
+            }
+
+            // 요청: 만료 정리 → 감지
+            if (m_Requests.Count > 0)
+            {
+                var now = m_Clock();
+                var done = new List<int>();
+                foreach (var kv in m_Requests) if (now > kv.Value.until) done.Add(kv.Key);
+                foreach (var id in done) m_Requests.Remove(id);
+                // 이벤트를 받은 게임이 요청을 바꿀 수 있으니 복사본을 돌고 매번 다시 확인한다
+                foreach (var p in new List<Pending>(m_Requests.Values))
+                {
+                    if (Round != RoundState.Start || !m_Requests.ContainsKey(p.req.requestId)) continue;
+                    var code = Detect(p);
+                    if (code == null) continue;
+                    m_Requests.Remove(p.req.requestId);
+                    GestureDetected?.Invoke(new GestureEvent
+                    {
+                        requestId = p.req.requestId, motionCode = code.Value, playerSlot = p.req.playerSlot,
+                        team = p.req.playerSlot > 0 ? (Team)MotionBrain.TeamOfSlot(p.req.playerSlot) : p.req.team,
+                        confidence01 = 1, capturedAtMs = (long)capturedAtMs, sequence = ++m_Sequence,
+                    });
+                }
+            }
+
+            // 노 젓기 상태
+            for (var slot = 1; slot <= 4; slot++)
+            {
+                var row = RowState.None;
+                if (CanRow(slot))
+                {
+                    var d = m_Brain.Row(slot);
+                    row = d == RowDir.Forward ? RowState.Forward : d == RowDir.Backward ? RowState.Backward : RowState.None;
+                }
+                Row(slot, row, capturedAtMs);
+            }
+        }
+
+        // 카메라를 끄거나 놓쳤을 때: 네 자리 모두 사람 없음으로 한 장면 넣는다(자리 Lost · 젓기 None 이벤트가 나간다)
+        public void LoseAll(double capturedAtMs)
+        {
+            var empty = new SeatPose[MotionBrain.Seats];
+            for (var i = 0; i < empty.Length; i++) empty[i] = new SeatPose();
+            Process(capturedAtMs, empty, 9.0 / 16, 0);
+        }
+
+        bool CanRow(int slot)
+        {
+            if (Round != RoundState.Start || m_Tracking[slot - 1] != TrackingState.Tracked) return false;
+            foreach (var p in m_Requests.Values) if (Targets(p.req, slot)) return false;
+            return true;
+        }
+
+        void Row(int slot, RowState state, double capturedAtMs)
+        {
+            if (m_Rows[slot - 1] == state) return;
+            m_Rows[slot - 1] = state;
+            RowStateChanged?.Invoke(new RowStateEvent { playerSlot = slot, state = state, capturedAtMs = (long)capturedAtMs, sequence = ++m_Sequence });
+        }
+
+        // 요청한 모션 중 지금 켜진 것(요청 목록 순서대로 처음 것). 없으면 null.
+        MotionCode? Detect(Pending p)
+        {
+            var r = p.req;
+            if (r.playerSlot > 0)
+            {
+                if (m_Tracking[r.playerSlot - 1] != TrackingState.Tracked) return null;
+                foreach (var c in r.motionCodes)
+                    if (IsPairCode(c) ? PairOn(MotionBrain.TeamOfSlot(r.playerSlot), c) : SoloOn(p, r.playerSlot, c)) return c;
+                return null;
+            }
+            int first = (int)r.team * 2 + 1, second = first + 1;
+            if (m_Tracking[first - 1] != TrackingState.Tracked || m_Tracking[second - 1] != TrackingState.Tracked) return null;
+            foreach (var c in r.motionCodes)
+            {
+                if (IsPairCode(c))
+                {
+                    if (PairOn((int)r.team, c)) return c;
+                    continue;
+                }
+                // 혼자 하는 모션(상상도 못한 정체 포함): 요청 시간 안에 두 사람이 각자 한 번씩 하면 성공(같은 때가 아니어도 됨).
+                // 상상도 못한 정체는 예전에 둘이 1초 안에 같이 해야 했는데, 2026-11-05 시험에서 두 사람이 1.7초 엇갈려 실패해 바꿨다.
+                if (SoloOn(p, first, c)) p.soloMask |= 1;
+                if (SoloOn(p, second, c)) p.soloMask |= 2;
+                if (p.soloMask == 3) return c;
+            }
+            return null;
+        }
+
+        static bool IsPairCode(MotionCode c) => c == MotionCode.Hula || c == MotionCode.Patmat || c == MotionCode.Fusion || c == MotionCode.Tada;
+
+        bool PairOn(int team, MotionCode c)
+        {
+            var on = m_Brain.Pair(team).On;
+            return c switch
+            {
+                MotionCode.Hula => on[(int)PairKind.Hula],
+                MotionCode.Surprise => on[(int)PairKind.Surprise],
+                MotionCode.Patmat => on[(int)PairKind.Patmat],
+                MotionCode.Fusion => on[(int)PairKind.Fusion],
+                MotionCode.Tada => on[(int)PairKind.Tada],
+                _ => false,
+            };
+        }
+
+        bool SoloOn(Pending pending, int slot, MotionCode c)
+        {
+            var j = m_Brain.Solo(slot);
+            return c switch
+            {
+                MotionCode.EscapeX => j.Escape,
+                MotionCode.CrocClap => j.On[(int)MoveKind.Croc] && pending.crocAfter != null
+                    && j.CrocSequence > pending.crocAfter[slot - 1],
+                MotionCode.DodgeLeft => j.On[(int)MoveKind.DodgeLeft],
+                MotionCode.DodgeRight => j.On[(int)MoveKind.DodgeRight],
+                MotionCode.Bow => j.On[(int)MoveKind.Bow],
+                MotionCode.CircleO => j.On[(int)MoveKind.O],
+                MotionCode.Eagle => j.On[(int)MoveKind.Eagle],
+                MotionCode.Peek => j.On[(int)MoveKind.Peek],
+                MotionCode.Surprise => j.On[(int)MoveKind.Surprise],
+                _ => false,
+            };
+        }
+
+        // 자리 상태 확신도: 어깨 · 엉덩이 보임 평균
+        float Confidence(int slot)
+        {
+            var lm = m_Brain.Landmarks(slot);
+            if (lm == null) return 0;
+            return (float)((lm[11].visibility + lm[12].visibility + lm[23].visibility + lm[24].visibility) / 4);
+        }
+    }
+}

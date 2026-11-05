@@ -1,0 +1,42 @@
+# Unity local caches and build output
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+/MemoryCaptures/
+/Recordings/
+/Data/Plugins/lib_burst_generated*
+
+# Generated IDE files
+/.vs/
+/.vscode/
+/.idea/
+*.csproj
+!/tests/UnityApi/UnityApi.Tests.csproj
+!/tests/MotionSignal/MotionSignal.Tests.csproj
+*.sln
+*.slnx
+*.user
+*.pidb
+*.booproj
+*.suo
+*.userprefs
+
+# Local tooling and OS output
+/.codex/
+/Tools/.local/
+/Artifacts/
+__pycache__/
+*.pyc
+*.blend1
+*.blend2
+.DS_Store
+Thumbs.db
+sysinfo.txt
+*.stackdump
+*.dmp
+
+# Assets, Packages, ProjectSettings and asset .meta files must remain versioned.

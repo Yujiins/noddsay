@@ -1,0 +1,94 @@
+spring:
+  application:
+    name: noddsay-backend
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      "[mail.smtp.auth]": ${SMTP_AUTH:true}
+      "[mail.smtp.starttls.enable]": ${SMTP_STARTTLS:true}
+      "[mail.smtp.starttls.required]": ${SMTP_STARTTLS:true}
+      "[mail.smtp.ssl.checkserveridentity]": true
+      "[mail.smtp.connectiontimeout]": 3000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/noddsay}
+    username: ${DB_USERNAME:noddsay}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 1
+      connection-timeout: 3000
+  flyway:
+    enabled: true
+    default-schema: public
+    clean-disabled: true
+    validate-on-migrate: true
+  sql:
+    init:
+      mode: never
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+    mapper:
+      allow-coercion-of-scalars: false
+
+app:
+  mail:
+    daily-limit: ${EMAIL_DAILY_LIMIT:300}
+    quota-time-zone: ${EMAIL_QUOTA_TIME_ZONE:Asia/Seoul}
+  auth:
+    password-reset:
+      code-key: ${PASSWORD_RESET_CODE_KEY:${SIGNUP_CODE_KEY:}}
+    signup:
+      from: ${SMTP_FROM:}
+      code-key: ${SIGNUP_CODE_KEY:}
+    web:
+      origin: ${WEB_ORIGIN:https://noddsay.example.com}
+      secure-cookie: ${WEB_SECURE_COOKIE:true}
+      google-client-id: ${GOOGLE_WEB_CLIENT_ID:}
+      google-client-secret: ${GOOGLE_WEB_CLIENT_SECRET:}
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+    access-ttl: ${AUTH_ACCESS_TTL:PT15M}
+    refresh-ttl: ${AUTH_REFRESH_TTL:P7D}
+    requests-per-minute: ${AUTH_REQUESTS_PER_MINUTE:60}
+
+server:
+  forward-headers-strategy: native
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+  health:
+    # Email delivery is optional for login and gameplay; /health must not probe SMTP.
+    mail:
+      enabled: false
+    diskspace:
+      enabled: false
+
+logging:
+  pattern:
+    level: '%5p [requestId=%X{requestId:-}]'
