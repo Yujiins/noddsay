@@ -137,6 +137,44 @@ namespace Noddsay.Editor
             RiverBoostPlacement.Normalize();
         }
 
+        /// <summary>
+        /// Batch: <c>-executeMethod Noddsay.Editor.RiverBoostSetup.ApplyLanePatternsBatch -boostPatterns BoostArea_01=RYYR;BoostArea_05=YRY</c>.
+        /// Opens the stage, rebuilds the tile prefabs from the settings asset, sets the named areas' lane directions (name prefix match),
+        /// normalises every area (size, spacing and water fit from the settings) and verifies, then saves. Exit code 0 on success.
+        /// </summary>
+        public static void ApplyLanePatternsBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-boostPatterns");
+                string spec = at >= 0 && at + 1 < args.Length && !args[at + 1].StartsWith("-", StringComparison.Ordinal) ? args[at + 1] : "";
+                EditorSceneManager.OpenScene(TropicalRiverSandboxBuilder.ScenePath, OpenSceneMode.Single);
+                PreparePrefabs();
+                var rows = Object.FindObjectsByType<RiverBoostRow>();
+                foreach (string entry in spec.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] pair = entry.Split('=');
+                    if (pair.Length != 2) throw new ArgumentException("Expected Area=Pattern: " + entry);
+                    var matches = rows.Where(r => r.name.StartsWith(pair[0] + "_", StringComparison.Ordinal)).ToArray();
+                    if (matches.Length != 1) throw new InvalidOperationException(pair[0] + ": expected one boost area, found " + matches.Length);
+                    RiverBoostPlacement.ApplyLanePattern(matches[0], pair[1]);
+                }
+                RiverBoostPlacement.Normalize();
+                VerifyLayouts();
+                EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
+                AssetDatabase.SaveAssets();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                Directory.CreateDirectory(ReportFolder);
+                File.WriteAllText(ReportFolder + "/apply-patterns.txt", "FAIL: " + exception);
+                EditorApplication.Exit(1);
+            }
+        }
+
         public static void ArrangeRow(RiverBoostRow row, bool fitToRiver)
         {
             RiverBoostPlacement.Arrange(row, fitToRiver);
@@ -223,7 +261,7 @@ namespace Noddsay.Editor
                 if ((pad.transform.localPosition - Vector3.right * x).sqrMagnitude > .000001f
                     || pad.transform.localRotation != Quaternion.identity || pad.transform.localScale != Vector3.one)
                     throw new Exception(row.name + ": inconsistent lane spacing or pivot.");
-                bool reverse = (i % 2 == 0) == row.StartsWithRed;
+                bool reverse = row.IsReverseLane(i);
                 if (pad.IsReverse != reverse || pad.name != RiverBoostRow.LaneName(i, reverse))
                     throw new Exception(row.name + ": inconsistent lane pattern or name.");
                 if (pad.Settings != row.Settings) throw new Exception("Lane and row settings must share the same asset.");

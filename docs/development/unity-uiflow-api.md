@@ -9,7 +9,7 @@
 
 | 화면/동작 | 기존 API | 동작과 실패 처리 |
 |---|---|---|
-| 자체 회원가입 | `POST /auth/register`, `/auth/login` | 이메일·표시 이름·비밀번호로 가입 후 로그인. 가짜 아이디 중복 검사는 숨김 |
+| 자체 회원가입 | `POST /auth/register`, `/auth/login` | 신규 가입은 [이메일 인증](signup-email-verification.md)의 signupToken이 필수. 기존 Unity 가입 폼은 증표를 보내지 않아 422가 되므로 클라이언트 연동 전까지 웹에서 가입한다. 기존 계정 로그인은 유지 |
 | 이메일 로그인/자동 복구 | `POST /auth/login`, `/auth/refresh` | 공통 세션. 로그인 유지 시 Windows DPAPI, 해제 시 메모리만 사용 |
 | Google | `POST /auth/google/start`, `/exchange`, `/register`, `/link` | loopback/PKCE 재사용. 첫 가입은 표시 이름과 동의만, 기존 계정 연결은 이메일 로그인 후 비밀번호 재확인 |
 | 로그아웃 | `POST /auth/logout` | 토큰·선택·해금 캐시·사진·미전송 요약 정리. 서버 실패 시에도 로컬 세션 정리 |

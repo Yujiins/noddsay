@@ -80,7 +80,11 @@ class WebGoogleService {
                 case "LOGIN" -> {
                     WebSessionService.requireAnonymous(context);
                     if (userId.isPresent()) sessions.establish(context, auth.createSession(userId.get()), response, clock.instant());
-                    else pending(context, identity, "LOGIN");
+                    else {
+                        // Check only after Google verification; an email match never authorizes login/linking.
+                        if (accounts.accountByEmail(identity.email()).isPresent()) throw linkRequired();
+                        pending(context, identity, "LOGIN");
+                    }
                 }
                 case "LINK" -> {
                     sessions.principal(context, true);
@@ -105,7 +109,8 @@ class WebGoogleService {
             identities.lockSubject(context.subject());
             if (identities.userId(context.subject()).isPresent()) throw new ApiException(409, "GOOGLE_IDENTITY_ALREADY_LINKED", "이미 연결된 Google 계정입니다.");
             UUID id = UUID.randomUUID();
-            if (!accounts.insertAccount(id, context.email(), null, name, clock.instant())) throw new ApiException(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "같은 이메일의 계정이 있습니다. 이메일 로그인 후 Google 계정을 연결해주세요.");
+            // Keep the final uniqueness check: another signup can happen after the callback.
+            if (!accounts.insertAccount(id, context.email(), null, name, clock.instant())) throw linkRequired();
             identities.insertIdentity(id, context.subject());
             return sessions.establish(context, auth.createSession(id), response, clock.instant());
         });
@@ -131,5 +136,6 @@ class WebGoogleService {
         if (!purpose.equals(context.purpose()) || context.pendingExpiry() == null || !clock.instant().isBefore(context.pendingExpiry())) throw expired();
     }
     private static ApiException expired() { return new ApiException(401, "GOOGLE_FLOW_EXPIRED", "Google 인증을 다시 시작해주세요."); }
+    private static ApiException linkRequired() { return new ApiException(409, "GOOGLE_ACCOUNT_LINK_REQUIRED", "같은 이메일의 계정이 있습니다. 이메일 로그인 후 Google 계정을 연결해주세요."); }
     private static String encode(String text) { return URLEncoder.encode(text, StandardCharsets.UTF_8); }
 }

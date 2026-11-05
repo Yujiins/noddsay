@@ -165,7 +165,7 @@ namespace Noddsay.Editor
             boat.transform.position = point; boat.Body.position = point;
             boat.Body.linearVelocity = TropicalRiverCourse.Project(point).Tangent * entrySpeed;
             Physics.SyncTransforms();
-            boat.TryStartRiverBoost(false, settings.speedMultiplier, settings.duration);
+            boat.TryStartRiverBoost(false, settings.targetSpeed, settings.duration);
             foreach (var camera in new[] { camera1, camera2 })
             {
                 camera.GetComponent<BoatFollowCamera>().enabled = false;

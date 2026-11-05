@@ -1,24 +1,76 @@
 using UnityEngine;
+using Noddsay.Gameplay;
 using UnityEngine.InputSystem;
 
 namespace Noddsay.Desert
 {
-    [RequireComponent(typeof(Rigidbody)), DisallowMultipleComponent]
-    public sealed class DesertCarpetController : MonoBehaviour
+    [DefaultExecutionOrder(-200), RequireComponent(typeof(Rigidbody)), DisallowMultipleComponent]
+    public sealed class DesertCarpetController : MonoBehaviour, IRowingCourseMotor
     {
+        private KeyboardRowingBoat raceBoat;
+        public bool CanRow => !IsQuizHeld;
+        public float Distance => loopTravel;
+        public Vector3 CourseForward => DesertOasisSurface.Tangent(CourseDistance);
+        public Vector3 Velocity => transform.forward * Speed;
+        public float SurfaceHeight => DesertOasisSurface.Height(CourseDistance);
         public Camera followCamera;
+        [Range(1, 2)] public int playerNumber = 1;
+        public Key leftKey = Key.A, rightKey = Key.D;
+        public Key backLeftKey = Key.Z, backRightKey = Key.C, restartKey = Key.R;
+        public Rect HudRect
+        {
+            get
+            {
+                Rect view = followCamera ? followCamera.rect : new Rect(0, 0, 1, 1);
+                return new Rect(view.x * Screen.width, (1 - view.yMax) * Screen.height,
+                    view.width * Screen.width, view.height * Screen.height);
+            }
+        }
         public Transform leftPaddle, rightPaddle;
         public bool figureEight;
+        [Tooltip("Figure-eight only: course distance (m from the north tip) where the lap starts and finishes. The track and its zones stay put.")]
+        public float startDistance;
+        [Tooltip("Figure-eight only: sideways start slot in metres (+ = right), so a second carpet can start beside this one.")]
+        public float startLane;
+        [Header("Rowing controls (same defaults as KeyboardRowingBoat)")]
+        [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
+        [SerializeField, Min(0f)] private float backstrokeSpeed = 0.7f;
+        [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
+        [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;
+        [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
+        [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
+        [SerializeField, Min(0f)] private float forwardDrag = 0.55f;
+        [SerializeField, Min(0f)] private float restingDeceleration = 0.3f;
+        [SerializeField, Min(0f)] private float turnDrag = 2.5f;
+        [Header("Paddle stroke: reach to the catch, drive back, lift out, recover")]
+        [SerializeField, Min(.1f)] private float strokeSeconds = .7f;
+        // Kept within the riders' reach: the hands stay on the shaft through the whole stroke.
+        [SerializeField] private float catchSweep = 28f, finishSweep = 30f, driveDip = 15f, liftDip = 13f;
         public float Speed { get; private set; }
+        public bool IsQuizHeld { get; private set; }
+        /// <summary>True while the shared race holds this carpet: during preparation and after the race has ended.</summary>
+        public bool IsRaceStopped => raceBoat != null && !raceBoat.enabled;
+        public event System.Action Restarted;
         public bool Finished { get; private set; }
         public int BoundaryHits { get; private set; }
         public int ObstacleHits { get; private set; }
         public float Progress => figureEight ? Mathf.Clamp01(loopTravel / DesertLoopCourse.Length)
             : Mathf.InverseLerp(8, DesertCourse.Length, transform.position.z);
-        public float CourseDistance => Mathf.Repeat(loopTravel, DesertLoopCourse.Length);
+        public float CourseDistance => Mathf.Repeat(StartDistance + loopTravel, DesertLoopCourse.Length);
         public float Elapsed => startedAt < 0 ? 0 : (Finished ? finishedAt : Time.time) - startedAt;
         public float LeftPulse => Pulse(leftAt);
         public float RightPulse => Pulse(rightAt);
+        /// <summary>-1 with the blade reached forward at the catch, +1 at the end of the drive, 0 at rest.</summary>
+        public float LeftSwing => Swing(leftPose);
+        public float RightSwing => Swing(rightPose);
+        private float StartDistance => figureEight ? Mathf.Repeat(startDistance, DesertLoopCourse.Length) : 0;
+
+        private struct PaddlePose
+        {
+            public float Sweep, Dip;
+            public PaddlePose(float sweep, float dip) { Sweep = sweep; Dip = dip; }
+        }
+        private PaddlePose leftFrom, rightFrom, leftPose, rightPose;
 
         private Rigidbody body;
         private Vector3 startPosition;
@@ -26,7 +78,10 @@ namespace Noddsay.Desert
         private float yaw, turnVelocity;
         private float leftAt = -100, rightAt = -100, startedAt = -1, finishedAt;
         private float leftDirection = 1, rightDirection = 1;
-        private readonly RaycastHit[] hits = new RaycastHit[12];
+        private readonly RaycastHit[] hits = new RaycastHit[128];
+        private readonly Collider[] overlaps = new Collider[128];
+        private BoxCollider hull;
+        private const float CollisionSkin = 0.04f;
         private Font font;
         private GUIStyle label, title;
         private ParticleSystem[] sandTrails;
@@ -35,7 +90,13 @@ namespace Noddsay.Desert
 
         private void Awake()
         {
+            raceBoat = GetComponent<KeyboardRowingBoat>();
             body = GetComponent<Rigidbody>();
+            hull = GetComponent<BoxCollider>();
+            if (hull == null) hull = gameObject.AddComponent<BoxCollider>();
+            // Protect the curled carpet and seated riders, not just the thin original deck.
+            hull.center = new Vector3(0, 1.2f, 0);
+            hull.size = new Vector3(4.6f, 2.8f, 4.2f);
             if (followCamera == null) followCamera = Camera.main;
             startPosition = transform.position;
             if (leftPaddle != null) leftRest = leftPaddle.localRotation;
@@ -46,14 +107,25 @@ namespace Noddsay.Desert
 
         public bool Stroke(bool left, bool backward = false)
         {
-            if (!isActiveAndEnabled || Finished || Time.time - (left ? leftAt : rightAt) < 0.22f) return false;
+            if (!isActiveAndEnabled || Finished || IsQuizHeld || Time.time - (left ? leftAt : rightAt) < strokeCooldown) return false;
             if (startedAt < 0) startedAt = Time.time;
             float direction = backward ? -1 : 1;
-            if (left) { leftAt = Time.time; leftDirection = direction; }
-            else { rightAt = Time.time; rightDirection = direction; }
-            Speed = Mathf.Clamp(Speed + direction * 1.05f, -3.5f, 10f);
-            turnVelocity += (left ? 1 : -1) * direction * (figureEight ? 32f : 18f);
+            // A new stroke reaches on from wherever the paddle is, so quick strokes flow instead of snapping.
+            if (left) { leftAt = Time.time; leftDirection = direction; leftFrom = leftPose; }
+            else { rightAt = Time.time; rightDirection = direction; rightFrom = rightPose; }
+            Speed = Mathf.Clamp(Speed + direction * (backward ? backstrokeSpeed : strokeSpeed),
+                -maximumReverseSpeed, maximumSpeed);
+            turnVelocity += (left ? 1 : -1) * direction * strokeTurnDegrees;
             return true;
+        }
+
+        public void SetQuizHeld(bool held)
+        {
+            IsQuizHeld = held;
+            if (!held) return;
+            Speed = turnVelocity = 0;
+            leftAt = rightAt = -100;
+            leftFrom = rightFrom = leftPose = rightPose = default;
         }
 
         private void Update()
@@ -61,40 +133,43 @@ namespace Noddsay.Desert
             foreach (var trail in sandTrails)
             {
                 var emission = trail.emission;
-                emission.rateOverTime = Mathf.Abs(Speed) * 10f;
+                bool overWater = figureEight && DesertOasisSurface.PondMeasure(transform.position) < 1f;
+                emission.rateOverTime = overWater ? 0f : Mathf.Abs(Speed) * 10f;
             }
+            if (raceBoat != null) return;
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
-            if (keyboard.rKey.wasPressedThisFrame) Restart();
-            if (keyboard.aKey.wasPressedThisFrame) Stroke(true);
-            if (keyboard.dKey.wasPressedThisFrame) Stroke(false);
-            if (keyboard.zKey.wasPressedThisFrame) Stroke(true, true);
-            if (keyboard.cKey.wasPressedThisFrame) Stroke(false, true);
+            if (keyboard[restartKey].wasPressedThisFrame) Restart();
+            if (keyboard[leftKey].wasPressedThisFrame) Stroke(true);
+            if (keyboard[rightKey].wasPressedThisFrame) Stroke(false);
+            if (keyboard[backLeftKey].wasPressedThisFrame) Stroke(true, true);
+            if (keyboard[backRightKey].wasPressedThisFrame) Stroke(false, true);
         }
 
         private void FixedUpdate()
         {
-            if (Finished) return;
+            if (raceBoat != null) return;
+            Move();
+        }
+
+        public void Step(float boostSpeed, bool stopped)
+        {
+            if (stopped) { Speed = turnVelocity = 0; return; }
+            if (boostSpeed > 0) Speed = boostSpeed;
+            Move();
+        }
+
+        private void Move()
+        {
+            if (Finished || IsQuizHeld) return;
             float dt = Time.fixedDeltaTime;
             yaw += turnVelocity * dt;
-            turnVelocity *= Mathf.Exp(-4.5f * dt);
-            Speed = Mathf.MoveTowards(Speed, 0, 0.28f * dt);
+            turnVelocity *= Mathf.Exp(-turnDrag * dt);
+            // Match the river boat's drag and full stop; slope only changes the carpet's height/pitch.
+            Speed *= Mathf.Exp(-forwardDrag * dt);
+            Speed = Mathf.MoveTowards(Speed, 0, restingDeceleration * dt);
             Vector3 move = Quaternion.Euler(0, yaw, 0) * Vector3.forward * Speed * dt;
             Vector3 next = body.position + move;
-            if (move.sqrMagnitude > 0.000001f)
-            {
-                int count = Physics.BoxCastNonAlloc(body.position, new Vector3(1.9f, 0.25f, 1.5f),
-                    move.normalized, hits, Quaternion.Euler(0, yaw, 0), move.magnitude + 0.03f,
-                    ~0, QueryTriggerInteraction.Ignore);
-                for (int i = 0; i < count; i++)
-                {
-                    if (hits[i].collider.transform.IsChildOf(transform)) continue;
-                    next = body.position;
-                    Speed *= -0.2f;
-                    ObstacleHits++;
-                    break;
-                }
-            }
             if (figureEight)
             {
                 MoveLoop(next);
@@ -107,13 +182,10 @@ namespace Noddsay.Desert
             {
                 next.x = center + Mathf.Sign(offset) * (DesertCourse.HalfWidth - 2.5f);
                 Speed *= 0.65f;
-                yaw = Mathf.Atan2(DesertCourse.CenterX(next.z + 2) - center, 2) * Mathf.Rad2Deg;
-                turnVelocity = 0;
                 BoundaryHits++;
             }
             next.y = DesertCourse.Ground(next.x, next.z) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
-            body.MovePosition(next);
-            body.MoveRotation(Quaternion.Euler(Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
+            next = MoveSafely(next, Quaternion.Euler(Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
                 Mathf.Clamp(-turnVelocity * 0.12f, -5f, 5f)));
             if (next.z >= DesertCourse.Length)
             {
@@ -133,22 +205,20 @@ namespace Noddsay.Desert
             {
                 next = center + right * Mathf.Sign(offset) * limit;
                 Speed *= 0.65f;
-                Vector3 direction = DesertLoopCourse.Tangent(distance);
-                yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
-                turnVelocity = 0;
                 BoundaryHits++;
             }
+            next.y = DesertOasisSurface.Height(distance) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
+            Vector3 tangent = DesertOasisSurface.Tangent(distance);
+            float pitch = -Mathf.Atan2(tangent.y, new Vector2(tangent.x, tangent.z).magnitude) * Mathf.Rad2Deg;
+            next = MoveSafely(next, Quaternion.Euler(pitch + Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
+                Mathf.Clamp(-turnVelocity * 0.12f, -5f, 5f)));
+            // Count only movement that survived collision resolution.
+            loopSample = DesertLoopCourse.Project(next, loopSample, out distance, out _);
             float delta = distance - loopPrevious;
             if (delta > DesertLoopCourse.Length * 0.5f) delta -= DesertLoopCourse.Length;
             if (delta < -DesertLoopCourse.Length * 0.5f) delta += DesertLoopCourse.Length;
             loopTravel += delta;
             loopPrevious = distance;
-            next.y = center.y + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
-            Vector3 tangent = DesertLoopCourse.Tangent(distance);
-            float pitch = -Mathf.Atan2(tangent.y, new Vector2(tangent.x, tangent.z).magnitude) * Mathf.Rad2Deg;
-            body.MovePosition(next);
-            body.MoveRotation(Quaternion.Euler(pitch + Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
-                Mathf.Clamp(-turnVelocity * 0.12f, -5f, 5f)));
             if (loopTravel >= DesertLoopCourse.Length - 0.5f)
             {
                 Finished = true;
@@ -157,66 +227,252 @@ namespace Noddsay.Desert
             }
         }
 
+        private Vector3 HullCenter(Vector3 position, Quaternion rotation) =>
+            position + rotation * Vector3.Scale(hull.center, transform.lossyScale);
+
+        private Vector3 HullExtents => Vector3.Scale(hull.size * 0.5f, transform.lossyScale);
+
+        private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other);
+
+        // The road itself never blocks: the carpet's height follows the course, and its flat hull dips into the deck where
+        // the road twists on the steep cave bend. The low sand banks along the edges are part of the road too.
+        private static bool CourseSurface(Collider other) =>
+            other.name == "Eight road deck" || other.name == "Eight left parapet" || other.name == "Eight right parapet";
+
+        private bool Separate(ref Vector3 position, Quaternion rotation, bool apply)
+        {
+            bool blocked = false;
+            int count = Physics.OverlapBoxNonAlloc(HullCenter(position, rotation), HullExtents, overlaps,
+                rotation, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                var other = overlaps[i];
+                if (!Obstacle(other) || !Physics.ComputePenetration(hull, position, rotation,
+                    other, other.transform.position, other.transform.rotation, out Vector3 normal, out float depth)) continue;
+                // Course height is prescribed separately; do not turn sloped road contacts into walls.
+                Vector3 flat = Vector3.ProjectOnPlane(normal, Vector3.up);
+                if (depth < 0.001f) continue;
+                if (flat.sqrMagnitude < 0.25f)
+                {
+                    // Deep inside a chest the shortest escape can point up. The carpet stays on
+                    // its course height, so separate horizontally instead; floor/ceiling contacts stay ignored.
+                    var bounds = other.bounds;
+                    if (!(other is BoxCollider) || bounds.size.y < 0.6f
+                        || bounds.max.y <= position.y + 0.3f || bounds.min.y >= HullCenter(position, rotation).y) continue;
+                    Vector3 escape = HorizontalBoxEscape(position, rotation, bounds);
+                    blocked = true;
+                    if (apply) position += escape;
+                    continue;
+                }
+                blocked = true;
+                if (apply) position += flat.normalized * (depth / flat.magnitude + CollisionSkin);
+            }
+            return blocked;
+        }
+
+        private Vector3 HorizontalBoxEscape(Vector3 position, Quaternion rotation, Bounds obstacle)
+        {
+            Vector3 extents = HullExtents;
+            Vector3 x = rotation * Vector3.right * extents.x;
+            Vector3 y = rotation * Vector3.up * extents.y;
+            Vector3 z = rotation * Vector3.forward * extents.z;
+            Vector3 delta = HullCenter(position, rotation) - obstacle.center;
+            // Separating the projected world bounds is conservative even for a rotated chest.
+            float dx = Mathf.Abs(x.x) + Mathf.Abs(y.x) + Mathf.Abs(z.x) + obstacle.extents.x - Mathf.Abs(delta.x);
+            float dz = Mathf.Abs(x.z) + Mathf.Abs(y.z) + Mathf.Abs(z.z) + obstacle.extents.z - Mathf.Abs(delta.z);
+            return dx < dz
+                ? Vector3.right * (delta.x < 0 ? -1 : 1) * (dx + CollisionSkin)
+                : Vector3.forward * (delta.z < 0 ? -1 : 1) * (dz + CollisionSkin);
+        }
+
+        private Vector3 MoveSafely(Vector3 target, Quaternion rotation)
+        {
+            Vector3 position = body.position, move = target - position;
+            bool blocked = false;
+            // Recover a loaded/rotated overlap before casting; a cast cannot reliably escape an initial overlap.
+            for (int i = 0; i < 6; i++)
+            {
+                if (!Separate(ref position, body.rotation, true)) break;
+                blocked = true;
+            }
+            Vector3 probe = position;
+            if (Separate(ref probe, rotation, false))
+            {
+                rotation = body.rotation;
+                yaw = rotation.eulerAngles.y;
+                turnVelocity = 0;
+                blocked = true;
+            }
+            for (int pass = 0; pass < 2 && move.sqrMagnitude > 0.000001f; pass++)
+            {
+                float length = move.magnitude, nearest = length + CollisionSkin;
+                Vector3 wall = Vector3.zero;
+                int count = Physics.BoxCastNonAlloc(HullCenter(position, rotation), HullExtents,
+                    move / length, hits, rotation, nearest, ~0, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
+                {
+                    var hit = hits[i];
+                    if (!Obstacle(hit.collider) || Mathf.Abs(hit.normal.y) > 0.86f
+                        || Vector3.Dot(move, hit.normal) >= -0.00001f || hit.distance >= nearest) continue;
+                    nearest = hit.distance;
+                    wall = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+                }
+                if (wall == Vector3.zero) { position += move; break; }
+                float travel = Mathf.Clamp(nearest - CollisionSkin, 0, length);
+                position += move / length * travel;
+                move = Vector3.ProjectOnPlane(move * (1 - travel / length), wall);
+                blocked = true;
+            }
+            if (blocked) { if (Mathf.Abs(Speed) > .1f && raceBoat) raceBoat.ReportCourseCollision(); Speed = 0; ObstacleHits++; }
+            body.MovePosition(position);
+            body.MoveRotation(rotation);
+            return position;
+        }
+
         private static float Pulse(float at)
         {
             float t = (Time.time - at) / 0.65f;
             return t >= 0 && t <= 1 ? Mathf.Sin(t * Mathf.PI) : 0;
         }
 
+        private float Swing(PaddlePose pose) => Mathf.Clamp(-pose.Sweep / Mathf.Max(1f, Mathf.Max(catchSweep, finishSweep)), -1f, 1f);
+
+        // Same four phases as the river canoe's oars (KeyboardRowingBoat.EvaluateStroke); a backstroke mirrors the path.
+        private PaddlePose EvaluateStroke(float at, float direction, PaddlePose from)
+        {
+            float t = (Time.time - at) / strokeSeconds;
+            if (t < 0f || t >= 1f) return default;
+            var catchPose = new PaddlePose(direction * catchSweep, -liftDip * .35f);
+            float finish = -direction * finishSweep;
+            if (t < .15f)
+            {
+                float u = Mathf.SmoothStep(0f, 1f, t / .15f);
+                return new PaddlePose(Mathf.Lerp(from.Sweep, catchPose.Sweep, u),
+                    Mathf.Lerp(from.Dip, catchPose.Dip, u) - liftDip * .6f * Mathf.Sin(u * Mathf.PI));
+            }
+            if (t < .6f)
+            {
+                float u = (t - .15f) / .45f, entry = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u * 3f));
+                return new PaddlePose(Mathf.Lerp(catchPose.Sweep, finish, Mathf.SmoothStep(0f, 1f, u)), Mathf.Lerp(catchPose.Dip, driveDip, entry));
+            }
+            if (t < .72f) return new PaddlePose(finish, Mathf.Lerp(driveDip, -liftDip, Mathf.SmoothStep(0f, 1f, (t - .6f) / .12f)));
+            float back = Mathf.SmoothStep(0f, 1f, (t - .72f) / .28f);
+            return new PaddlePose(Mathf.Lerp(finish, 0f, back), Mathf.Lerp(-liftDip, 0f, back));
+        }
+
         private void LateUpdate()
         {
-            if (leftPaddle != null) leftPaddle.localRotation = leftRest * Quaternion.Euler(-LeftPulse * 20, LeftPulse * leftDirection * 34, 0);
-            if (rightPaddle != null) rightPaddle.localRotation = rightRest * Quaternion.Euler(-RightPulse * 20, -RightPulse * rightDirection * 34, 0);
+            if (raceBoat != null) return;
+            leftPose = EvaluateStroke(leftAt, leftDirection, leftFrom);
+            rightPose = EvaluateStroke(rightAt, rightDirection, rightFrom);
+            // The blade lies along the pivot's local -Z: X dips it, Y sweeps it along the carpet (left side -1, right +1).
+            if (leftPaddle != null) leftPaddle.localRotation = leftRest * Quaternion.Euler(-leftPose.Dip, leftPose.Sweep, 0);
+            if (rightPaddle != null) rightPaddle.localRotation = rightRest * Quaternion.Euler(-rightPose.Dip, -rightPose.Sweep, 0);
             if (followCamera == null) return;
             Vector3 forward = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
             Vector3 target = transform.position - forward * 9.5f + Vector3.up * 4.6f;
+            Vector3 look = transform.position + forward * 8f + Vector3.up * 0.6f;
+            if (figureEight)
+            {
+                DesertLoopCourse.Project(target, loopSample, out float cameraDistance, out _);
+                DesertLoopCourse.Project(look, loopSample, out float lookDistance, out _);
+                target.y = DesertOasisSurface.Height(cameraDistance) + 5.4f;
+                look.y = DesertOasisSurface.Height(lookDistance) + 1.4f;
+            }
             followCamera.transform.position = Vector3.Lerp(followCamera.transform.position, target, 1f - Mathf.Exp(-5f * Time.deltaTime));
             followCamera.transform.rotation = Quaternion.Slerp(followCamera.transform.rotation,
-                Quaternion.LookRotation(transform.position + forward * 8f + Vector3.up * 0.6f - followCamera.transform.position),
+                Quaternion.LookRotation(look - followCamera.transform.position),
                 1f - Mathf.Exp(-6f * Time.deltaTime));
         }
 
         public void Restart()
         {
+            IsQuizHeld = false;
             body = GetComponent<Rigidbody>();
             body.position = startPosition;
             yaw = Mathf.Atan2(DesertCourse.CenterX(startPosition.z + 1) - DesertCourse.CenterX(startPosition.z), 1) * Mathf.Rad2Deg;
+            float pitch = 0f;
             if (figureEight)
             {
+                float start = StartDistance;
                 loopSample = 0;
-                loopTravel = loopPrevious = 0;
-                body.position = DesertLoopCourse.At(0) + Vector3.up * 0.8f;
-                Vector3 direction = DesertLoopCourse.Tangent(0);
+                while (loopSample + 1 < DesertLoopCourse.Samples && DesertLoopCourse.Distances[loopSample + 1] <= start) loopSample++;
+                loopTravel = 0;
+                loopPrevious = start;
+                float lane = Mathf.Clamp(startLane, -(DesertLoopCourse.Width(start) - 2.5f), DesertLoopCourse.Width(start) - 2.5f);
+                body.position = DesertOasisSurface.Position(start) + DesertLoopCourse.Right(start) * lane + Vector3.up * 0.8f;
+                Vector3 direction = DesertOasisSurface.Tangent(start);
                 yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+                pitch = -Mathf.Atan2(direction.y, new Vector2(direction.x, direction.z).magnitude) * Mathf.Rad2Deg;
             }
-            body.rotation = Quaternion.Euler(0, yaw, 0);
+            body.rotation = Quaternion.Euler(pitch, yaw, 0);
             Speed = turnVelocity = 0;
             leftAt = rightAt = -100;
+            leftFrom = rightFrom = leftPose = rightPose = default;
             startedAt = -1;
             Finished = false;
             BoundaryHits = ObstacleHits = 0;
             if (followCamera != null)
             {
-                Vector3 forward = body.rotation * Vector3.forward;
-                followCamera.transform.position = body.position - forward * 9.5f + Vector3.up * 4.6f;
-                followCamera.transform.LookAt(body.position + forward * 8f + Vector3.up * 0.6f);
+                Vector3 forward = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+                Vector3 target = body.position - forward * 9.5f + Vector3.up * 4.6f;
+                Vector3 look = body.position + forward * 8f + Vector3.up * 0.6f;
+                if (figureEight)
+                {
+                    DesertLoopCourse.Project(target, loopSample, out float cameraDistance, out _);
+                    DesertLoopCourse.Project(look, loopSample, out float lookDistance, out _);
+                    target.y = DesertOasisSurface.Height(cameraDistance) + 5.4f;
+                    look.y = DesertOasisSurface.Height(lookDistance) + 1.4f;
+                }
+                followCamera.transform.position = target;
+                followCamera.transform.LookAt(look);
             }
+            Restarted?.Invoke();
+        }
+
+        public Vector3 CameraPosition(float distance, float height)
+        {
+            Vector3 target = transform.position - transform.forward * distance + Vector3.up * height;
+            DesertLoopCourse.Project(target, loopSample, out float along, out _);
+            target.y = Mathf.Max(target.y, DesertOasisSurface.Height(along) + 2.4f);
+            return target;
+        }
+
+        public void Recover(float setback)
+        {
+            loopTravel = Mathf.Max(0, loopTravel - setback);
+            loopPrevious = CourseDistance;
+            loopSample = 0;
+            while (loopSample + 1 < DesertLoopCourse.Samples && DesertLoopCourse.Distances[loopSample + 1] <= loopPrevious) loopSample++;
+            Vector3 forward = DesertOasisSurface.Tangent(loopPrevious);
+            yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            float lane = Mathf.Clamp(startLane, -(DesertLoopCourse.Width(loopPrevious) - 2.5f), DesertLoopCourse.Width(loopPrevious) - 2.5f);
+            body.position = DesertOasisSurface.Position(loopPrevious) + DesertLoopCourse.Right(loopPrevious) * lane + Vector3.up * .8f;
+            body.rotation = Quaternion.LookRotation(forward, Vector3.up);
+            Speed = turnVelocity = 0;
         }
 
         private void OnGUI()
         {
+            if (raceBoat != null) return;
             if (label == null)
             {
                 font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 20);
                 label = new GUIStyle(GUI.skin.label) { font = font, fontSize = 18, alignment = TextAnchor.MiddleCenter };
                 title = new GUIStyle(label) { fontSize = 26, fontStyle = FontStyle.Bold };
             }
-            GUI.Label(new Rect(20, 15, 290, 40), "태양의 길  ·  사막 양탄자", label);
-            GUI.Label(new Rect(Screen.width - 270, 15, 250, 40), $"{Elapsed:00.0}초   ·   {Progress:P0}", title);
-            float w = Mathf.Min(700, Screen.width - 32);
-            GUI.Label(new Rect((Screen.width - w) / 2, Screen.height - 62, w, 48),
-                "A / D  좌우 젓기     Z / C  뒤로 젓기     R  다시 시작", label);
-            if (Finished) GUI.Label(new Rect(0, Screen.height * 0.35f, Screen.width, 80), $"{(figureEight ? "8자 코스 한 바퀴 완주!" : "태양의 신전 도착!")}  {Elapsed:0.0}초\nR을 눌러 다시 출발", title);
+            Rect area = HudRect;
+            GUI.BeginGroup(area);
+            label.fontSize = area.width < 700 ? 14 : 18;
+            title.fontSize = area.width < 700 ? 20 : 26;
+            GUI.Label(new Rect(12, 10, area.width - 24, 34), $"{playerNumber}P  ·  태양의 길", title);
+            GUI.Label(new Rect(12, 46, area.width - 24, 30), $"{Elapsed:00.0}초   ·   {Progress:P0}", label);
+            GUI.Label(new Rect(8, area.height - 68, area.width - 16, 30),
+                $"{leftKey} / {rightKey} 젓기    {backLeftKey} / {backRightKey} 뒤로 젓기", label);
+            GUI.Label(new Rect(8, area.height - 38, area.width - 16, 30), $"{restartKey} 다시 시작", label);
+            if (Finished) GUI.Label(new Rect(0, area.height * .35f, area.width, 100),
+                $"코스 완주!  {Elapsed:0.0}초\n{restartKey} 다시 출발", title);
+            GUI.EndGroup();
         }
 
         private void OnDestroy() { if (font != null) Destroy(font); }

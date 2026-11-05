@@ -35,7 +35,9 @@ namespace Noddsay.Motion
         public const double PeekX = 0.4, PeekLow = 0.15, PeekAbove = 0.3, PeekStill = 0.15;
         public const double Lean = 0.3;
         public const double UpHigh = 0, UpOut = 0.4, DownLow0 = 0.4, DownLow1 = 1.45, DownOut = 0.5, UpStill = 1.0;
-        public const double BowNose = 0, BowTorso = 1.0;
+        // 숙이기: 코가 어깨선보다 어깨너비 0.3 위까지 와도 인정(2026-11-05 실제 플레이에서 허리만 굽히고 고개를 드는 사람이 안 잡혀 0 → -0.3,
+        //   녹화 요청 채점 숙이기 10/12 → 11/12, 노 젓기 구간에서 숙이기 켜짐 0% 그대로). 몸통/어깨 < 1이 같이 맞아야 한다.
+        public const double BowNose = -0.3, BowTorso = 1.0;
         public const double CrocGap = 0.6, CrocDx = 0.5, CrocHigh = -0.15, CrocLow0 = 0.1, CrocLow1 = 1.15, ShutGap = 0.3, ShutDx = 0.35;
 
         public static BodyPoints Body(PoseLandmark[] lm, double ar)
@@ -100,15 +102,19 @@ namespace Noddsay.Motion
             return (D(L_INDEX, L_EYE) + D(R_INDEX, R_EYE) + D(L_INDEX, R_EYE) + D(R_INDEX, L_EYE)) / 4;
         }
 
-        // 두 손목이 팔꿈치보다 위 + 검지가 눈에서 떨어짐 + (손목이 서로 반대편으로 엇갈림 또는 가운데에 모임)
+        // 두 손목이 팔꿈치보다 위 + (손목이 서로 반대편으로 엇갈림 또는 검지가 눈에서 떨어진 채 가운데에 모임)
         public static bool IsXFrame(PoseLandmark[] lm, double ar)
         {
             if (lm == null) return false;
             double cx = (lm[L_SH].x + lm[R_SH].x) / 2, sw = Math.Abs(lm[L_SH].x - lm[R_SH].x);
             if (sw == 0) sw = 1e-3;
             double Bx(int k) => (lm[k].x - cx) / sw;
-            if (!(lm[L_WR].y < lm[L_EL].y && lm[R_WR].y < lm[R_EL].y) || IndexEyeGap(lm, ar) <= EscapeEye) return false;
+            if (!(lm[L_WR].y < lm[L_EL].y && lm[R_WR].y < lm[R_EL].y)) return false;
             var crossed = Bx(L_WR) < -EscapeCross && Bx(R_WR) > EscapeCross;
+            // 손목이 엇갈렸으면 얼굴 앞(검지가 눈 가까이)이어도 X: 눈 가리기는 두 손이 제 쪽 눈 위라 엇갈리지 않는다.
+            // 2026-11-05 경기에서 얼굴 높이로 한 X가 눈 가리기로 판정돼 탈출을 놓쳤다. 녹화 5개 탈출 요청 11/12 → 12/12, 눈 가리기 구간 X 켜짐 4.7% 그대로.
+            if (crossed) return true;
+            if (IndexEyeGap(lm, ar) <= EscapeEye) return false;
             var gathered = Math.Abs(Bx(L_WR)) < EscapeGather && Math.Abs(Bx(R_WR)) < EscapeGather && Math.Abs(Bx(L_WR) - Bx(R_WR)) < EscapeGap;
             return crossed || gathered;
         }
@@ -127,6 +133,8 @@ namespace Noddsay.Motion
         double m_CrocUntil = double.NegativeInfinity;
 
         public readonly bool[] On = new bool[MoveRules.KindCount];
+        /// <summary>Advances only for a new open-close cycle, independently of the held detection flag.</summary>
+        public long CrocSequence { get; private set; }
         public bool Escape { get; private set; }
         public bool Any { get; private set; }
 
@@ -182,6 +190,7 @@ namespace Noddsay.Motion
             if (m_OpenT != null && t - m_OpenT.Value < MoveRules.CrocSeqMs && shut >= recent / 2.0)
             {
                 m_CrocUntil = t + MoveRules.CrocHoldMs;
+                CrocSequence++;
                 m_OpenT = null;
                 m_Armed = false;
             }

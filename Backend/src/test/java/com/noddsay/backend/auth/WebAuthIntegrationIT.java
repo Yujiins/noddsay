@@ -41,6 +41,7 @@ class WebAuthIntegrationIT {
     @AfterEach void clean() {
         for (String hash : hashes) jdbc.update("DELETE FROM noddsay.web_sessions WHERE token_hash = ?", hash);
         for (String email : emails) {
+            jdbc.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?", email);
             jdbc.update("DELETE FROM noddsay.auth_sessions WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.accounts WHERE email = ?", email);
         }
@@ -85,7 +86,14 @@ class WebAuthIntegrationIT {
     String identity(String email) { String code = UUID.randomUUID().toString(); identities.put(code, new GoogleIdentityClient.Identity("sub-" + code, email)); return code; }
     JsonNode json(HttpResponse<String> result) { return mapper.readTree(result.body()); }
     void error(HttpResponse<String> result, int status, String code) { assertThat(result.statusCode()).as(result.body()).isEqualTo(status); assertThat(json(result).get("code").asText()).isEqualTo(code); }
-    HttpResponse<String> register(Browser browser, String email) throws Exception { return browser.post("register", Map.of("email", email, "password", PASSWORD, "displayName", "웹 플레이어")); }
+    void callbackError(HttpResponse<String> result, String code) {
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(303);
+        assertThat(result.headers().firstValue("Location")).contains(ORIGIN + "/auth/google/complete?error=" + code);
+        assertThat(result.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(result.headers().firstValue("Referrer-Policy")).contains("no-referrer");
+        assertThat(result.body()).isEmpty();
+    }
+    HttpResponse<String> register(Browser browser, String email) throws Exception { return browser.post("register", Map.of("email", email, "password", PASSWORD, "displayName", "웹 플레이어", "signupToken", SignupProofFixture.issue(jdbc,email))); }
 
     @Test void emailRegistrationRotatesCookiePersistsSessionAndPreservesBearerLogin() throws Exception {
         var browser = new Browser(); String anonymous = browser.cookie, oldCsrf = browser.csrf, email = email();
@@ -111,7 +119,7 @@ class WebAuthIntegrationIT {
         error(browser.send("POST", "register", body, null, browser.csrf), 403, "WEB_REQUEST_FORBIDDEN");
         error(browser.send("POST", "register", body, ORIGIN, "forged"), 403, "WEB_REQUEST_FORBIDDEN");
         error(browser.send("POST", "register", body, ORIGIN, null), 403, "WEB_REQUEST_FORBIDDEN");
-        assertThat(browser.post("register", body).statusCode()).isEqualTo(201);
+        assertThat(browser.post("register", SignupProofFixture.verified(jdbc, body)).statusCode()).isEqualTo(201);
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/users/me")).header("Cookie", browser.cookie).GET().build();
         assertThat(http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
         error(browser.send("GET", "session", null, "https://attacker.example", null), 403, "WEB_REQUEST_FORBIDDEN");
@@ -125,7 +133,7 @@ class WebAuthIntegrationIT {
         assertThat(callback.headers().firstValue("Location")).contains(ORIGIN + "/auth/google/complete");
         var pending = json(browser.get("session")); assertThat(pending.get("status").asText()).isEqualTo("REGISTRATION_REQUIRED");
         assertThat(pending.get("registrationEmail").asText()).isEqualTo(email);
-        error(browser.callback(start, code), 401, "GOOGLE_FLOW_EXPIRED");
+        callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
         var created = browser.post("google/register", Map.of("displayName", "구글 계정")); assertThat(created.statusCode()).isEqualTo(201);
         var second = new Browser(); assertThat(second.callback(second.start("LOGIN"), code).statusCode()).isEqualTo(303);
         assertThat(json(second.get("session")).get("user")).isEqualTo(json(created).get("user"));
@@ -135,23 +143,29 @@ class WebAuthIntegrationIT {
     }
     @Test void callbackRequiresSameBrowserAndRejectsCancelExpiryAndSupersededStarts() throws Exception {
         var browser = new Browser(); var other = new Browser(); String code = identity(email()); var start = browser.start("LOGIN");
-        error(other.callback(start, code), 401, "GOOGLE_FLOW_EXPIRED");
-        var replacement = browser.start("LOGIN"); error(browser.callback(start, code), 401, "GOOGLE_FLOW_EXPIRED");
-        error(browser.get("google/callback?state=" + replacement.get("state") + "&error=access_denied"), 400, "GOOGLE_LOGIN_CANCELLED");
-        error(browser.callback(replacement, code), 401, "GOOGLE_FLOW_EXPIRED");
+        callbackError(other.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+        var replacement = browser.start("LOGIN"); callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+        callbackError(browser.get("google/callback?state=" + replacement.get("state") + "&error=access_denied&error_description=private-provider-detail"), "GOOGLE_LOGIN_CANCELLED");
+        callbackError(browser.callback(replacement, code), "GOOGLE_FLOW_EXPIRED");
         start = browser.start("LOGIN"); jdbc.update("UPDATE noddsay.web_google_attempts SET expires_at = now() - interval '1 second' WHERE browser_hash = ?", browser.hash());
-        error(browser.callback(start, code), 401, "GOOGLE_FLOW_EXPIRED"); verify(google, never()).exchange(anyString(), anyString(), anyString(), anyString());
+        callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED"); verify(google, never()).exchange(anyString(), anyString(), anyString(), anyString());
     }
     @Test void sameEmailNeverAutoLinksAndExplicitLinkRequiresPassword() throws Exception {
         String email = email(), code = identity(email); var owner = new Browser(); register(owner, email);
-        var browser = new Browser(); browser.callback(browser.start("LOGIN"), code);
-        error(browser.post("google/register", Map.of("displayName", "충돌 계정")), 409, "GOOGLE_ACCOUNT_LINK_REQUIRED");
+        var browser = new Browser(); var start = browser.start("LOGIN");
+        callbackError(browser.callback(start, code), "GOOGLE_ACCOUNT_LINK_REQUIRED");
+        var snapshot = json(browser.get("session"));
+        assertThat(snapshot.get("status").asText()).isEqualTo("ANONYMOUS");
+        assertThat(snapshot.get("registrationEmail").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.web_sessions WHERE token_hash = ? AND (pending_subject IS NOT NULL OR pending_email IS NOT NULL OR pending_purpose IS NOT NULL OR pending_expires_at IS NOT NULL)", Integer.class, browser.hash())).isZero();
+        callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+        error(browser.post("google/register", Map.of("displayName", "충돌 계정")), 401, "GOOGLE_FLOW_EXPIRED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.external_identities WHERE subject = ?", Integer.class, identities.get(code).subject())).isZero();
         owner.callback(owner.start("LINK"), code);
         error(owner.post("google/link", Map.of("password", "wrong_password_123!")), 403, "PASSWORD_CONFIRMATION_FAILED");
         assertThat(owner.post("google/link", Map.of("password", PASSWORD)).statusCode()).isEqualTo(200);
         error(owner.post("google/link", Map.of("password", PASSWORD)), 401, "GOOGLE_FLOW_EXPIRED");
-        error(owner.callback(owner.start("REAUTHENTICATE"), identity(email())), 403, "GOOGLE_ACCOUNT_MISMATCH");
+        callbackError(owner.callback(owner.start("REAUTHENTICATE"), identity(email())), "GOOGLE_ACCOUNT_MISMATCH");
         assertThat(owner.callback(owner.start("REAUTHENTICATE"), code).statusCode()).isEqualTo(303);
         assertThat(Instant.parse(json(owner.get("session")).get("googleVerifiedAt").asText())).isAfter(Instant.now().minusSeconds(60));
     }
@@ -173,7 +187,7 @@ class WebAuthIntegrationIT {
             var late = executor.submit(() -> browser.callback(start, code));
             assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
             try { browser.start("LOGIN"); } finally { release.countDown(); }
-            error(late.get(10, TimeUnit.SECONDS), 401, "GOOGLE_FLOW_EXPIRED");
+            callbackError(late.get(10, TimeUnit.SECONDS), "GOOGLE_FLOW_EXPIRED");
         } finally { release.countDown(); }
         assertThat(json(browser.get("session")).get("status").asText()).isEqualTo("ANONYMOUS");
     }
@@ -181,5 +195,42 @@ class WebAuthIntegrationIT {
         var browser = new Browser(); when(google.clientId()).thenThrow(new ApiException(503, "GOOGLE_WEB_NOT_CONFIGURED", "not configured"));
         error(browser.post("google/start", Map.of("purpose", "LOGIN")), 503, "GOOGLE_WEB_NOT_CONFIGURED");
         assertThat(register(browser, email()).statusCode()).isEqualTo(201);
+    }
+    @Test void emailCreatedAfterCallbackIsStillRejectedAtRegistration() throws Exception {
+        String email = email(), code = identity(email); var browser = new Browser();
+        assertThat(browser.callback(browser.start("LOGIN"), code).statusCode()).isEqualTo(303);
+        assertThat(json(browser.get("session")).get("status").asText()).isEqualTo("REGISTRATION_REQUIRED");
+        var owner = new Browser(); assertThat(register(owner, email).statusCode()).isEqualTo(201);
+        error(browser.post("google/register", Map.of("displayName", "뒤늦은 가입")), 409, "GOOGLE_ACCOUNT_LINK_REQUIRED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email = ?", Integer.class, email)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.external_identities WHERE subject = ?", Integer.class, identities.get(code).subject())).isZero();
+    }
+    @Test void missingMalformedAndExpiredBrowserSessionsRedirectWithoutProviderExchange() throws Exception {
+        var browser = new Browser(); String code = identity(email()); var start = browser.start("LOGIN");
+        callbackError(browser.get("google/callback?code=" + code), "GOOGLE_FLOW_EXPIRED");
+        callbackError(browser.get("google/callback?state=invalid&code=" + code), "GOOGLE_FLOW_EXPIRED");
+        String cookie = browser.cookie;
+        browser.cookie = null; callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+        browser.cookie = "__Host-noddsay-web=invalid"; callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+        browser.cookie = cookie;
+        jdbc.update("UPDATE noddsay.web_sessions SET expires_at = now() - interval '1 second' WHERE token_hash = ?", browser.hash());
+        callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+        verify(google, never()).exchange(anyString(), anyString(), anyString(), anyString());
+    }
+    @Test void missingCodeConsumesAttemptAndCannotBeRetried() throws Exception {
+        var browser = new Browser(); var start = browser.start("LOGIN");
+        callbackError(browser.get("google/callback?state=" + start.get("state")), "GOOGLE_FLOW_EXPIRED");
+        callbackError(browser.callback(start, identity(email())), "GOOGLE_FLOW_EXPIRED");
+        verify(google, never()).exchange(anyString(), anyString(), anyString(), anyString());
+    }
+    @Test void providerErrorsRedirectWithOnlyServerCodeAndConsumeAttempt() throws Exception {
+        for (String errorCode : List.of("GOOGLE_WEB_NOT_CONFIGURED", "GOOGLE_UNAVAILABLE", "GOOGLE_AUTH_INVALID", "GOOGLE_EMAIL_UNAVAILABLE")) {
+            var browser = new Browser(); String code = identity(email()); var start = browser.start("LOGIN");
+            when(google.exchange(eq(code), anyString(), anyString(), anyString())).thenThrow(new ApiException(503, errorCode, "private provider payload " + code));
+            callbackError(browser.callback(start, code), errorCode);
+            callbackError(browser.callback(start, code), "GOOGLE_FLOW_EXPIRED");
+            assertThat(json(browser.get("session")).get("status").asText()).isEqualTo("ANONYMOUS");
+            verify(google, times(1)).exchange(eq(code), anyString(), anyString(), anyString());
+        }
     }
 }

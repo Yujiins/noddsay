@@ -29,6 +29,7 @@ class AuthIntegrationIT {
     @AfterEach
     void cleanOnlyThisTestsAccounts() {
         for (String email : emails) {
+            jdbc.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?", email);
             jdbc.update("DELETE FROM noddsay.auth_sessions WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.teams WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.accounts WHERE email = ?", email);
@@ -39,7 +40,7 @@ class AuthIntegrationIT {
     void registrationNormalizesIdentityAndLoginDoesNotLeakSecrets() throws Exception {
         String email = email();
         String team = team();
-        var registered = post("register", Map.of("email", "  " + email.toUpperCase(Locale.ROOT) + "  ",
+        var registered = postVerified(Map.of("email", "  " + email.toUpperCase(Locale.ROOT) + "  ",
                 "password", PASSWORD, "teamName", " " + team + " "));
         assertThat(registered.statusCode()).isEqualTo(201);
         var user = json(registered);
@@ -70,24 +71,25 @@ class AuthIntegrationIT {
         String email = email();
         String team = team();
         register(email, team, PASSWORD);
-        error(post("register", Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD, "teamName", team())),
+        error(postVerified(Map.of("email", email.toUpperCase(Locale.ROOT), "password", PASSWORD, "teamName", team())),
                 409, "EMAIL_ALREADY_EXISTS");
         String rejectedEmail = email();
-        assertThat(post("register", Map.of("email", rejectedEmail, "password", PASSWORD, "teamName", team.toUpperCase(Locale.ROOT))).statusCode()).isEqualTo(201);
+        assertThat(postVerified(Map.of("email", rejectedEmail, "password", PASSWORD, "teamName", team.toUpperCase(Locale.ROOT))).statusCode()).isEqualTo(201);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email = ?", Integer.class, rejectedEmail)).isEqualTo(1);
     }
 
     @Test
     void concurrentRegistrationsEnforceUniqueEmailButAllowSharedNames() throws Exception {
         String email = email();
-        var sameEmail = race(() -> post("register", Map.of("email", email, "password", PASSWORD, "teamName", team())),
-                () -> post("register", Map.of("email", email, "password", PASSWORD, "teamName", team())));
-        assertThat(sameEmail).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 409);
+        String proof = SignupProofFixture.issue(jdbc, email);
+        var sameEmail = race(() -> post("register", Map.of("signupToken", proof, "email", email, "password", PASSWORD, "teamName", team())),
+                () -> post("register", Map.of("signupToken", proof, "email", email, "password", PASSWORD, "teamName", team())));
+        assertThat(sameEmail).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(201, 422);
         String sharedTeam = team();
         String left = email();
         String right = email();
-        var sameTeam = race(() -> post("register", Map.of("email", left, "password", PASSWORD, "teamName", sharedTeam)),
-                () -> post("register", Map.of("email", right, "password", PASSWORD, "teamName", sharedTeam.toUpperCase(Locale.ROOT))));
+        var sameTeam = race(() -> postVerified(Map.of("email", left, "password", PASSWORD, "teamName", sharedTeam)),
+                () -> postVerified(Map.of("email", right, "password", PASSWORD, "teamName", sharedTeam.toUpperCase(Locale.ROOT))));
         assertThat(sameTeam).extracting(HttpResponse::statusCode).containsExactly(201, 201);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email IN (?, ?)", Integer.class, left, right)).isEqualTo(2);
     }
@@ -252,13 +254,13 @@ class AuthIntegrationIT {
     @Test
     void localAccountUsesDisplayNameWithoutTeamAndPreservesTokenLifecycle() throws Exception {
         String email = email();
-        var registered = post("register", Map.of("email", email, "password", PASSWORD, "displayName", "  로컬 플레이어  "));
+        var registered = postVerified(Map.of("email", email, "password", PASSWORD, "displayName", "  로컬 플레이어  "));
         assertThat(registered.statusCode()).isEqualTo(201);
         assertThat(json(registered).get("displayName").asText()).isEqualTo("로컬 플레이어");
         assertThat(json(registered).has("teamId")).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.teams WHERE user_id = ?", Integer.class,
                 UUID.fromString(json(registered).get("userId").asText()))).isZero();
-        assertThat(post("register", Map.of("email", email(), "password", PASSWORD, "displayName", "로컬 플레이어")).statusCode()).isEqualTo(201);
+        assertThat(postVerified(Map.of("email", email(), "password", PASSWORD, "displayName", "로컬 플레이어")).statusCode()).isEqualTo(201);
         var session = login(email);
         assertThat(json(get("/api/v1/users/me", access(session))).get("displayName").asText()).isEqualTo("로컬 플레이어");
         var refreshed = post("refresh", Map.of("refreshToken", refresh(session)));
@@ -279,8 +281,11 @@ class AuthIntegrationIT {
     private String access(JsonNode session) { return session.get("accessToken").asText(); }
     private String refresh(JsonNode session) { return session.get("refreshToken").asText(); }
     private JsonNode json(HttpResponse<String> response) { return mapper.readTree(response.body()); }
+    private HttpResponse<String> postVerified(Map<String,String> body) throws Exception {
+        return post("register", SignupProofFixture.verified(jdbc, body));
+    }
     private JsonNode register(String email, String team, String password) throws Exception {
-        var response = post("register", Map.of("email", email, "teamName", team, "password", password));
+        var response = postVerified(Map.of("email", email, "teamName", team, "password", password));
         assertThat(response.statusCode()).isEqualTo(201);
         return json(response);
     }

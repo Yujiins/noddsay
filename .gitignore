@@ -29,6 +29,7 @@
 /.codex/
 /Tools/.local/
 /Artifacts/
+/Backend/var/
 __pycache__/
 *.pyc
 *.blend1

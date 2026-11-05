@@ -1,6 +1,9 @@
 # Unity 씬 구성과 팀 개발 실행 규칙
 
 공유 기준: 2026-11-04, S15P31A206-195 통합 작업.
+
+로그인 제거 반영: 제품은 계정 없이 시작하며 타이틀의 게임 시작을 누르면 캐릭터 선택으로 바로 이동한다.
+인증·회원가입·로그아웃 UI는 제품 흐름에서 사용하지 않는다. 입력 모드와 씬 관리 규칙은 그대로 유지한다.
 팀원은 맵·HUD·입력·화면 흐름을 수정하기 전에 이 문서의 실행 구분과 씬 저장 규칙을 확인한다.
 설치와 빌드는 [Unity 개발 안내](unity-guide.md), 상세 화면 구현은
 [Frontend 안내](../../Assets/_Project/Scripts/UI/Nodleihi/README.md)를 참고한다.
@@ -10,7 +13,7 @@
 | 목적 | 열 씬 / 실행 방법 | 동작 |
 | --- | --- | --- |
 | 맵과 공통 HUD를 직접 플레이 | 등록된 맵 씬을 열고 기본 ▶ Play | Editor에서 공통 서비스·Frontend·해당 맵을 준비하고 오프라인 키보드 경기로 바로 진입 |
-| 전체 사용자 흐름 | `Scenes/Bootstrap.unity`에서 기본 ▶ Play | 타이틀 → 인증/오프라인 연습 → 캐릭터·맵 선택 → 튜토리얼·인식 확인 → 경기 → 결과 |
+| 전체 사용자 흐름 | `Scenes/Bootstrap.unity`에서 기본 ▶ Play | 타이틀 → 캐릭터·맵 선택 (로그인 없음) → 튜토리얼·인식 확인 → 경기 → 결과 |
 | UI 페이지 편집·확인 | `Scenes/Frontend.unity`에서 Play | 기존 UI 흐름을 실행. 특정 맵으로 자동 직행하지 않음 |
 | 특정 기능의 독립 검사 | 카탈로그에 등록되지 않은 `Scenes/Sandbox/`의 해당 씬에서 Play | 해당 씬의 기존 검사 방식으로 실행 |
 | 최종 맵의 HUD 없는 단독 검사 | `noddsay > Playtest > Play Current Scene Standalone` | 현재 씬 그대로 실행. 기존 물리·동굴·부스터 검사 메뉴도 이 단독 실행 경로를 사용 |
@@ -35,7 +38,7 @@
 
 이 실행은 캐릭터 정의에서 탑승 가능한 네 캐릭터를 선택하고, 기존 경기 준비·시작 함수를 사용한다.
 보트 물리·장애물·아이템 획득·수면 부스터·타이머·결과는 실제 게임 모듈이며 HUD도 그 상태를 읽는다.
-로그인·튜토리얼·실카메라 준비 과정을 생략하고 `FakeMotionSource`로 입력한다. 업적은 전송하지 않는다.
+튜토리얼·실카메라 준비 과정을 생략하고 `FakeMotionSource`로 입력한다. 업적은 전송하지 않는다.
 수동 메뉴 `noddsay > Playtest > Play Current Stage + HUD (Keyboard)`도 같은 진입점을 사용한다.
 
 자동 진입의 적용 범위:
@@ -73,8 +76,8 @@ Play 종료 시 원래 설정을 복구한다.
 
 | 씬 | 책임 | 넣지 않을 내용 |
 | --- | --- | --- |
-| `Bootstrap` | 최초 진입, 공통 계정·콘텐츠 세션 설정, Frontend 로딩 | 맵 지형, 팀별 보트, 중복 메뉴 Canvas |
-| `Frontend` | 타이틀·인증·선택·튜토리얼·인식 확인·공통 경기 HUD·결과·설정 | 별도 보트 물리, UI 자체의 임시 아이템 효과·승패 판정 |
+| `Bootstrap` | 최초 진입, 공통 콘텐츠·경기 세션 설정, Frontend 로딩 | 맵 지형, 팀별 보트, 중복 메뉴 Canvas |
+| `Frontend` | 타이틀·선택·튜토리얼·인식 확인·공통 경기 HUD·결과·설정 | 별도 보트 물리, UI 자체의 임시 아이템 효과·승패 판정 |
 | `StageNN_Name` | 해당 맵의 지형·조명·장애물·보트·경기 카메라·입력 rig·경기 상태 | 맵별로 복사한 공통 HUD, 중복 EventSystem·계정 세션 |
 
 경기 씬은 `RaceStageRoot`를 루트 오브젝트에 두고 `RaceSession`, 두 팀 보트·추적 카메라,
@@ -156,6 +159,12 @@ Sandbox 씬은 제품 빌드에서 제외한다. 파일 삭제와 빌드 제외�
 
 ## 작업 전후 필수 확인
 
+공통 설정은 `NodleihiUIRoot`의 `FrontendSettingsView` 하나를 사용한다. 시작부터 맵 선택까지와
+경기 화면에 원형 톱니 버튼을 표시하고, 제품 설정 항목은 소리·실제 카메라 장치·게임 종료다.
+개발용 키보드 테스트는 맵의 기본 Play로 진입한다. 설정 창에 테스트 입력을 추가하지 않는다.
+카메라 선택은 `CameraDevicePreference`를 통해 기존 캡처 소유자에 전달하며 HUD에서 웹캠을 새로 열지 않는다.
+설정의 적용·검증은 [공통 설정 안내](unity-frontend-settings.md)를 따른다. 시작 영상 교체 시 `TitleCornerPatch`도 확인한다.
+
 씬별 담당 작업을 기준으로 나누고, 공통 `Frontend`·HUD 프리팹·입력 계약 변경은 관련 담당자와
 변경 범위를 먼저 맞춘다. 맵마다 UI를 복사해 수정하거나 다른 팀원의 미커밋 변경을 초기화하지 않는다.
 씬 경로·참조·설정 데이터가 바뀌면 코드만 제출하지 말고 `.meta`, 카탈로그, 빌드 목록,
@@ -172,9 +181,17 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 - Git diff에 동적 폰트 캐시·검토용 캡처·빌드 결과 등 자동 생성물이 섞이지 않았는지 확인한다.
   검사 결과는 기존 `Artifacts/`, `Builds/` 등 ignored 출력 경로에 둔다.
 
-현재 남은 연결은 서버 맵·캐릭터 콘텐츠 매핑, 아이템 효과, 악어 장애물의 제품 연결이다.
+현재 남은 연결은 서버 맵·캐릭터 콘텐츠 매핑과 아이템 효과다.
 실카메라 4인 플레이와 배포 Windows 빌드의 검증은 별도로 수행한다.
-악어 `.unitypackage`에는 이전 공통 보트 코드가 들어 있으므로 전체 Import로 최신 코드를 덮어쓰지 않는다.
+악어 장애물은 `Stage01_River`에 배치된 `Prefabs/Obstacles/CrocodileObstacle` 인스턴스와
+`Race | stage root`의 `crocodile` 참조로 연결되어 있다. 위치는 씬에 저장된 값이 기준이며
+`place-crocodile <코스 m>` 자동화 명령(또는 `StagePromotion.PlaceCrocodile`)이 강 중앙 수면에 놓고
+`promote-scenes`가 참조를 다시 맺는다. `hazard-report`는 통나무·아이템·체크포인트·부스터·악어의
+코스 거리를 나열하므로 다른 요소와 겹치지 않게 둔다. 현재 배치는 코스 100 m(통나무 2 80.6 m와
+통나무 3 116.3 m 사이, 등장 거리 18 m·포획 4 m가 모두 그 사이에 든다)다. 패키지가 권장한 180 m는
+부스트 패드 172 m·194.7 m 사이라 쓰지 않았다. 책임 구조와 요청 규칙은 Nodleihi README에 있다.
+146 악어 `.unitypackage`(`Art/Characters/CrocodileObstacle`)에는 이전 공통 보트 코드가 들어 있으므로
+전체 Import로 최신 코드를 덮어쓰지 않는다. 필요한 에셋은 이미 `Art/Obstacles/Crocodile`에 있다.
 
 ## 자동 Play 진입 변경의 검증 범위
 
@@ -190,3 +207,70 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 - 순위 HUD 후속을 포함한 Bootstrap → 결과 → 다시하기 3회 검사 247개와 MotionSignal 78개 통과.
 
 이 결과는 가짜 입력 기반의 Editor 검사다. 실제 웹캠과 Windows 플레이어 실행 결과로 간주하지 않는다.
+
+## 악어 장애물 통합의 검증 범위
+
+2026-11-04, Unity 6000.6.7f1 Editor에서 다음을 확인했다(203).
+
+- `hazard-report` → `place-crocodile 100`으로 `Stage01_River`에 프리팹 인스턴스를 두고 스테이지 루트
+  `crocodile` 참조를 맺었다. 씬 diff는 프리팹 인스턴스·참조·씬 루트 항목뿐이다.
+- Bootstrap → 결과 → 다시하기 3회 스모크 276개 통과. 악어 항목: 두 팀 각각 잡힘·탈출(6/6),
+  좌석별 `CrocClap` 요청 응답 18회, 잡힌 동안 가짜 스트로크를 받아도 이동 0.00 m, 한 팀의 탈출이
+  다른 팀의 잡힘을 풀지 않음, 보트 잡힘 상태와 챌린지 상태 일치, 공통 HUD 잡힘 알림 유지,
+  공유 악어 모델 하나, 경기 종료 후 잡힌 보트 없음, 다시하기 후 숨김·Idle.
+- 기존 항목(통나무 숙이기 요청, 아이템 상자, 순위·아이템 슬롯 표시 정책, 리스너·카메라·EventSystem 수,
+  조명 복구, 선택으로 복귀)은 그대로 통과했다.
+- 맵 기본 Play(`stage-playtest`) 검증 통과: 공통 HUD, 오프라인 키보드 입력, 두 보트 이동, 리스너 하나.
+- MotionSignal 102개 통과(`CrocodileChallenge` 상태·요청·박수 합산과 개발 제스처 키의 요청 코드 응답 포함).
+- Editor 로그에 컴파일 오류·예외 없음(Unity AI Assistant 모델 조회 실패 로그는 프로젝트 코드와 무관).
+
+리뷰 후속으로 실제 카메라 판정의 박수 회차를 요청 시작 시점과 비교해 같은 동작의 중복 집계를 막았다.
+MotionSignal 112개에는 한 번의 박수·반복 요청·네 좌석·인식 복구를 합성 관절 데이터로 검증하는 항목이 포함된다.
+동일 씬의 보트 재시작은 `Restarted` 이벤트로 해당 팀의 악어 상태·요청·통과 충돌을 초기화한다.
+등장 곡선과 물결 연출은 CrocodilePresenter의 Inspector에서, 물보라는 프리팹의 ParticleSystem에서 조절한다.
+물결·물보라의 `CrocodileSplash` 재질은 프리팹이 직접 참조하며 런타임 셰이더 검색을 사용하지 않는다.
+일시 알림 시간은 CrocodileEncounter의 `noticeSeconds`로 조절한다. 잡힘 안내는 탈출할 때까지 유지된다.
+
+최신 develop `dad7148` 병합 후, 로그인 없는 시작·공통 설정·콤보 MAX·SOS·카메라 구분선을 유지한
+Bootstrap → 결과 → 다시하기 3회 검사 278개, 공통 설정 검사 8개, 콤보 HUD 검사 50개가 통과했다.
+HUD 프리팹·디자인 설정과 계정 없는 시작 코드는 develop 원본을 유지한다.
+추가 집중 검사에서 네 좌석의 요청 응답·잡힘 중 수면/콤보 부스터와 SOS 차단·취소 요청 재발행을 확인했다.
+탈출 후 또는 잡힘 중 보트 재시작은 해당 팀만 초기화한다. Editor 스크립트 재로딩에서도 이 연결이 유지되도록
+재시작·리스폰 콜백을 OnEnable에서 준비하고 동일 대상에서 구독을 해제한다.
+
+추가 develop `05b07ab`의 카메라 인트로 병합 후에는 준비·출발 집중 검사 148개가 통과했다.
+`noddsay > Product > Run Frontend Preparation Smoke (Bootstrap)` 또는 파일 명령 `flow-preparation`은
+기존 전체 스모크의 계정 없는 시작·튜토리얼·인식 소실 복귀·자동 출발·첫 입력과 HUD 표시를 검사한다.
+결과는 `Artifacts/Frontend195/preparation-smoke.txt`이며 전체 3회 경기 보고서와 분리한다.
+Editor의 누락 CanvasGroup 참조는 TryGetComponent로 보완했고 UI 프리팹·디자인 설정은 그대로 유지했다.
+같은 병합본에서 등록된 맵의 직접 Play도 검사해 공통 HUD·두 팀 이동·단일 입력/리스너/EventSystem을 확인했다.
+Windows 추가 빌드는 셰이더 컴파일 장기 소요로 중단했으며 성공 결과로 간주하지 않는다.
+
+실행하지 못한 것: 실제 웹캠 4인 `CrocClap` 인식, Windows 플레이어 빌드·실행.
+
+## 콤보 HUD 후속 작업
+
+콤보 판정은 `RaceSession`과 `KeyboardRowingBoat`, 수치는 `GameRules.asset`, 디자인은 `Settings/UI/RaceActions.asset`에서 관리한다.
+새 맵도 공통 HUD를 재사용한다. [콤보 HUD 안내](unity-combo-hud.md)의 집중 검사와 등록된 맵의 직접 Play를 확인한다.
+
+## 시작 인사와 자동 복귀
+
+카메라 인식이 끝나면 1팀 클로즈업·두 캐릭터의 손 인사 → 2팀으로 이동·손 인사 → 두 팀 전체 샷으로
+뒤로 이동 → 기존 카메라 회전·분할 → 신호등 3·2·1 → START 순서다. 팀 위치와 얼굴 위치는 실제
+`RaceStageRoot`의 두 보트와 `RaftCrew` 좌석에서 읽는다. 인사 중에는 확인용 웹캠 UI를 가린다.
+도중 인식 소실이나 화면 이동은 인사·카메라 소유권·카운트다운을 취소한다.
+연출 시간·거리·FOV는 `Settings/UI/RaceIntro.asset`에서 조절한다.
+등록된 맵의 직접 Play도 같은 신호등 카운트다운을 거친다.
+
+`RaceSession`은 경기 중 각 팀이 같은 코스 거리 구간에 머문 시간을 따로 잰다.
+기본은 3m 구간에서 10초이며, 제자리 회전·작은 왕복으로는 초기화되지 않는다. 구간을 벗어나거나
+이미 리스폰한 경우에는 다시 측정한다. 준비·완주·SOS 복귀 중에는 자동 복귀가 발동하지 않는다.
+시간이 차면 기존 안전 복귀 경로로 강 중앙에 재배치하고 1.5초 깜빡인 뒤 입력을 다시 허용한다.
+두 팀의 복귀 위치가 겹치면 뒤쪽 중앙의 빈 공간을 사용한다. 코스의 급류·낙하 안전 위치와
+체크포인트 규칙을 유지하며 진행도를 앞당기지 않는다. 미해결 악어 잡힘도 복귀 이벤트로 정리한다.
+수동 SOS 횟수와 20초 쿨타임은 소모하거나 초기화하지 않는다.
+시간·거리·깜빡임 길이는 `Settings/GameRules.asset`의 Automatic recovery 설정을 사용한다.
+
+확인 메뉴: `noddsay > Product > Review Automatic Stuck Recovery`,
+`Review Race Start Signal`, `Review Responsive Race HUD`.
+실제 카메라 인식과 배포 Windows 플레이어 검증은 별도다.

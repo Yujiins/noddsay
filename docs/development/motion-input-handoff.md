@@ -12,6 +12,26 @@
 
 WebSocket·JSON·포트·재접속 프로그램은 사용하지 않는다. sequence는 로그용이다.
 
+## 스마일 셔터 연결
+
+웃음 판정은 AI 모듈이 제공한다. 기존 몸 동작용 `IMotionSource` 계약은 바꾸지 않는다.
+같은 소스 컴포넌트가 선택 확장인 `Noddsay.Motion.ISmileSource`를 구현하고,
+Unity 메인 스레드에서 `SmileDetected(new SmileEvent(playerSlot, confidence))` 이벤트를 전달하면 된다.
+`playerSlot`은 기존과 같은 1~4, `confidence`는 0~1이다.
+별도 어댑터를 쓰면 공통 UI 루트의 `SmileShutterRecorder.ReportSmile(playerSlot, confidence)`을 호출할 수도 있다.
+현재 `CameraMotionSource`에는 웃음 판정이 없으며, 이 확장은 AI팀의 감지 신호 연결을 위한 수신부다.
+
+녹화기는 `VisionCameraFeed`의 기존 공유 영상을 이용하며 웹캠을 추가로 열지 않는다.
+기본값은 8fps, 최대 480px, 감지 전 1초 + 후 1.5초, 촬영 간격 8초, 경기당 최대 4개다.
+`Assets/_Project/Settings/UI/SmileShutter.asset`에서 조절한다.
+웃음 신호·영상이 없으면 영상을 만들어내지 않고 결과 화면에 빈 상태를 표시한다.
+결과 화면에서는 움짤을 반복 재생하고 GIF로 저장한다. 기존 체크포인트 사진도 함께 넘겨볼 수 있다.
+저장 위치는 `Application.persistentDataPath/NodleihiMemories`이며, 내보내지 않은 데이터는
+메모리에만 유지하고 결과 화면을 나갈 때 해제한다. 자동 업로드는 하지 않는다.
+
+Editor 메뉴 `noddsay > Product > Review Result and Smile Shutter`는 합성 미리보기와 웃음 이벤트로
+녹화·재생·GIF 내보내기·해제를 검사한다. 실제 4인 웹캠의 웃음 감지 정확도 검증과 구분한다.
+
 ## 게임에서 사용하는 함수
 
 ```csharp

@@ -13,7 +13,7 @@ namespace Noddsay.Gameplay
     /// It composes the authored boats, input rig and obstacles; it never duplicates their physics.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-120)]
-    public sealed class RaceSession : MonoBehaviour
+    public sealed partial class RaceSession : MonoBehaviour
     {
         [SerializeField] private RaceStageRoot stage;
         [SerializeField, Tooltip("Shared rules asset: second-team grace, time limit and SOS prompt timing.")]
@@ -29,9 +29,50 @@ namespace Noddsay.Gameplay
         private readonly float[] stuckSince = { -1f, -1f };
         private float startedAt = -1f, frozenElapsed;
         private bool subscribed;
+        private readonly RowingCombo[] combos = new RowingCombo[VisionPlayerState.TeamCount];
+        private readonly KeyboardRowingBoat[] comboBoats = new KeyboardRowingBoat[VisionPlayerState.TeamCount];
+        private readonly float[] comboRespawnAt = new float[VisionPlayerState.TeamCount];
+        public int ComboCapacity => rules ? rules.ComboCapacity : 1;
+        public int ComboCount(int team) => team >= 0 && team < combos.Length ? combos[team]?.Count ?? 0 : 0;
+        private void ResetCombos()
+        {
+            for (int t = 0; t < combos.Length; t++)
+            {
+                if (comboBoats[t]) comboBoats[t].StrokeAccepted -= OnAcceptedStroke;
+                comboBoats[t] = stage ? stage.Boat(t) : null;
+                combos[t] = rules ? new RowingCombo(rules.ComboCapacity, rules.ComboPairWindowSeconds) : null;
+                if (!comboBoats[t]) continue;
+                comboRespawnAt[t] = comboBoats[t].LastRespawnTime;
+                comboBoats[t].StrokeAccepted += OnAcceptedStroke;
+            }
+        }
+        private void OnAcceptedStroke(KeyboardRowingBoat boat, KeyboardRowingBoat.OarSide side, KeyboardRowingBoat.StrokeDirection direction)
+        {
+            if (!IsRacing || !rules) return;
+            int team = Array.IndexOf(comboBoats, boat);
+            if (team < 0 || combos[team] == null) return;
+            var combo = combos[team];
+            if (boat.IsComboBoostActive) { combo.ClearPending(); return; }
+            if (comboRespawnAt[team] != boat.LastRespawnTime) { combo.Reset(); comboRespawnAt[team] = boat.LastRespawnTime; }
+            if (combo.Accept(side == KeyboardRowingBoat.OarSide.Left ? 0 : 1, direction == KeyboardRowingBoat.StrokeDirection.Forward, Time.time)
+                && boat.TryStartComboBoost(rules.ComboBoostSpeedMultiplier, rules.ComboBoostDurationSeconds)) combo.Reset();
+        }
+        private void TickCombo(int team, KeyboardRowingBoat boat)
+        {
+            var combo = combos[team]; if (combo == null) return;
+            if (comboRespawnAt[team] != boat.LastRespawnTime || boat.HasFinished)
+            { combo.Reset(); comboRespawnAt[team] = boat.LastRespawnTime; return; }
+            // Pause pairing across stun, gesture requests and lost tracking; never join stale strokes.
+            var router = Router;
+            bool ready = router != null && router.IsPlayerSignalLive(router.Player(team * 2)) && router.IsPlayerSignalLive(router.Player(team * 2 + 1));
+            if (boat.IsStunned || boat.IsEscapeHeld || !ready || (stage.Passage && stage.Passage.IsPassing(team))) combo.ClearPending();
+            else combo.Tick(Time.time);
+        }
 
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
+        /// <summary>The shared rules asset of this race (null in a bare stage).</summary>
+        public GameRules Rules => rules;
         public bool IsRacing => State == RaceState.Racing;
         /// <summary>Latched after either boat accepts its first stroke in this race; preparation and recognition do not count.</summary>
         public bool HasAppliedStroke { get; private set; }
@@ -57,10 +98,31 @@ namespace Noddsay.Gameplay
         private void Awake()
         {
             if (stage == null) stage = GetComponent<RaceStageRoot>();
+            ApplyEmergencyRules();
         }
 
-        private void OnEnable() => Subscribe();
-        private void OnDisable() { Unsubscribe(); CancelEscapePrompts(); }
+        private void ApplyEmergencyRules()
+        {
+            if (!stage || !rules) return;
+            for (int team = 0; team < VisionPlayerState.TeamCount; team++)
+            {
+                var boat = stage.Boat(team);
+                if (boat) boat.ConfigureEmergencyReset(rules);
+            }
+        }
+
+        private void OnEnable()
+        {
+            Subscribe();
+            foreach (var boat in comboBoats)
+                if (boat) { boat.StrokeAccepted -= OnAcceptedStroke; boat.StrokeAccepted += OnAcceptedStroke; }
+        }
+        private void OnDisable()
+        {
+            Unsubscribe(); CancelEscapePrompts();
+            ClearRecoveryTimers();
+            foreach (var boat in comboBoats) if (boat) boat.StrokeAccepted -= OnAcceptedStroke;
+        }
 
         private void Subscribe()
         {
@@ -80,8 +142,11 @@ namespace Noddsay.Gameplay
         /// <summary>Preparation: rafts parked at the start line, motion requests allowed, no stroke reaches a boat.</summary>
         public void Hold()
         {
+            ApplyEmergencyRules();
             Subscribe();
             CancelEscapePrompts();
+            ResetCombos();
+            ClearRecoveryTimers();
             State = RaceState.Holding;
             HasAppliedStroke = false;
             frozenElapsed = 0f; startedAt = -1f;
@@ -102,6 +167,7 @@ namespace Noddsay.Gameplay
         public bool Begin()
         {
             if (State != RaceState.Holding || stage == null || !stage.IsComplete) return false;
+            ApplyEmergencyRules();
             Subscribe();
             for (int team = 0; team < VisionPlayerState.TeamCount; team++)
             {
@@ -112,13 +178,16 @@ namespace Noddsay.Gameplay
                 lastStrokeTotals[team] = boat.LeftStrokes + boat.RightStrokes;
                 lastStrokeAt[team] = -100f; escapeRetryAt[team] = 0f;
                 stuckSince[team] = -1f;
+                ResetRecoveryTimer(team, boat);
             }
             finishTimes[0] = finishTimes[1] = -1f;
             if (Router != null) Router.SetRound(RoundState.Start);
             if (stage.Driver != null) stage.Driver.StrokesEnabled = true;
+            ResetCombos();
             startedAt = Time.time;
             HasAppliedStroke = false;
             State = RaceState.Racing;
+            if (stage.CameraSource) stage.CameraSource.BeginHighlight(); // 웃음 하이라이트 담기 시작(카메라 입력일 때만 실제로 담김)
             return true;
         }
 
@@ -126,6 +195,7 @@ namespace Noddsay.Gameplay
         public void Abort()
         {
             if (State == RaceState.Idle) return;
+            if (stage.CameraSource) stage.CameraSource.CancelHighlight();
             frozenElapsed = State == RaceState.Racing ? Time.time - startedAt : 0f;
             Hold();
         }
@@ -137,8 +207,16 @@ namespace Noddsay.Gameplay
             if (State != RaceState.Racing || boat == null) return false;
             CancelEscapePrompt(team);
             bool ok = boat.TryEscape();
-            Notice?.Invoke(team, ok ? "SOS · 트랙으로 복귀!" : boat.EscapeCooldownRemaining > 0f ? "SOS 준비 중… " + Mathf.CeilToInt(boat.EscapeCooldownRemaining) + "초" : "지금은 탈출할 수 없어요");
+            ShowEscapeNotice(team, boat, ok);
             return ok;
+        }
+
+        private void ShowEscapeNotice(int team, KeyboardRowingBoat boat, bool succeeded)
+        {
+            Notice?.Invoke(team, succeeded ? "SOS · 중앙으로 복귀!"
+                : boat && boat.EscapeCooldownRemaining > 0f
+                    ? "SOS 재사용까지 " + Mathf.CeilToInt(boat.EscapeCooldownRemaining) + "초"
+                    : "지금은 탈출할 수 없어요");
         }
 
         private void Update()
@@ -162,7 +240,9 @@ namespace Noddsay.Gameplay
                     CancelEscapePrompt(team);
                     Notice?.Invoke(team, "도착!");
                 }
+                TickCombo(team, boat);
                 MeasureTogether(team);
+                UpdateAutomaticRecovery(team, boat);
                 UpdateEscapePrompt(team, boat);
             }
             if (RaceOutcome.IsOver(finishTimes, elapsed, SecondTeamGraceSeconds, TimeLimitSeconds)) End(elapsed);
@@ -179,6 +259,7 @@ namespace Noddsay.Gameplay
                 var boat = stage.Boat(team);
                 if (boat != null) SetHeld(boat, true);
             }
+            if (stage.CameraSource) stage.CameraSource.EndHighlight(); // 팀별 웃음 하이라이트(최대 10초씩)를 골라 둔다 → CameraSource.LastHighlights
             Finished?.Invoke(this);
         }
 
@@ -199,18 +280,26 @@ namespace Noddsay.Gameplay
         private void UpdateEscapePrompt(int team, KeyboardRowingBoat boat)
         {
             var router = Router;
-            if (router == null || !router.HasSource) return;
+            if (router == null) return;
+            // Source/round changes cancel requests without expiration or gesture callbacks.
+            // Do not keep waiting on a discarded id; require a fresh stuck interval before retrying.
+            if (escapeRequests[team] > 0 && !router.IsRequestPending(escapeRequests[team]))
+            {
+                escapeRequests[team] = 0;
+                stuckSince[team] = -1f;
+            }
+            if (!router.HasSource) return;
             float promptAfter = rules != null ? rules.StuckSecondsBeforeEscapePrompt : 2.5f;
             bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
-            bool wedged = finishTimes[team] < 0f && boat.IsAfloat && !boat.IsAirborne && !boat.IsStunned && !passing
-                && boat.EscapeCooldownRemaining <= 0f && boat.Speed < stuckSpeed
+            bool wedged = finishTimes[team] < 0f && boat.CanEscape && boat.IsAfloat && !boat.IsStunned && !passing
+                && boat.Speed < stuckSpeed
                 && Time.time - lastStrokeAt[team] <= promptAfter;
             if (!wedged) stuckSince[team] = -1f;
             else if (stuckSince[team] < 0f) stuckSince[team] = Time.time;
             if (escapeRequests[team] > 0) return; // waiting for the gesture or the window to expire
             if (!wedged || Time.time - stuckSince[team] < promptAfter || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
             int id = router.AllocateRequestId();
-            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 4f) * 1000f);
+            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 6f) * 1000f);
             bool accepted = router.Request(new MotionRequest { requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { MotionCode.EscapeX }, windowMs = window });
             if (accepted) { escapeRequests[team] = id; Notice?.Invoke(team, "배가 걸렸어요 · 둘이 함께 X!"); }
             else escapeRetryAt[team] = Time.time + 1f;
@@ -225,7 +314,7 @@ namespace Noddsay.Gameplay
                 escapeRequests[team] = 0;
                 var boat = stage.Boat(team);
                 bool ok = State == RaceState.Racing && boat != null && boat.TryEscape();
-                Notice?.Invoke(team, ok ? "SOS · 트랙으로 복귀!" : "SOS 준비 중…");
+                ShowEscapeNotice(team, boat, ok);
                 escapeRetryAt[team] = Time.time + 2f;
             }
         }
@@ -249,7 +338,7 @@ namespace Noddsay.Gameplay
         {
             var body = boat.Body;
             if (held && !body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
-            body.isKinematic = held;
+            body.isKinematic = held || boat.CourseMotor != null;
             boat.enabled = !held;
         }
     }

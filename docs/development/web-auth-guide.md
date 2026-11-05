@@ -23,11 +23,11 @@ Google Cloud → Google Auth Platform → Clients → Create client → **Web ap
 
 1. `GET /api/v1/web/auth/session`으로 시작한다. 미로그인도 200이며 `status=ANONYMOUS`, CSRF 값과 10분 익명 쿠키를 발급한다.
 2. 모든 웹 POST는 같은 origin에서 `X-CSRF-Token`과 쿠키를 보낸다. 브라우저가 Origin을 설정한다. JSON 본문에는 `Content-Type: application/json`을 사용한다.
-3. 이메일 가입은 `/web/auth/register`, 로그인은 `/web/auth/login`. 웹 가입은 즉시 로그인한다. 기존 `/auth/register`는 가입만 하는 종전 계약을 유지한다.
+3. [회원가입 이메일 인증](signup-email-verification.md)에서 받은 `signupToken`을 이메일·비밀번호·표시 이름과 함께 `/web/auth/register`로 보낸다. 웹 가입은 즉시 로그인한다. `/auth/register`도 같은 증표가 필요하며 로그인은 별도다. 기존 계정은 `/web/auth/login`으로 그대로 로그인한다.
 4. 성공 응답의 csrfToken으로 메모리 값을 교체한다. 로그인 시 세션 쿠키와 CSRF가 회전한다. 새로고침 후 session을 다시 조회한다. 쿠키를 JS에서 읽지 않는다.
-5. Google은 `/web/auth/google/start`에 `{"purpose":"LOGIN"}`을 POST하고 authorizationUrl로 현재 창을 이동한다. 완료 시 고정 경로 `/auth/google/complete`로 303 이동한다. 이 페이지는 웹 담당자가 만들고 session을 조회한다.
+5. Google은 `/web/auth/google/start`에 `{"purpose":"LOGIN"}`을 POST하고 authorizationUrl로 현재 창을 이동한다. 성공 시 고정 경로 `/auth/google/complete`로 303 이동하고 완료 페이지에서 session을 조회한다. 콜백 실패는 `/auth/google/complete?error=서버_오류_코드`로 303 이동하며 페이지는 오류 안내를 우선 표시한다.
 6. `REGISTRATION_REQUIRED`이면 registrationEmail을 보여주고 `/web/auth/google/register`에 `{"displayName":"플레이어"}`를 POST한다. Google ID·가입 티켓·Google 토큰을 브라우저가 보관하거나 전달하지 않는다.
-7. 같은 이메일은 자동 연결하지 않는다. `GOOGLE_ACCOUNT_LINK_REQUIRED`이면 이메일 로그인 후 Google start의 purpose=LINK로 다시 인증하고 `/web/auth/google/link`에 기존 계정 비밀번호를 POST한다.
+7. 같은 이메일은 자동 연결하지 않는다. LOGIN 콜백에서 검증된 Google subject가 미연결이고 같은 이메일 계정이 있으면 가입 대기를 만들지 않고 `?error=GOOGLE_ACCOUNT_LINK_REQUIRED`로 이동한다. 이미 연결된 subject는 이메일 중복 검사보다 먼저 정상 로그인한다. 계정 연결은 이메일 로그인 후 Google start의 purpose=LINK로 다시 인증하고 `/web/auth/google/link`에 기존 계정 비밀번호를 POST한다. 콜백 이후 다른 창에서 이메일 가입이 완료될 수 있으므로 `/web/auth/google/register`의 JSON 409 중복 검사도 유지한다.
 8. `/web/auth/logout`은 웹 세션·진행 중인 OAuth를 무효화한다. 이후 session 조회로 익명 컨텍스트를 얻는다. 계정 전환은 먼저 로그아웃한다.
 
 ```javascript
@@ -37,9 +37,27 @@ const response = await fetch('/api/v1/web/auth/login', {
   headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrfToken },
   body: JSON.stringify({ email, password })
 });
-// 실패 응답은 표준 ApiError로 처리한다.
+// fetch로 호출하는 일반 API의 실패 응답은 표준 ApiError로 처리한다.
 if (response.ok) session = await response.json();
 ```
+
+## Google 콜백 오류 — S15P31A206-204
+
+브라우저가 방문하는 `GET /api/v1/web/auth/google/callback`에만 실패 리다이렉트를 적용한다. Google 시작·가입·연결과 이메일 로그인 등 일반 API는 기존 JSON 상태 코드·ApiError 계약을 유지한다. 시작 단계의 `GOOGLE_WEB_NOT_CONFIGURED`도 JSON 503이다.
+
+| 완료 페이지의 `error` | 처리 |
+| --- | --- |
+| `GOOGLE_ACCOUNT_LINK_REQUIRED` | 같은 이메일 계정 안내 및 이메일 로그인으로 복귀. 가입 대기 상태 없음 |
+| `GOOGLE_LOGIN_CANCELLED` | 인증 취소 안내. 새 Google 로그인을 시작 |
+| `GOOGLE_FLOW_EXPIRED` | state 누락·잘못된 값·만료·재사용·다른 브라우저·이전 시도 또는 브라우저 세션 누락·만료. 새로 시작 |
+| `GOOGLE_WEB_NOT_CONFIGURED` | 시작 후 콜백 처리 시 웹 Google 설정이 없는 경우 |
+| `GOOGLE_AUTH_INVALID`, `GOOGLE_EMAIL_UNAVAILABLE`, `GOOGLE_UNAVAILABLE` | Google 검증/통신 실패. 일반 실패 안내와 재시작 제공 |
+| `GOOGLE_IDENTITY_ALREADY_LINKED`, `GOOGLE_ACCOUNT_MISMATCH`, `ACCOUNT_DISABLED`, `ALREADY_AUTHENTICATED`, `WEB_REQUEST_FORBIDDEN` | 서버의 계정·연결·요청 검사 실패. 알 수 없는 코드는 일반 실패 문구로 처리 |
+| `RATE_LIMITED`, `SERVICE_UNAVAILABLE` | 요청 제한 또는 DB/트랜잭션 실패. 잠시 후 재시도. 요청 제한은 Retry-After 헤더 유지 |
+
+Location은 설정된 `WEB_ORIGIN`의 완료 경로로 고정한다. 전달받은 return URL이나 Google 오류 원문을 반영하지 않고 서버 오류 코드만 인코딩한다. state/브라우저 검증을 통과한 시도는 Google 교환 전에 소비하며, 실패하더라도 재사용할 수 없다. 잘못된/오래된 콜백으로 새 시도나 이미 생성된 가입 대기를 지우지 않는다.
+
+Postman에서 콜백을 검사할 때 자동 리다이렉트를 끄고 HTTP 303과 Location을 확인한다. `/web/auth/session`으로 중복 계정 거부 후 `ANONYMOUS`와 `registrationEmail=null`도 확인한다. 실제 Google 인증에는 정상 브라우저 쿠키와 state가 필요하며 콜백 URL만 복사해 재사용할 수 없다.
 
 ## 세션·보안 계약
 
@@ -48,7 +66,7 @@ if (response.ok) session = await response.json();
 - 쿠키는 `/web/**`에서만 인증 수단이다. 게임 API는 기존 Bearer 토큰이 필요하다. Authorization 헤더로 웹 인증을 우회할 수 없다.
 - Google 시도 5분, 가입/연결 증명은 최대 10분 및 현재 컨텍스트 만료까지다. state·nonce·PKCE·고정 callback을 검증한다. 콜백은 일회용이며 새 시작·로그아웃·로그인 회전 뒤 늦은 응답을 반영하지 않는다.
 - purpose=REAUTHENTICATE는 현재 계정에 연결된 Google subject만 허용한다. googleVerifiedAt은 **새 OAuth 교환을 확인한 시각**이다. Google SSO가 유지되면 비밀번호 재입력을 강제하지 않는다. 탈퇴 시 증명의 유효기간·소비 정책은 S15P31A206-199에서 정한다.
-- 완료 URL에는 인증 코드·Access/Refresh 토큰이 없다. 콜백 오류는 표준 JSON 4xx/503이며 재시작이 필요하다. 응답은 no-store, no-referrer다.
+- 완료 URL에는 인증 코드·Access/Refresh 토큰이 없다. 콜백에서 처리하는 인증·요청 제한·DB 오류는 303과 오류 코드로 전달하며 재시작이 필요하다. 응답은 no-store, no-referrer다. 프록시·서블릿 컨테이너에서 요청 자체를 거부한 오류는 이 리다이렉트 계약 밖이다.
 - POST는 16 KiB 제한 및 기존 IP별 인증 제한을 적용한다. GET session/callback도 동일 제한을 적용한다. session을 매 프레임 조회하지 않는다.
 
 ## 운영 인계와 검증 경계
@@ -59,6 +77,15 @@ if (response.ok) session = await response.json();
 - 자동 검증은 모의 Google 응답과 로컬 PostgreSQL/HTTP다. 실제 Web OAuth 설정, 운영 HTTPS/SameSite, 완료 화면 및 Windows 실행 통합은 별도 검증한다. 자동 테스트 통과를 실제 Google 운영 인증 완료로 표시하지 않는다.
 
 근거: [Google Web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html). Web OAuth와 Unity 앱 인증 인계를 분리하는 것은 이 프로젝트의 설계다.
+
+## 검증 기록 — 2026-11-04 (S15P31A206-204)
+
+- Java 21.0.13 / 별도 로컬 PostgreSQL 16.14 테스트 DB에서 `mvnw.cmd -B -o -Pintegration verify`: 단위 15개·HTTP/DB 통합 55개 통과, 실패·건너뜀 없음. 운영 DB는 사용하지 않았다.
+- 동일 이메일의 콜백 단계 거부와 가입 대기 없음, 콜백 이후 이메일 가입 충돌, 취소·만료·세션 누락·다른 브라우저·재사용·늦은 응답·Google 오류를 검사했다. 기존 이메일/Google/Unity Bearer 인증·앱 인계 회귀 검사를 포함한다.
+- 요청 제한 콜백의 303/Retry-After와 일반 session API의 JSON 429, DB/트랜잭션 오류의 원문 비노출을 단위 검사했다. DB 스키마 변경은 없다.
+- OpenAPI 31개 작업·89개 예제·14개 잘못된 입력·59개 로컬 문서 링크 및 `git diff --check` 통과.
+- 웹 저장소 develop `d7ab904`의 `GoogleCompletePage`를 Vite/React 서버 렌더링으로 검사했다. 요청된 오류 4종과 알 수 없는 코드의 일반 실패 안내, 로그인 복귀 링크, 가입 폼 비노출을 확인했다. 웹 소스 변경은 없다.
+- 실제 Google 계정 OAuth, 운영 HTTPS/SameSite 브라우저 및 PostgreSQL 18.6/Docker 검증은 수행하지 않았다. 서버 렌더링 검사를 실제 브라우저 통합 완료로 간주하지 않는다.
 
 ## 검증 기록 — 2026-11-02
 

@@ -30,10 +30,97 @@ internal static class Program
     private static MotionRequest Request(int id, int slot = 1, Team team = Team.A, int ms = 3000) => new MotionRequest { requestId = id, playerSlot = slot, team = team, windowMs = ms, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } };
     private static int Main()
     {
-        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); }
+        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;
+    }
+    private static void Crocodile()
+    {
+        var c = new CrocodileChallenge(3);
+        Check(c.Required == 3 && c.State(0) == CrocodileTeamState.Idle && !c.IsHeld(1) && c.Claps(0) == 0, "fresh challenge: both teams idle with no claps");
+        Check(new CrocodileChallenge(0).Required == 1, "required claps never drop below one");
+        Check(c.Hold(0) && !c.Hold(0) && c.IsHeld(0) && c.State(1) == CrocodileTeamState.Idle, "holding a team once leaves the other team idle");
+        Check(c.NeedsRequest(0, 0) && c.NeedsRequest(0, 1) && !c.NeedsRequest(1, 0), "a held team needs one request per seat");
+        c.SetRequest(0, 0, 11); c.SetRequest(0, 1, 12);
+        Check(!c.NeedsRequest(0, 0) && c.Request(0, 1) == 12, "pending requests are remembered per seat");
+        Check(c.Accept(11, MotionCode.Bow, 1) == -1 && c.Claps(0) == 0 && c.Request(0, 0) == 11, "another motion code does not count and keeps the request");
+        Check(c.Accept(11, MotionCode.CrocClap, 2) == -1 && c.Request(0, 0) == 11, "a result from the wrong seat is refused");
+        Check(c.Accept(99, MotionCode.CrocClap, 1) == -1 && c.Accept(0, MotionCode.CrocClap, 1) == -1, "unknown or empty request ids never count");
+        Check(c.Accept(11, MotionCode.CrocClap, 1) == 0 && c.Claps(0) == 1 && c.Request(0, 0) == 0 && c.NeedsRequest(0, 0), "an accepted clap counts once and frees the seat for the next request");
+        Check(c.Accept(11, MotionCode.CrocClap, 1) == -1 && c.Claps(0) == 1, "a duplicate result for a consumed request is ignored");
+        Check(c.Expire(12, out int team, out int seat) && team == 0 && seat == 1 && c.NeedsRequest(0, 1) && !c.Expire(12, out _, out _), "an expired request frees its seat exactly once");
+        c.SetRequest(0, 0, 13); c.SetRequest(0, 1, 14);
+        Check(c.Accept(14, MotionCode.CrocClap, 2) == 0 && !c.IsComplete(0) && c.Accept(13, MotionCode.CrocClap, 1) == 0 && c.IsComplete(0) && !c.NeedsRequest(0, 0) && !c.NeedsRequest(0, 1), "claps of both seats add up to the team total and stop the requests");
+        Check(c.Release(0) && c.State(0) == CrocodileTeamState.Escaped && !c.Release(0) && !c.Hold(0), "an escaped team is neither released twice nor caught again");
+        c.Hold(1); c.SetRequest(1, 0, 21); c.SetRequest(1, 1, 22);
+        Check(c.Accept(21, MotionCode.CrocClap, 3) == 1 && c.Claps(1) == 1 && c.State(0) == CrocodileTeamState.Escaped && c.Claps(0) == 3, "team B progresses on its own slots without touching team A");
+        Check(c.Accept(22, MotionCode.CrocClap, 1) == -1 && c.Request(1, 1) == 22, "team A's seat cannot answer team B's request");
+        Check(CrocodileChallenge.SeatSlot(0, 0) == 1 && CrocodileChallenge.SeatSlot(0, 1) == 2 && CrocodileChallenge.SeatSlot(1, 0) == 3 && CrocodileChallenge.SeatSlot(1, 1) == 4, "seat slots follow the contract (1P-2P team A, 3P-4P team B)");
+        c.Reset(1);
+        Check(c.State(1) == CrocodileTeamState.Idle && c.Claps(1) == 0 && c.Request(1, 0) == 0 && c.State(0) == CrocodileTeamState.Escaped, "resetting one team clears its state, claps and requests only");
+        c.ResetAll();
+        Check(c.State(0) == CrocodileTeamState.Idle && c.State(1) == CrocodileTeamState.Idle, "reset all returns both teams to idle");
+        Check(c.State(5) == CrocodileTeamState.Idle && !c.Hold(-1) && !c.Hold(2) && c.Request(0, 7) == 0 && c.Accept(1, MotionCode.CrocClap, 9) == -1, "invalid teams, seats and slots are ignored");
+        c.Required = 2; c.Hold(0); c.SetRequest(0, 0, 31); c.SetRequest(0, 1, 32);
+        Check(c.Accept(31, MotionCode.CrocClap, 1) == 0 && c.Accept(32, MotionCode.CrocClap, 2) == 0 && c.IsComplete(0), "the required count is a tunable, not a constant");
+    }
+    private static void Stuns()
+    {
+        var s = new TimedStunSources(2);
+        const int siren = 0, arrow = 1;
+        Check(s.Count == 2 && s.Remaining(0) == 0 && !s.IsActive(siren, 0) && new TimedStunSources(0).Count == 1, "fresh stun sources: nothing runs, at least one source");
+        Check(s.Apply(siren, 3f) && s.IsActive(siren, 2.9f) && !s.IsActive(siren, 3f) && Math.Abs(s.Remaining(1f) - 2f) < 1e-5f, "a siren stun runs until its end time");
+        Check(!s.Apply(siren, 2f) && Math.Abs(s.RemainingOf(siren, 0) - 3f) < 1e-5f, "a shorter hit of the same source never cuts the longer one short");
+        Check(s.Apply(siren, 4f) && Math.Abs(s.RemainingOf(siren, 0) - 4f) < 1e-5f, "a longer hit extends the source");
+        Check(s.Apply(arrow, 10f) && Math.Abs(s.Remaining(0) - 10f) < 1e-5f && s.IsActive(siren, 3.5f) && s.IsActive(arrow, 9f), "a second source runs beside the first; the boat is stunned until the last one ends");
+        s.Clear(arrow);
+        Check(!s.IsActive(arrow, 0) && s.IsActive(siren, 3.5f) && Math.Abs(s.Remaining(0) - 4f) < 1e-5f, "clearing the arrow leaves the siren stun exactly as it was");
+        Check(!s.Apply(5, 1f) && !s.Apply(-1, 1f) && !s.IsActive(5, 0) && s.RemainingOf(7, 0) == 0 && !s.Apply(siren, float.NaN), "invalid sources and NaN are ignored");
+        Check(s.Apply(arrow, float.PositiveInfinity) && s.IsActive(arrow, 1e9f) && float.IsPositiveInfinity(s.Remaining(0)), "an open-ended hit (until released) is accepted");
+        s.ClearAll();
+        Check(s.Remaining(0) == 0 && !s.IsActive(siren, 0) && !s.IsActive(arrow, 0), "clear all ends every source");
+    }
+    private static void Lightning()
+    {
+        var allowed = new[] { MotionCode.Hula, MotionCode.Surprise, MotionCode.Patmat, MotionCode.Fusion, MotionCode.Tada };
+        var d = new LightningDefense();
+        Check(!d.IsStruck(0) && !d.IsStruck(1) && !d.AnyStruck && d.Request(0) == 0 && !d.NeedsRequest(0), "fresh defence: nobody struck, nothing requested");
+        Check(d.Strike(1) && !d.Strike(1) && d.IsStruck(1) && !d.IsStruck(0) && d.AnyStruck && d.NeedsRequest(1) && !d.NeedsRequest(0), "one arrow at a time strikes exactly one team");
+        d.SetRequest(0, 5);
+        Check(d.Request(0) == 0, "a team that is not struck never carries a request");
+        d.SetRequest(1, 21);
+        Check(d.Request(1) == 21 && !d.NeedsRequest(1), "the pending team request is remembered");
+        Check(d.Accept(21, MotionCode.Hula, 0, Team.A, allowed) == -1 && d.Request(1) == 21, "the other team cannot answer the request");
+        Check(d.Accept(21, MotionCode.Hula, 3, Team.B, allowed) == -1 && d.Request(1) == 21, "a single-seat result is not the team result");
+        Check(d.Accept(21, MotionCode.Bow, 0, Team.B, allowed) == -1 && d.Request(1) == 21, "a motion outside the allowed defences does not count");
+        Check(d.Accept(22, MotionCode.Hula, 0, Team.B, allowed) == -1 && d.Accept(0, MotionCode.Hula, 0, Team.B, allowed) == -1, "unknown or empty request ids never count");
+        Check(d.Accept(21, MotionCode.Hula, 0, Team.B, null) == -1 && d.Request(1) == 21, "no allowed list means nothing is accepted");
+        Check(d.Accept(21, MotionCode.Fusion, 0, Team.B, allowed) == 1 && d.Request(1) == 0 && d.IsStruck(1), "any allowed team motion answers the request once; the caller releases the team");
+        Check(d.Accept(21, MotionCode.Fusion, 0, Team.B, allowed) == -1, "a duplicate result for a consumed request is ignored");
+        Check(d.Release(1) && !d.IsStruck(1) && !d.Release(1), "release frees the team exactly once");
+        d.Strike(0); d.SetRequest(0, 31);
+        Check(d.Expire(31, out int team) && team == 0 && d.NeedsRequest(0) && !d.Expire(31, out _), "an expired request frees the slot for a new request exactly once");
+        d.SetRequest(0, 32);
+        Check(d.Accept(32, MotionCode.Tada, 0, Team.A, allowed) == 0 && d.Accept(32, MotionCode.Tada, 0, Team.A, allowed) == -1, "the new request is answered once");
+        d.Strike(1); d.SetRequest(1, 40);
+        d.ResetAll();
+        Check(!d.AnyStruck && d.Request(0) == 0 && d.Request(1) == 0 && !d.Expire(40, out _), "reset clears every hit and request");
+        Check(!d.Strike(-1) && !d.Strike(2) && !d.IsStruck(5) && !d.Release(3), "invalid teams are ignored");
+    }
+    private static void DevGestureRouting()
+    {
+        var manual = new ManualMotionSource(() => 0);
+        manual.SetRound(RoundState.Start);
+        for (int slot = 1; slot <= 4; slot++) manual.SetTracking(slot, TrackingState.Tracked);
+        Check(manual.RequestedCode(1, MotionCode.Bow) == null && manual.RequestedCode(0, MotionCode.Bow) == null, "nothing requested: the dev gesture key has nothing to answer");
+        manual.Request(new MotionRequest { requestId = 7, playerSlot = 1, team = Team.A, windowMs = 4000, motionCodes = new[] { MotionCode.CrocClap } });
+        manual.Request(new MotionRequest { requestId = 8, playerSlot = 0, team = Team.B, windowMs = 4000, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } });
+        Check(manual.RequestedCode(1, MotionCode.Bow) == MotionCode.CrocClap && manual.RequestedCode(2, MotionCode.Bow) == null, "a seat request is answered with its own code while the other seat stays silent");
+        Check(manual.RequestedCode(3, MotionCode.Bow) == MotionCode.Bow && manual.RequestedCode(4, MotionCode.CrocClap) == MotionCode.Bow, "a team request prefers the simulated code when it accepts it, else its first code");
+        int answered = 0;
+        manual.GestureDetected += e => { if (e.requestId == 7 && e.motionCode == MotionCode.CrocClap && e.playerSlot == 1) answered++; };
+        Check(manual.DetectGesture(1, manual.RequestedCode(1, MotionCode.Bow) ?? MotionCode.Bow) == 1 && answered == 1 && manual.RequestedCode(1, MotionCode.Bow) == null, "answering the request consumes it");
     }
     private static void ReleaseSeat()
     {

@@ -9,13 +9,13 @@
 회원가입/로그인 → 계정 홈 → 1P~4P 캐릭터 및 맵 선택 → 카메라·모션 확인 → 로컬 플레이 → 우승팀·사진 결과 화면.
 다시하기는 선택을 유지하고 카메라 확인으로, 돌아가기는 캐릭터 선택으로 간다.
 
-## 활성 API 31개
+## 활성 API 33개
 
 기본 경로는 `/api/v1`. 게임 API는 Bearer access token, 아래 웹 API는 쿠키·CSRF를 사용한다. [웹 연동 안내](../development/web-auth-guide.md)를 따른다.
 
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
-| `POST /auth/register` | 이메일·비밀번호·displayName으로 자체 가입 | 공개 |
+| `POST /auth/register` | 이메일·비밀번호·displayName과 가입 증표로 자체 가입 | 공개 |
 | `POST /auth/login` | 계정과 Access/Refresh 발급 | 공개 |
 | `POST /auth/refresh` | Refresh 회전과 Access 재발급 | 공개 |
 | `POST /auth/logout` | 해당 Refresh의 로그인 세션 폐기 | 공개, 본문 토큰 필요 |
@@ -31,6 +31,7 @@
 | `GET /motions` | 모션 코드와 설명 정의 | 필요 |
 | `GET /users/me/achievements` | 활성 업적과 내 진행도·달성 시점 | 필요 |
 | `PUT /users/me/progress-events/{eventId}` | 한 판 요약의 업적 집계·해금 | 필요 |
+| `PUT /users/me/camera-logs/{eventId}` | 사용자 선택 카메라 진단 요약·gzip 원본 수집 | 필요 |
 | `GET /client-releases/latest` | 공개된 활성 설치 파일 정보 | 공개 |
 
 ### 웹 인증 API
@@ -38,11 +39,16 @@
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
 | `GET /web/auth/session` | 웹 세션 확인 및 익명 CSRF 컨텍스트 발급 | 익명 부트스트랩 가능 |
-| `POST /web/auth/register` | 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
+| `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송. 기본 하루 전체 300통, 한도 소진 시 429 | 쿠키·Origin·CSRF |
+| `POST /web/auth/email-verifications/verify` | 이메일·번호 확인 후 5분짜리 일회용 signupToken 발급 | 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets` | 비밀번호 재설정 메일 요청 접수. 가입 여부를 알리지 않는 204, 공통 하루 300통 한도 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets/verify` | 6자리 번호 확인 후 5분짜리 verificationToken 발급 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets/complete` | verificationToken·newPassword로 비밀번호 변경 및 기존 웹·앱 세션 무효화 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/register` | 유효한 signupToken으로 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/login` | 이메일 웹 로그인 및 쿠키 회전 | 쿠키·Origin·CSRF |
 | `POST /web/auth/logout` | 웹 세션과 진행 중인 인증 폐기 | 쿠키·Origin·CSRF |
 | `POST /web/auth/google/start` | 브라우저에 연결된 Google Web OAuth 시작 | 쿠키·Origin·CSRF |
-| `GET /web/auth/google/callback` | Google callback: 고정 완료 페이지로 303 이동 | 쿠키·state |
+| `GET /web/auth/google/callback` | Google callback: 성공·실패 모두 고정 완료 페이지로 303 이동, 실패는 error 코드 전달. 미연결 subject의 동일 이메일은 가입 대기 전에 거부 | 쿠키·state |
 | `POST /web/auth/google/register` | 검증된 Google 신원으로 표시 이름 등록 및 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/google/link` | 기존 계정 비밀번호 확인 후 Google 명시적 연결 | 쿠키·Origin·CSRF |
 
@@ -68,9 +74,10 @@
 - 응답 User: `userId`(UUID), `email`, `displayName`, `createdAt`. 팀 필드는 반환하지 않는다.
 - 표시 이름은 NFC 정규화·앞뒤 공백 제거 후 2~40 code point, 제어/format 문자 금지, 중복 허용.
 - 과도기 `teamName` 요청 별칭은 종전 2~10자 한글·영문·숫자·밑줄 형식으로만 받고 표시 이름에 저장한다. 팀 생성/조회는 없다. 두 이름을 함께 보내면 정규화 후 같아야 한다. 새 Unity DTO는 displayName만 전송한다.
-- 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
+- 이메일 가입은 [인증번호 발송·확인](../development/signup-email-verification.md) 후 같은 이메일의 일회용 signupToken이 있어야 가능하다. 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
 - 기본 Access 15분, 로그인 세션 절대 수명 7일. 무작위 opaque token을 발급하고 PostgreSQL에는 SHA-256 해시만 저장한다. Refresh 재사용 시 해당 세션 전체 폐기. 다른 로그인 세션에는 영향 없다.
 - 같은 이메일의 Google 계정을 자동 연결하지 않는다. 기존 계정 로그인 및 비밀번호 재확인으로 명시적 연결한다.
+- [비밀번호 찾기](../development/password-reset.md)는 이메일 가입 계정만 지원한다. 변경 성공 시 계정 credential version을 증가시켜 기존 웹·Access/Refresh 세션과 그 세션에서 인계된 앱 로그인을 무효화한다. Google 연결은 유지하며 자동 로그인하지 않는다.
 - 인증 요청은 기본 IP당 분당 60회, 본문 16 KiB. `server.forward-headers-strategy: native` 유지. 프록시는 신뢰 범위와 X-Forwarded-For 덮어쓰기를 함께 구성해야 한다.
 - Google 설정 및 실제 동의 화면 검증은 [Google 안내](../development/google-login-guide.md)를 참고한다.
 
@@ -81,6 +88,7 @@
 - 기본 캐릭터는 별도 소유 행 없이 해금 상태다. 추가 해금만 user_characters에 저장한다. 현재 6종 기본 캐릭터 ID와 Unity assetKey를 맞췄다.
 - 네 슬롯은 현재 선택창 정책에 따라 서로 다른 해금 캐릭터를 고른다. 캐릭터 선택 자체를 서버에 저장하지 않는다.
 - 아이템·모션은 정의 조회만 서버에서 한다. 카메라 프레임, 인식 결과, 실시간 이동/아이템 효과, 팀 판정은 로컬이다.
+- 수집 설정 기본 OFF. 사용자가 켜면 경기 중 판정 숫자·통계만 진단 API로 전송한다. 영상·사진·관절 배열은 전송하지 않는다. 원본은 최대 90일, 서버 반납 후 미보존, 열람은 SSH로 제한한다.
 - 카메라·AI 모듈은 4개 안정된 슬롯과 연결 상태를 지속적으로 브리지에 보고해야 한다. UI가 임의로 연결 성공을 만들지 않는다.
 - 사진은 매 판 최대 1장, PNG 최대 10 MiB, 메모리 보관. 결과 화면에서 명시적 저장 시에만 사용자 사진 폴더에 기록하고 결과 이탈/재시작/계정 전환 때 임시 메모리를 지운다. 서버 사진 API/테이블은 없다.
 
@@ -98,7 +106,7 @@
 - 한 계정의 새 요약은 분당 60건, 본문 16 KiB. itemUses/itemCounters 각각 최대 100종, 동일 배열 안 itemId 중복 금지, 각 count 1~1000, 배열별 총합 최대 10000.
 - 업적 종류: COMPLETED_PLAY(완주), ITEM_USE(아이템 사용), ITEM_COUNTER(방해 파훼). condition은 선택적 mapId/itemId 필터이며 완주 업적에는 itemId를 쓰지 않는다.
 - 계정 잠금 아래 진행도·달성·캐릭터 해금·영수증을 한 트랜잭션으로 저장한다. 진행도는 목표에서 멈추며 첫 달성 시점을 유지한다.
-- 영수증에는 요청 해시와 응답만 저장한다. 랭킹·승패·프레임·사진·경기 로그를 쌓지 않는다. 영수증은 임의 TTL로 삭제하지 않는다. 계정 삭제 시 함께 삭제된다.
+- 영수증에는 요청 해시와 응답만 저장한다. 랭킹·승패·프레임·사진·경기 로그를 이 영수증에 쌓지 않는다. 사용자 선택 진단 로그는 별도 [카메라 진단 계약](camera-logs.md)과 테이블/EC2 볼륨으로 보관한다. 영수증은 임의 TTL로 삭제하지 않는다. 계정 삭제 시 함께 삭제된다.
 - Unity의 미전송 요약은 메모리 최대 20판. 수락될 때까지 보존하고 앱 종료/로그아웃 시 삭제하며 화면에 안내한다. 영구 오프라인 동기화는 지원하지 않는다.
 - 서버는 클라이언트가 보고한 횟수를 집계한다. 서버 권위의 부정행위 검증이나 경쟁 랭킹용 증명은 아니다.
 

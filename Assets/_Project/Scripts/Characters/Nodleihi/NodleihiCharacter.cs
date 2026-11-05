@@ -23,6 +23,10 @@ namespace Noddsay.Nodleihi.Characters
         public Bounds previewBounds;
         public Vector3 previewEuler;
         public float previewScale = 1f;
+        [Header("Result-only sad expression (original selection and race models are unchanged)")]
+        public Mesh defeatExpressionMesh;
+        [Tooltip("Authored mouth region in selection-model coordinates; used by the scoped expression mesh generator.")]
+        public Bounds defeatMouthRegion;
 
         public bool IsRegisteredOnServer => !string.IsNullOrWhiteSpace(assetKey);
     }

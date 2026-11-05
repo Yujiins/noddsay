@@ -17,7 +17,8 @@ namespace Noddsay.Motion
         [SerializeField, Tooltip("H/J/K/L로 각 자리에서 감지한 것으로 보낼 모션. 기본은 숙이기(Bow). 요청된 모션만 성공합니다.")]
         private MotionCode simulatedGesture = MotionCode.Bow;
         public MotionCode SimulatedGesture { get => simulatedGesture; set => simulatedGesture = value; }
-        public int SimulateGesture(int playerSlot) => Input.DetectGesture(playerSlot, simulatedGesture);
+        /// <summary>Dev gesture key: answers what the seat is currently asked for (Bow at a log, CrocClap in the jaws), else the simulated code.</summary>
+        public int SimulateGesture(int playerSlot) => Input.DetectGesture(playerSlot, Input.RequestedCode(playerSlot, simulatedGesture) ?? simulatedGesture);
         private ManualMotionSource input;
         public ManualMotionSource Input => input ?? (input = new ManualMotionSource(() => (long)(Time.realtimeSinceStartupAsDouble * 1000)));
         public event Action<StrokeEvent> StrokeDetected { add => Input.StrokeDetected += value; remove => Input.StrokeDetected -= value; }

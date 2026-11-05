@@ -1,4 +1,4 @@
-using Noddsay.Core;
+﻿using Noddsay.Core;
 using Noddsay.Gameplay;
 using Noddsay.Nodleihi.Characters;
 using Noddsay.Nodleihi.UI;
@@ -16,6 +16,8 @@ namespace Noddsay.Nodleihi
         public TMP_FontAsset bodyFont, titleFont;
         public Sprite menuBackground, titleBackground, gameLogo, teamLogo;
         public Sprite soundOnIcon, soundOffIcon, settingsIcon;
+        [Tooltip("Race HUD item slot icons (Art/UI/Items).")]
+        public Sprite wingsItemIcon, sirenItemIcon, lightningArrowItemIcon;
         public NodleihiCharacter[] characters;
         public GameObject sharedVictoryTrophy;
         [Tooltip("Race raft prefab whose hull and paddles the title/result presentations copy (no physics). The stage scene owns the real rafts.")]
@@ -26,11 +28,14 @@ namespace Noddsay.Nodleihi
         public RectTransform canvasRoot;
         public GameObject[] pages;
         public GameObject optionsPanel;
+        public FrontendSettingsView frontendSettings;
         public TMP_Text notification;
         public RaceRankStyle rankStyle;
         [Tooltip("Hide ranks and item slots until the race session records its first accepted stroke.")]
         public bool revealHudAfterFirstStroke = true;
         [SerializeField] private RaceRankView[] raceRanks;
+        [SerializeField] private RaceComboView[] raceComboViews;
+        [SerializeField] private RaceSosView[] raceSosViews;
         [SerializeField] private Button[] raceItemSlots;
 
         /// <summary>Called once by the editor builder. Scene and screen prefabs retain actual editable uGUI elements.</summary>
@@ -58,8 +63,10 @@ namespace Noddsay.Nodleihi
         }
         public void PreviewPage(NodleihiPage page)
         {
+            if (page == NodleihiPage.Login) page = NodleihiPage.Character;
             for (int i = 0; i < pages.Length; i++) if (pages[i]) pages[i].SetActive(i == (int)page);
             if (optionsPanel) optionsPanel.SetActive(false);
+            if (frontendSettings) frontendSettings.SetPage(page);
         }
         private Transform Page(NodleihiPage p) => pages[(int)p].transform;
         private static void Header(Transform p, string value, float width = 720)
@@ -98,21 +105,8 @@ namespace Noddsay.Nodleihi
         }
         private void BuildLogin()
         {
-            var p = Page(NodleihiPage.Login);
-            Image(p, "GameLogo", gameLogo, 355, 100, 570, 300);
-            Board(p, "ProgressTrack", 385, 437, 510, 35, true);
-            Panel(p, "ProgressFill", 399, 449, 1, 10, Cyan, 5);
-            Text(p, "Status", "로그인 중…", 400, 483, 480, 40, 23, Cream, true);
-            Image(p, "TeamLogo", teamLogo, 540, 565, 200, 90);
-            var board = Board(p, "AuthPanel", 370, 130, 540, 480);
-            Text(board, "Heading", "로그인", 20, 24, 500, 55, 34, null, true);
-            Text(board, "Note", "기존 계정으로 로그인하거나 샌드박스로 계속하세요", 30, 85, 480, 40, 16);
-            Input(board, "Email", "이메일", 45, 148, 450);
-            Input(board, "Password", "비밀번호", 45, 212, 450, true);
-            Button(board, "LoginSubmit", "로그인", 45, 280, 450, 65, true);
-            Button(board, "PracticeLogin", "샌드박스로 계속", 45, 357, 450, 56);
-            Button(board, "AuthBack", "처음으로", 200, 423, 140, 40);
-            board.gameObject.SetActive(false);
+            // Reserved slot keeps existing scene/prefab page indices compatible.
+            DisableLegacyAccountPage(pages[(int)NodleihiPage.Login]);
         }
         private void BuildCharacters()
         {
@@ -365,11 +359,12 @@ namespace Noddsay.Nodleihi
 #endif
                 for (int i = 0; i < RaceItems.MaximumHeld; i++)
                     raceItemSlots[t * RaceItems.MaximumHeld + i] = Button(p, "Item" + t + "_" + i, "—", x + i * 70, 120, 65, 60);
-                var gauge = Board(p, "Gauge" + t, t == 0 ? 20 : 1135, 442, 125, 95, true);
+                var gauge = Board(p, "Gauge" + t, t == 0 ? 20 : 1135, 395, 125, 95, true);
                 Text(gauge, "Value", "0/10", 10, 10, 105, 42, 29, Cream, true);
                 Text(gauge, "Caption", "부스터 콤보", 10, 54, 105, 27, 14, Cream);
-                Button(p, "Sos" + t, "SOS", t == 0 ? 155 : 1035, 477, 85, 55);
-                CameraCard(p, "RaceCamera" + t, t * 2, 2, t == 0 ? 20 : 995, 550, 265, 150);
+                Button(p, "Sos" + t, "SOS", t == 0 ? 155 : 1035, 430, 85, 55);
+                // 팀 카메라: 노 젓는 캐릭터를 가리지 않게 낮게, 팀 몫(웹캠 화면 절반)의 머리~엉덩이를 늘이지 않고 보이게(영상 칸 202×152)
+                CameraCard(p, "RaceCamera" + t, t * 2, 2, t == 0 ? 20 : 1030, 500, 230, 200);
                 Text(p, "Callout" + t, "", t * 640 + 60, 190, 520, 50, 23, Cream, true);
             }
             var timer = Board(p, "Timer", 510, 620, 260, 80);
@@ -403,39 +398,62 @@ namespace Noddsay.Nodleihi
         }
         private void BuildResult()
         {
-            var p = Page(NodleihiPage.Result); Header(p, "모두 집에 도착했어요!", 760);
-            var winner = Board(p, "Winner", 30, 112, 410, 124);
-            Text(winner, "Title", "WINNER", 22, 16, 130, 25, 18, null, true, TextAlignmentOptions.Left);
-            Text(winner, "Team", "", 20, 48, 150, 56, 40, null, true, TextAlignmentOptions.Left);
-            Text(winner, "Time", "", 180, 45, 210, 55, 21, null, true);
-            var ranks = Board(p, "Ranks", 30, 246, 410, 150);
-            Text(ranks, "Title", "이번 판 순위", 20, 14, 370, 28, 21, null, true, TextAlignmentOptions.Left);
-            Panel(ranks, "First place highlight", 18, 50, 374, 40, new Color(1, .79f, .23f, .45f), 8);
-            for (int i = 0; i < 2; i++) Text(ranks, "Row" + i, "", 24, 50 + i * 43, 362, 38, 18, null, i == 0);
-            var chemistry = Board(p, "Chemistry", 30, 406, 410, 70);
-            Text(chemistry, "Text", "", 20, 10, 370, 50, 18, null, true);
-            var photo = Board(p, "Photo", 30, 492, 410, 144);
-            Raw(photo, "Picture", 15, 16, 192, 108);
-            Text(photo, "Empty", "이번 판 사진이\n없어요", 18, 35, 186, 65, 18);
-            Text(photo, "Caption", "", 216, 22, 177, 72, 17, null, true);
-            Text(photo, "Page", "", 216, 99, 177, 25, 15);
-            Button(p, "PhotoPrev", "이전", 30, 642, 78, 42);
-            Button(p, "Download", "사진 다운로드", 115, 642, 240, 42);
-            Button(p, "PhotoNext", "다음", 362, 642, 78, 42);
-            Text(p, "PhotoWarning", "이 화면을 나가면 사진이 사라져요", 30, 688, 410, 22, 14, Cream);
-            // The celebration occupies the main stage; records/photos stay in a compact sidebar.
-            var badge = Board(p, "VictoryBadge", 682, 116, 360, 64);
-            Text(badge, "Label", "우승을 축하해요!", 15, 9, 330, 46, 26, null, true);
-            var viewport = Raw(p, "VictoryViewport", 455, 173, 800, 445);
+            var p = Page(NodleihiPage.Result);
+            foreach(string name in new[]{"Background","Backdrop shade"}){var old=p.Find(name);if(old)old.gameObject.SetActive(false);}
+            if(resultPresentation&&resultPresentation.riverbankBackground)
+            {var backdrop=Image(p,"Quiet riverbank",resultPresentation.riverbankBackground,0,0,1280,720);backdrop.preserveAspect=false;backdrop.transform.SetAsFirstSibling();}
+            else {var backdrop=Node(p,"Quiet riverbank",0,0,1280,720).gameObject.AddComponent<ResultRiverBackdrop>();backdrop.raycastTarget=false;backdrop.transform.SetAsFirstSibling();}
+            var ink = Hex("102C48");
+            // Typography floats directly over the riverbank; only the photographs retain paper frames.
+            var winner = Node(p, "Winner", 38, 82, 525, 150);
+            Node(winner,"Crown",0,5,39,34).gameObject.AddComponent<ResultCrownGraphic>().raycastTarget=false;
+            Text(winner, "Title", "WINNER", 48, 8, 175, 30, 24, ink, true, TextAlignmentOptions.Left).fontStyle=FontStyles.Bold;
+            Text(winner, "Team", "", 0, 44, 185, 57, 43, ink, true, TextAlignmentOptions.Left);
+            Text(winner, "Time", "", 0, 112, 205, 28, 18, ink, true,TextAlignmentOptions.Left);
+            Panel(winner,"Divider",225,10,2,126,new Color(.06f,.17f,.28f,.28f),0);
+            var ranks = Node(p, "Ranks", 288, 94, 278, 130);
+            Text(ranks, "Title", "이번 판 기록", 0, 0, 272, 30, 22, ink, true, TextAlignmentOptions.Left);
+            for (int i = 0; i < 2; i++) Text(ranks, "Row" + i, "", 0, 44 + i * 41, 278, 34, 20, ink, true,TextAlignmentOptions.Left);
+            var chemistry = Node(p, "Chemistry", 38, 248, 530, 55);
+            Text(chemistry, "Text", "", 0, 0, 530, 55, 18, ink, true,TextAlignmentOptions.Left);
+            for (int team=0;team<2;team++) BuildTeamPolaroid(p,team,30+team*280,330);
+            var badge = Node(p, "VictoryBadge", 620, 65, 600, 85);
+            var title=Text(badge, "Label", "우승!", 0, 0, 600, 85, 58, ink, true);
+            title.fontStyle=FontStyles.Bold;
+            var viewport = Raw(p, "VictoryViewport", 590, 138, 670, 490);
             viewport.color = Color.clear;
             var celebration = p.GetComponent<NodleihiVictoryStage>();
             if (!celebration) celebration = p.gameObject.AddComponent<NodleihiVictoryStage>();
             celebration.viewport = viewport; celebration.raftPrefab = celebrationRaftPrefab; celebration.characters = characters;
             celebration.trophyPrefab = sharedVictoryTrophy;
             celebration.stageShader = Shader.Find("Universal Render Pipeline/Unlit");
-            Text(p, "VictoryPlayers", "", 530, 579, 660, 36, 23, Cream, true);
-            Button(p, "Retry", "다시하기", 566, 638, 300, 64, true);
-            Button(p, "Home", "처음으로", 886, 638, 300, 64);
+            Button(p, "Retry", "다시하기", 610, 642, 300, 58, true);
+            Button(p, "Home", "선택으로", 930, 642, 300, 58);
+        }
+
+        private void BuildTeamPolaroid(Transform parent,int team,float x,float y)
+        {
+            Panel(parent,"Photo shadow "+team,x+4,y+6,266,330,new Color(.05f,.14f,.18f,.18f),3);
+            var paper=Panel(parent,"TeamPhoto"+team,x,y,266,330,Hex("FFFEF8"),2).rectTransform;
+            var album=paper.gameObject.AddComponent<ResultTeamMediaView>();album.teamIndex=team;
+            var frame=Panel(paper,"Image area",12,12,242,225,Hex("D5E5E5"),0).rectTransform;
+            album.picture=Raw(frame,"Picture",0,0,242,225);
+            album.picture.rectTransform.anchorMin=album.picture.rectTransform.anchorMax=album.picture.rectTransform.pivot=new Vector2(.5f,.5f);
+            album.picture.rectTransform.anchoredPosition=Vector2.zero;
+            album.empty=Text(frame,"Empty","아직 담긴 순간이 없어요",12,70,218,85,18,Hex("314D59"));
+            Text(paper,"TeamLabel",(team+1)+"팀",14,246,100,30,24,Navy,true,TextAlignmentOptions.Left);
+            album.page=Text(paper,"Page","0 / 0",150,249,101,25,16,Navy);
+            album.previous=ResultPaperButton(paper,"Previous","‹",12,285,45);
+            album.save=ResultPaperButton(paper,"Save","저장 ↓",65,285,136);
+            album.next=ResultPaperButton(paper,"Next","›",209,285,45);
+        }
+        private Button ResultPaperButton(Transform parent,string name,string label,float x,float y,float width)
+        {
+            var face=Panel(parent,name,x,y,width,34,Hex("E1ECEB"),8);face.raycastTarget=true;
+            var button=face.gameObject.AddComponent<Button>();button.targetGraphic=face;
+            var colors=button.colors;colors.highlightedColor=Hex("BEE8E7");colors.pressedColor=Hex("9DCFD0");colors.disabledColor=new Color(.65f,.69f,.7f,.65f);button.colors=colors;
+            Text(face.transform,"Label",label,0,0,width,34,18,Navy,true);
+            return button;
         }
 
         public void RebuildResultScreen()
@@ -455,86 +473,31 @@ namespace Noddsay.Nodleihi
             var root = Node(canvasRoot, "Options", 0, 0, 1280, 720);
             root.anchorMin = root.anchorMax = new Vector2(.5f, .5f); root.pivot = new Vector2(.5f, .5f); root.anchoredPosition = Vector2.zero;
             Panel(root, "Shade", 0, 0, 1280, 720, new Color(0, 0, 0, .65f), 0).raycastTarget = true;
-            var board = Board(root, "Panel", 380, 170, 520, 390);
+            var board = Board(root, "Panel", 380, 170, 520, 325);
             Text(board, "Title", "설정", 20, 24, 480, 55, 34, null, true);
             Button(board, "Mute", "소리 켜기 / 끄기", 60, 100, 400, 62);
             Button(board, "Practice", "입력 전환", 60, 175, 400, 62);
-            Button(board, "Logout", "로그아웃", 60, 250, 400, 62);
-            Button(board, "Close", "닫기", 180, 320, 160, 52, true);
+            Button(board, "Close", "닫기", 180, 250, 160, 52, true);
             optionsPanel = root.gameObject;
         }
 
-        // ------------------------------------------------------------ account controls (login prefab additions)
-        private bool consent;
-        private bool KeepLogin => !IsOffline && AppSession.KeepLogin;
-
-        /// <summary>Adds Google login, keep-login, sign-up fields and the offline button to the authored login panel when missing. Idempotent; also used by the editor installer to bake them into the prefab.</summary>
-        public void EnsureAccountControls(GameObject page)
+        /// <summary>The old page is retained only to preserve serialized page indices.</summary>
+        public static void DisableLegacyAccountPage(GameObject page)
         {
-            var panel = page.transform.Find("AuthPanel");
-            if (!panel || panel.Find("GoogleLogin")) return;
-            NodleihiUi.Font = bodyFont; NodleihiUi.Heading = titleFont;
-            var login = panel.Find("LoginSubmit") as RectTransform; if (login) { login.anchoredPosition = new Vector2(45, -296); }
-            var practice = panel.Find("PracticeLogin") as RectTransform;
-            if (practice) { practice.anchoredPosition = new Vector2(45, -360); practice.localScale = new Vector3(215f / 450f, 46f / 56f, 1); var l = practice.Find("Label"); if (l) l.GetComponent<TMP_Text>().text = "오프라인 연습"; }
-            Button(panel, "KeepLogin", "로그인 유지: 끔", 45, 252, 215, 40);
-            Button(panel, "GoogleLogin", "Google 로그인", 280, 252, 215, 40);
-            Button(panel, "SignupMode", "회원가입", 280, 360, 215, 46);
-            Input(panel, "Nickname", "표시 이름 (2~40자)", 45, 100, 450).gameObject.SetActive(false);
-            Input(panel, "PasswordConfirm", "비밀번호 확인", 45, 256, 450, true).gameObject.SetActive(false);
-            Button(panel, "Consent", "이용약관·개인정보 처리 동의: 아니오", 45, 310, 450, 40).gameObject.SetActive(false);
-            Button(panel, "SignupSubmit", "가입하고 시작하기", 45, 358, 450, 50, true).gameObject.SetActive(false);
+            if (page) page.SetActive(false);
         }
 
-        /// <summary>The options panel's third button becomes "로그아웃"; the second toggles the development input source.</summary>
         public static void EnsureOptionsControls(GameObject options)
         {
             if (!options) return;
+            if (options.transform.Find("SettingsBoard")) return;
             foreach (var button in options.GetComponentsInChildren<Button>(true))
             {
-                if (button.name == "Camera") { button.name = "Logout"; var label = button.transform.Find("Label"); if (label) label.GetComponent<TMP_Text>().text = "로그아웃"; }
+                if (button.name == "Logout" || button.name == "Camera") button.gameObject.SetActive(false);
+                if (button.name == "Close") ((RectTransform)button.transform).anchoredPosition = new Vector2(180, -250);
             }
-        }
-
-        private void SetKeepLogin(bool keep)
-        {
-            if (!IsOffline) AppSession.KeepLogin = keep;
-            RefreshAccountControls();
-        }
-        private void SetConsent(bool value) { consent = value; RefreshAccountControls(); }
-        private void SetSignupMode(bool signup) { signupMode = signup; consent = false; RefreshAccountControls(); }
-
-        private void RefreshAccountControls()
-        {
-            var panel = pages[(int)NodleihiPage.Login].transform.Find("AuthPanel");
-            if (!panel || !panel.Find("GoogleLogin")) return;
-            bool google = !IsOffline && Service.Auth.GoogleRegistrationRequired;
-            void Show(string name, bool on, float? y = null, string label = null)
-            {
-                var node = panel.Find(name) as RectTransform; if (!node) return;
-                node.gameObject.SetActive(on);
-                if (y.HasValue) node.anchoredPosition = new Vector2(node.anchoredPosition.x, -y.Value);
-                if (label != null) { var l = node.Find("Label"); if (l) l.GetComponent<TMP_Text>().text = label; }
-            }
-            var heading = panel.Find("Heading"); if (heading) heading.GetComponent<TMP_Text>().text = signupMode ? "회원가입" : "로그인";
-            var note = panel.Find("Note"); if (note) note.gameObject.SetActive(!signupMode);
-            if (note) note.GetComponent<TMP_Text>().text = "이메일로 로그인하거나 Google 계정으로 시작하세요";
-            Show("Nickname", signupMode, 100);
-            Show("Email", true, signupMode ? 152 : 148);
-            Show("Password", !(signupMode && google), signupMode ? 204 : 212);
-            Show("PasswordConfirm", signupMode && !google, 256);
-            Show("Consent", signupMode, 310, "이용약관·개인정보 처리 동의: " + (consent ? "예" : "아니오"));
-            Show("SignupSubmit", signupMode, 358, google ? "Google 계정으로 가입" : "가입하고 시작하기");
-            Show("KeepLogin", !signupMode, 252, "로그인 유지: " + (KeepLogin ? "켬" : "끔"));
-            Show("GoogleLogin", !signupMode, 252);
-            Show("LoginSubmit", !signupMode, 296);
-            Show("PracticeLogin", !signupMode, 360);
-            Show("SignupMode", true, signupMode ? 418 : 360, signupMode ? "로그인으로" : "회원가입");
-            var mode = panel.Find("SignupMode") as RectTransform; if (mode) mode.anchoredPosition = new Vector2(signupMode ? 200 : 280, mode.anchoredPosition.y);
-            if (mode) mode.localScale = signupMode ? new Vector3(140f / 215f, 40f / 46f, 1) : Vector3.one;
-            Show("AuthBack", !signupMode);
-            var email = panel.Find("Email"); if (email && google) email.GetComponent<TMP_InputField>().text = Service.Auth.GoogleEmail ?? "";
-            if (email) email.GetComponent<TMP_InputField>().interactable = !(signupMode && google);
+            var panel = options.transform.Find("Panel") as RectTransform;
+            if (panel) panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 325);
         }
     }
 }

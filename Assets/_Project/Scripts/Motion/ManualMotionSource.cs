@@ -76,6 +76,26 @@ namespace Noddsay.Motion
             }
         }
 
+        /// <summary>
+        /// What a dev gesture key should answer for a seat: <paramref name="preferred"/> when a pending request for that seat
+        /// (or its team) accepts it, otherwise the first code of such a request; null when nothing is asked of the seat.
+        /// </summary>
+        public MotionCode? RequestedCode(int playerSlot, MotionCode preferred)
+        {
+            if (playerSlot < 1 || playerSlot > VisionPlayerState.PlayerCount) return null;
+            int playersPerTeam = VisionPlayerState.PlayerCount / VisionPlayerState.TeamCount;
+            MotionCode? fallback = null;
+            foreach (var r in requests.Values)
+            {
+                if (r.motionCodes == null || r.motionCodes.Length == 0) continue;
+                bool targets = r.playerSlot > 0 ? r.playerSlot == playerSlot : (int)r.team == (playerSlot - 1) / playersPerTeam;
+                if (!targets) continue;
+                if (Array.IndexOf(r.motionCodes, preferred) >= 0) return preferred;
+                if (!fallback.HasValue) fallback = r.motionCodes[0];
+            }
+            return fallback;
+        }
+
         /// <summary>Simulates one person's classified motion. Team requests need both people to enter the same motion.</summary>
         public int DetectGesture(int playerSlot, MotionCode motionCode)
         {
