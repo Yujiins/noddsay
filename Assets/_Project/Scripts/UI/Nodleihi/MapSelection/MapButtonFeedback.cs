@@ -20,6 +20,12 @@ namespace Noddsay.Nodleihi.MapSelection
         public GameObject selectedMark;
         [Tooltip("Optional face sprites for Image-based actions. RoundedPanel cards do not use these.")]
         public Sprite normalSprite, disabledSprite;
+        [Tooltip("Optional palette material for the enabled pack sprite. Disabled artwork uses the default UI material.")]
+        public Material normalMaterial;
+        [Tooltip("Optional labels and glyphs whose contrast follows the action's enabled state.")]
+        public Graphic[] foregrounds = new Graphic[0];
+        public Color normalForeground = Color.white;
+        public Color disabledForeground = new Color(1, .96f, .86f, 1);
 
         [Header("Face")]
         public Color normalFace = new Color(1, .985f, .95f, 1);
@@ -38,6 +44,7 @@ namespace Noddsay.Nodleihi.MapSelection
         [Range(1, 1.12f)] public float hoverScale = 1.025f;
         [Range(1, 1.15f)] public float selectedScale = 1.04f;
         [Range(.9f, 1)] public float pressedScale = .975f;
+        [Range(0, .1f)] public float selectionPopAmount = .045f;
         public Vector2 hoverOffset = new Vector2(3, 2);
         public Vector2 selectedOffset = new Vector2(8, 0);
         public Vector2 pressedOffset = new Vector2(0, -3);
@@ -137,7 +144,7 @@ namespace Noddsay.Nodleihi.MapSelection
             float smoothing = Mathf.Max(.03f, responseSeconds);
             currentScale = instant ? targetScale : Mathf.SmoothDamp(currentScale, targetScale, ref scaleVelocity, smoothing, Mathf.Infinity, dt);
             float pop = selected && !down && enabled && selectionAge < .4f
-                ? Mathf.Sin(selectionAge / .4f * Mathf.PI) * Mathf.Exp(-selectionAge * 7) * .045f : 0;
+                ? Mathf.Sin(selectionAge / .4f * Mathf.PI) * Mathf.Exp(-selectionAge * 7) * selectionPopAmount : 0;
             animatedRoot.localScale = restingScale * (currentScale + pop);
             animatedRoot.anchoredPosition = instant ? restingPosition + offset
                 : Vector2.SmoothDamp(animatedRoot.anchoredPosition, restingPosition + offset, ref positionVelocity, smoothing, Mathf.Infinity, dt);
@@ -147,11 +154,30 @@ namespace Noddsay.Nodleihi.MapSelection
             float blend = instant ? 1 : 1 - Mathf.Exp(-dt * 22);
             if (face is Image faceImage)
             {
+                if (normalMaterial)
+                {
+                    Material stateMaterial = enabled ? normalMaterial : faceImage.defaultMaterial;
+                    if (faceImage.material != stateMaterial) faceImage.material = stateMaterial;
+                }
                 Sprite stateSprite = enabled ? normalSprite : disabledSprite;
-                if (stateSprite && faceImage.sprite != stateSprite) faceImage.sprite = stateSprite;
+                if (stateSprite)
+                {
+                    if (faceImage.sprite != stateSprite) faceImage.sprite = stateSprite;
+                    // Pack variants have different source heights. Keep end caps uniformly scaled
+                    // after a state swap as well as when the authored button size changes.
+                    if (faceImage.type == Image.Type.Sliced && faceImage.rectTransform.rect.height > 0)
+                    {
+                        float pixelsPerUnit = stateSprite.rect.height / faceImage.rectTransform.rect.height;
+                        if (!Mathf.Approximately(faceImage.pixelsPerUnitMultiplier, pixelsPerUnit))
+                            faceImage.pixelsPerUnitMultiplier = pixelsPerUnit;
+                    }
+                }
             }
             Tint(face, targetFace, blend);
             Tint(border, targetBorder, blend);
+            if (foregrounds != null)
+                foreach (var foreground in foregrounds)
+                    Tint(foreground, enabled ? normalForeground : disabledForeground, blend);
             if (shadow)
             {
                 Color tint = shadowColor;
