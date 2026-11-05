@@ -44,7 +44,7 @@ namespace Noddsay.Nodleihi.Editor
                     for(int bone=0;bone<bind.Length;bone++) matrices[bone]=model.transform.worldToLocalMatrix*skin.bones[bone].localToWorldMatrix*bind[bone];
                     for (int n=0;n<v.Length;n++)
                     {
-                        var toModel=SkinMatrix(weights[n],matrices);
+                        var toModel=model.transform.worldToLocalMatrix*skin.transform.localToWorldMatrix;
                         var p=toModel.MultiplyPoint3x4(v[n]);
                         if (!b.Contains(p)) continue;
                         var q=p-b.center;
