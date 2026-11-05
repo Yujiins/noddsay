@@ -29,7 +29,7 @@ class AchievementIntegrationIT {
         String suffix=UUID.randomUUID().toString();
         map="map-"+suffix; item="item-"+suffix; achievement="ach-"+suffix; character="char-"+suffix;
         String email=suffix+"@example.com";
-        auth.register(new AuthDtos.RegisterRequest(email,password,null,"테스트 계정"));
+        auth.register(new AuthDtos.RegisterRequest(email,password,null,"테스트 계정",SignupProofFixture.issue(g.db,email)));
         session=auth.login(new AuthDtos.LoginRequest(email,password)); principal=auth.authenticate(session.accessToken());
         g.db.update("INSERT INTO noddsay.maps(map_id,map_version,name,scene_key,rules_version,active) VALUES (?,'1.0.0','테스트','Test','1.0.0',true)",map);
         g.db.update("INSERT INTO noddsay.items(item_id,name,effect_type,target_type,active) VALUES (?,'테스트','STUN','OPPONENT_TEAM',true)",item);
@@ -37,6 +37,7 @@ class AchievementIntegrationIT {
         g.db.update("INSERT INTO noddsay.characters(character_id,name,asset_key,unlock_achievement_id,active) VALUES (?,'해금',?,?,true)",character,character,achievement);
     }
     @AfterEach void cleanup() {
+        g.db.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?",session.user().email());
         g.db.update("DELETE FROM noddsay.auth_sessions WHERE user_id=?",principal.userId());
         g.db.update("DELETE FROM noddsay.accounts WHERE user_id=?",principal.userId());
         g.db.update("DELETE FROM noddsay.characters WHERE character_id=?",character);

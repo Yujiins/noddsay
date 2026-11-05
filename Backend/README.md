@@ -8,7 +8,7 @@ Java 21 / Spring Boot 4.1.2 / PostgreSQL 18.6 기반의 메인 서버 실행 구
 - [설치·실행·검증 안내](../docs/development/backend-guide.md)
 - API 계약 Story: S15P31A206-94
 
-로컬 4인 흐름에 필요한 활성 API 31개를 제공한다. [현재 API 계약](../docs/api/local4-api-contract.md), [Unity 연결](../docs/development/unity-local4-api.md), [전환 인계](../docs/development/local4-api-migration-plan.md)를 참고한다. 방·경기·로그·랭킹 API는 410으로 종료되었고 기존 DB 데이터는 보존한다. GAME_RESPONSE_KEY는 새 서버에서 사용하지 않는다.
+로컬 4인 흐름에 필요한 활성 API 33개를 제공한다. [현재 API 계약](../docs/api/local4-api-contract.md), [회원가입 이메일 인증과 Postman](../docs/development/signup-email-verification.md), [Unity 연결](../docs/development/unity-local4-api.md), [전환 인계](../docs/development/local4-api-migration-plan.md)를 참고한다. 방·경기·로그·랭킹 API는 410으로 종료되었고 기존 DB 데이터는 보존한다. GAME_RESPONSE_KEY는 새 서버에서 사용하지 않는다.
 
 `.env.example`을 `.env`로 복사하고 로컬 비밀번호를 지정한 뒤 이 폴더에서 `docker compose up --build -d`로 실행한다.
 

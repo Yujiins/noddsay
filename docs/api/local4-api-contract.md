@@ -9,13 +9,13 @@
 회원가입/로그인 → 계정 홈 → 1P~4P 캐릭터 및 맵 선택 → 카메라·모션 확인 → 로컬 플레이 → 우승팀·사진 결과 화면.
 다시하기는 선택을 유지하고 카메라 확인으로, 돌아가기는 캐릭터 선택으로 간다.
 
-## 활성 API 31개
+## 활성 API 33개
 
 기본 경로는 `/api/v1`. 게임 API는 Bearer access token, 아래 웹 API는 쿠키·CSRF를 사용한다. [웹 연동 안내](../development/web-auth-guide.md)를 따른다.
 
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
-| `POST /auth/register` | 이메일·비밀번호·displayName으로 자체 가입 | 공개 |
+| `POST /auth/register` | 이메일·비밀번호·displayName과 가입 증표로 자체 가입 | 공개 |
 | `POST /auth/login` | 계정과 Access/Refresh 발급 | 공개 |
 | `POST /auth/refresh` | Refresh 회전과 Access 재발급 | 공개 |
 | `POST /auth/logout` | 해당 Refresh의 로그인 세션 폐기 | 공개, 본문 토큰 필요 |
@@ -38,7 +38,9 @@
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
 | `GET /web/auth/session` | 웹 세션 확인 및 익명 CSRF 컨텍스트 발급 | 익명 부트스트랩 가능 |
-| `POST /web/auth/register` | 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
+| `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송 | 쿠키·Origin·CSRF |
+| `POST /web/auth/email-verifications/verify` | 이메일·번호 확인 후 5분짜리 일회용 signupToken 발급 | 쿠키·Origin·CSRF |
+| `POST /web/auth/register` | 유효한 signupToken으로 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/login` | 이메일 웹 로그인 및 쿠키 회전 | 쿠키·Origin·CSRF |
 | `POST /web/auth/logout` | 웹 세션과 진행 중인 인증 폐기 | 쿠키·Origin·CSRF |
 | `POST /web/auth/google/start` | 브라우저에 연결된 Google Web OAuth 시작 | 쿠키·Origin·CSRF |
@@ -68,7 +70,7 @@
 - 응답 User: `userId`(UUID), `email`, `displayName`, `createdAt`. 팀 필드는 반환하지 않는다.
 - 표시 이름은 NFC 정규화·앞뒤 공백 제거 후 2~40 code point, 제어/format 문자 금지, 중복 허용.
 - 과도기 `teamName` 요청 별칭은 종전 2~10자 한글·영문·숫자·밑줄 형식으로만 받고 표시 이름에 저장한다. 팀 생성/조회는 없다. 두 이름을 함께 보내면 정규화 후 같아야 한다. 새 Unity DTO는 displayName만 전송한다.
-- 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
+- 이메일 가입은 [인증번호 발송·확인](../development/signup-email-verification.md) 후 같은 이메일의 일회용 signupToken이 있어야 가능하다. 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
 - 기본 Access 15분, 로그인 세션 절대 수명 7일. 무작위 opaque token을 발급하고 PostgreSQL에는 SHA-256 해시만 저장한다. Refresh 재사용 시 해당 세션 전체 폐기. 다른 로그인 세션에는 영향 없다.
 - 같은 이메일의 Google 계정을 자동 연결하지 않는다. 기존 계정 로그인 및 비밀번호 재확인으로 명시적 연결한다.
 - 인증 요청은 기본 IP당 분당 60회, 본문 16 KiB. `server.forward-headers-strategy: native` 유지. 프록시는 신뢰 범위와 X-Forwarded-For 덮어쓰기를 함께 구성해야 한다.

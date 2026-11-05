@@ -13,7 +13,7 @@ Google 로그인 추가 및 기존 이메일 계정 연결은 [Google 로그인 
 
 | 메서드·경로 | 요청 | 정상 응답 |
 | --- | --- | --- |
-| `POST /auth/register` | email, password, teamName | 201 User. 자동 로그인하지 않음 |
+| `POST /auth/register` | email, password, displayName(또는 teamName), signupToken | 201 User. 자동 로그인하지 않음 |
 | `POST /auth/login` | email, password | 200 AuthSession |
 | `POST /auth/refresh` | refreshToken | 200 새 AuthSession |
 | `POST /auth/logout` | refreshToken | 204, 본문 없음 |
@@ -38,7 +38,7 @@ Google 로그인 추가 및 기존 이메일 계정 연결은 [Google 로그인 
 
 ## Unity에서 호출하는 순서
 
-1. 가입 성공 후 로그인한다. 카메라 확인은 클라이언트에서 별도로 진행한다.
+1. [회원가입 이메일 인증 절차](signup-email-verification.md)로 signupToken을 받은 뒤 가입하고 로그인한다. 카메라 확인은 클라이언트에서 별도로 진행한다.
 2. Access는 가능하면 메모리에, Refresh는 OS 보안 저장소에 저장한다. PlayerPrefs·로그에 토큰을 기록하지 않는다.
 3. 보호된 요청에 `Authorization: Bearer <accessToken>`을 넣는다.
 4. `ACCESS_TOKEN_EXPIRED`이면 갱신을 한 번만 수행한다. 여러 요청이 401을 받아도 갱신 요청은 하나로 합친다.
@@ -50,7 +50,7 @@ Google 로그인 추가 및 기존 이메일 계정 연결은 [Google 로그인 
 ```powershell
 $api = 'http://localhost:8080/api/v1'
 # 아래 계정 정보는 로컬 확인용 예시다. 실제 비밀번호를 스크립트/Git에 저장하지 않는다.
-$registration = @{ email = 'local-rower@example.com'; password = 'Local_demo_password_123!'; teamName = '로컬노젓기' }
+$registration = @{ email = 'local-rower@example.com'; password = 'Local_demo_password_123!'; teamName = '로컬노젓기'; signupToken = (Read-Host '이 이메일을 확인하여 발급받은 signupToken') }
 Invoke-RestMethod -Method Post -Uri "$api/auth/register" -ContentType 'application/json; charset=utf-8' -Body ($registration | ConvertTo-Json)
 $credentials = @{ email = $registration.email; password = $registration.password }
 $session = Invoke-RestMethod -Method Post -Uri "$api/auth/login" -ContentType 'application/json; charset=utf-8' -Body ($credentials | ConvertTo-Json)

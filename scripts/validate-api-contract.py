@@ -7,7 +7,7 @@ import re
 
 import yaml
 from jsonschema.exceptions import ValidationError
-from openapi_schema_validator import OAS30Validator
+from openapi_schema_validator import OAS30Validator, OAS30WriteValidator
 from openapi_spec_validator import validate
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT4
@@ -50,8 +50,8 @@ def resolve(reference):
     return value
 
 
-def validator(path):
-    return OAS30Validator(
+def validator(path, validator_type=OAS30Validator):
+    return validator_type(
         {"$ref": URI + "#" + pointer(path)},
         registry=REGISTRY,
         format_checker=OAS30Validator.FORMAT_CHECKER,
@@ -107,7 +107,7 @@ def check_surface():
             require("X-Request-Id" in response.get("headers", {}), "Missing request ID")
             if code == "204":
                 require("content" not in response, "204 must not have a body")
-    require(len(ops) == 31, "Expected 31 active operations")
+    require(len(ops) == 33, "Expected 33 active operations")
     require(len(ops) == sum(method in METHODS for item in SPEC["paths"].values() for method in item), "Duplicate operation IDs")
     for path, method, operation in ops.values():
         require(not path.startswith(("/rooms", "/races", "/leaderboards")) and "/versions/" not in path, "Retired path exposed")
@@ -127,9 +127,11 @@ def check_rejected_inputs():
         ("ProgressEvent", dict(body, itemCounters=[{"itemId":"example", "count":1001}])),
         ("ProgressEvent", dict(body, itemUses=[{"itemId":str(i), "count":1} for i in range(101)])),
         ("ProgressEvent", {k:v for k,v in body.items() if k != "completed"}),
-        ("RegisterRequest", {"email":"valid@example.com", "password":"Example_password_123!"}),
-        ("RegisterRequest", {"email":"valid@example.com", "password":"Example_password_123!", "displayName":"x"}),
-        ("RegisterRequest", {"email":"valid@example.com", "password":"short", "displayName":"valid"}),
+        ("RegisterRequest", {k:v for k,v in example("registerUser").items() if k != "signupToken"}),
+        ("RegisterRequest", dict(example("registerUser"), signupToken="gr_"+"x"*43)),
+        ("RegisterRequest", {"email":"valid@example.com", "password":"Example_password_123!", "signupToken":"su_"+"x"*43}),
+        ("RegisterRequest", {"email":"valid@example.com", "password":"Example_password_123!", "displayName":"x", "signupToken":"su_"+"x"*43}),
+        ("RegisterRequest", {"email":"valid@example.com", "password":"short", "displayName":"valid", "signupToken":"su_"+"x"*43}),
         ("GoogleRegisterRequest", {"registrationToken":"gr_"+"x"*43}),
         ("User", dict(example("registerUser",201), teamId="forged-team")),
         ("DesktopBindRequest", {"codeChallenge":"too-short"}),
@@ -137,7 +139,7 @@ def check_rejected_inputs():
     ]
     for schema, value in cases:
         try:
-            validator(("components", "schemas", schema)).validate(value)
+            validator(("components", "schemas", schema), OAS30WriteValidator if schema.endswith("Request") else OAS30Validator).validate(value)
         except ValidationError:
             continue
         raise ValueError(f"Invalid input accepted by schema {schema}: {value}")
