@@ -64,7 +64,7 @@ namespace Noddsay.Nodleihi
         private readonly List<Texture2D> photos = new List<Texture2D>();
         private readonly List<string> photoZones = new List<string>();
         private RenderTexture videoTexture;
-        private int pageVersion, photoIndex, nextPhoto, selectedStage;
+        private int pageVersion, photoIndex, selectedStage;
         private int editingPlayer = -1;
         private float noticeUntil;
         private bool countdown, stageReady, contentLoaded, contentLoading;
