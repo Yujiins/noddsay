@@ -20,18 +20,18 @@ namespace Noddsay.Desert
             { secondO = Key.I; secondX = Key.U; }
         }
 
-        private void Update()
+        private void OnGUI()
         {
-            var keyboard = Keyboard.current;
-            if (keyboard == null || encounter.State != SphinxQuizEncounter.QuizState.Answering) return;
+            var keyEvent = Event.current;
+            if (keyEvent.type != EventType.KeyDown || encounter.State != SphinxQuizEncounter.QuizState.Answering) return;
             int requestId = encounter.RequestId;
-            Send(keyboard, requestId, encounter.FirstPlayerSlot, firstO, firstX);
-            Send(keyboard, requestId, encounter.SecondPlayerSlot, secondO, secondX);
+            Send(keyEvent.keyCode, requestId, encounter.FirstPlayerSlot, firstO, firstX);
+            Send(keyEvent.keyCode, requestId, encounter.SecondPlayerSlot, secondO, secondX);
         }
 
-        private void Send(Keyboard keyboard, int requestId, int slot, Key o, Key x)
+        private void Send(KeyCode key, int requestId, int slot, Key o, Key x)
         {
-            bool circle = keyboard[o].wasPressedThisFrame, cross = keyboard[x].wasPressedThisFrame;
+            bool circle = key.ToString() == o.ToString(), cross = key.ToString() == x.ToString();
             if (circle == cross) return;
             encounter.SubmitMotion(requestId, slot, circle ? "CIRCLE_O" : "ESCAPE_X");
         }

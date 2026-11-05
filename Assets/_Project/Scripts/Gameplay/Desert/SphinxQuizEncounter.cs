@@ -19,7 +19,7 @@ namespace Noddsay.Desert
     [DefaultExecutionOrder(-100), RequireComponent(typeof(DesertCarpetController)), DisallowMultipleComponent]
     public sealed class SphinxQuizEncounter : MonoBehaviour
     {
-        public enum QuizState { Waiting, Answering, Penalty, Cleared }
+        public enum QuizState { Waiting, Answering, Penalty, Cleared, Correct }
         [SerializeField] private TextAsset questionBank;
         [SerializeField, Min(1f)] private float approachDistance = 20f;
         [SerializeField, Range(1, 4)] private int firstPlayerSlot = 1;
@@ -43,11 +43,12 @@ namespace Noddsay.Desert
         private DesertCarpetController carpet;
         private SphinxQuizQuestion[] questions;
         private bool requestOpen;
-        private float penaltyUntil, feedbackUntil, clearedAt;
+        private float penaltyUntil, feedbackUntil;
         private string feedback;
         private static int nextRequestId;
         private Font font;
-        private GUIStyle heading, questionStyle, caption, selection;
+        private GUIStyle questionStyle, caption, panelTitle, playerLabel;
+        private Texture2D questionPanel, recognizedPanel, resultPanel;
 
         private void Awake()
         {
@@ -98,7 +99,7 @@ namespace Noddsay.Desert
         {
             // Once the race ends (or before it starts) the quiz closes its requests and panel, and does not reopen.
             if (carpet.IsRaceStopped) { if (State != QuizState.Waiting) ResetEncounter(); return; }
-            if (State == QuizState.Penalty && Time.time >= penaltyUntil) Release();
+            if ((State == QuizState.Penalty || State == QuizState.Correct) && Time.time >= penaltyUntil) Release();
             if ((State != QuizState.Waiting && State != QuizState.Cleared) || !carpet.figureEight || carpet.Finished) return;
             float delta = Mathf.Repeat(carpet.CourseDistance - DesertLoopCourse.SphinxDistance
                 + DesertLoopCourse.Length * .5f, DesertLoopCourse.Length) - DesertLoopCourse.Length * .5f;
@@ -160,102 +161,94 @@ namespace Noddsay.Desert
                 return true;
             }
             CloseRequest();
-            if (answer == CurrentQuestion.answer) Release();
-            else
-            {
-                State = QuizState.Penalty;
-                penaltyUntil = Time.time + 5f;
-            }
+            bool correct = answer == CurrentQuestion.answer;
+            State = correct ? QuizState.Correct : QuizState.Penalty;
+            penaltyUntil = Time.time + (correct ? 1f : 3f);
             return true;
         }
 
         private void Release()
         {
             State = QuizState.Cleared;
-            clearedAt = Time.time;
             if (passageGate != null) passageGate.GrantPassage(this);
             carpet.SetQuizHeld(false);
         }
 
         private void OnGUI()
         {
-            if (State == QuizState.Waiting || carpet.IsRaceStopped || (State == QuizState.Cleared && Time.time - clearedAt > 2.5f)) return;
-            if (heading == null)
+            if (State == QuizState.Waiting || State == QuizState.Cleared || carpet.IsRaceStopped) return;
+            if (questionPanel == null)
             {
-                font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 32);
-                heading = Style(30, FontStyle.Bold);
-                questionStyle = Style(27, FontStyle.Bold);
-                caption = Style(19, FontStyle.Normal);
-                selection = Style(30, FontStyle.Bold);
+                questionPanel = Resources.Load<Texture2D>("Desert/QuizUI/Question");
+                recognizedPanel = Resources.Load<Texture2D>("Desert/QuizUI/Recognized");
+                resultPanel = Resources.Load<Texture2D>("Desert/QuizUI/Results");
+                font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 42);
+                questionStyle = Style(42);
+                caption = Style(22);
+                panelTitle = Style(32);
+                panelTitle.normal.textColor = Color.black;
+                playerLabel = Style(46);
+                playerLabel.normal.textColor = Color.black;
             }
+            if (!questionPanel || !recognizedPanel || !resultPanel) return;
+            Rect viewport = carpet.HudRect;
+            float scale = Mathf.Min(viewport.width * .88f / 840f, viewport.height * .46f / 480f);
             Matrix4x4 previousMatrix = GUI.matrix;
             Color previousColor = GUI.color;
             int previousDepth = GUI.depth;
-            Rect viewport = carpet.HudRect;
-            float scale = Mathf.Min(viewport.width / 900f, viewport.height / 650f);
-            Vector3 origin = new Vector3(viewport.x + (viewport.width - 1280 * scale) * .5f,
-                viewport.y + (viewport.height - 720 * scale) * .5f, 0);
-            GUI.matrix = Matrix4x4.TRS(origin, Quaternion.identity, Vector3.one * scale);
+            GUI.matrix = Matrix4x4.TRS(new Vector3(viewport.x + (viewport.width - 840f * scale) * .5f,
+                viewport.y + viewport.height * .13f, 0), Quaternion.identity, Vector3.one * scale);
             GUI.depth = -100;
             GUI.color = Color.white;
-            if (State == QuizState.Cleared)
+            bool result = State == QuizState.Correct || State == QuizState.Penalty;
+            float sourceX = result ? (State == QuizState.Correct ? 40f : 890f) : (firstPlayerSlot == 1 ? 40f : 890f);
+            DrawRegion(new Rect(0, 0, 840, 480), result ? resultPanel : questionPanel, new Rect(sourceX, 75, 840, 700));
+            DrawRegion(new Rect(220, 19, 425, 42), result ? resultPanel : questionPanel,
+                new Rect(sourceX + 240, 100, 350, 12));
+            GUI.Label(new Rect(170, 14, 510, 54), "스핑크스의 수수께끼", panelTitle);
+            if (result)
             {
-                Panel(new Rect(300, 80, 680, 90));
-                GUI.Label(new Rect(310, 90, 660, 65), "통과!  다시 노를 저어 출발하세요", heading);
+                GUI.Label(new Rect(120, 405, 600, 50), $"{Mathf.CeilToInt(Mathf.Max(0, penaltyUntil - Time.time))}초 후 출발", caption);
             }
             else
             {
-                Panel(new Rect(220, 130, 840, 440));
-                GUI.Label(new Rect(240, 145, 800, 45), $"{firstPlayerSlot}P · {secondPlayerSlot}P  스핑크스의 수수께끼", heading);
-                GUI.Label(new Rect(265, 198, 750, 108), CurrentQuestion.question, questionStyle);
-                if (State == QuizState.Penalty)
-                {
-                    GUI.Label(new Rect(255, 311, 770, 50), $"아쉬워요!  {Mathf.CeilToInt(PenaltyRemaining)}초 뒤 출발", heading);
-                    GUI.Label(new Rect(270, 369, 740, 98), $"정답은 {(CurrentQuestion.answer ? "O" : "X")}\n{CurrentQuestion.explanation}", caption);
-                    GUI.Label(new Rect(260, 506, 760, 40), "잠시 기다리면 양탄자가 풀려납니다", caption);
-                }
-                else
-                {
-                    DrawSelection(new Rect(280, 318, 340, 82), firstPlayerSlot, FirstAnswer);
-                    DrawSelection(new Rect(660, 318, 340, 82), secondPlayerSlot, SecondAnswer);
-                    GUI.Label(new Rect(255, 410, 770, 42), Time.time < feedbackUntil ? feedback
-                        : "머리 위 O  /  가슴 앞 X  ·  두 사람이 같은 답을 선택하세요", caption);
-                    var keyboard = GetComponent<SphinxQuizKeyboardInput>();
-                    if (keyboard != null && keyboard.isActiveAndEnabled)
-                        GUI.Label(new Rect(255, 474, 770, 42), keyboard.Hint, caption);
-                    GUI.Label(new Rect(260, 524, 760, 30), "정답이면 바로 통과  ·  오답이면 5초 대기", caption);
-                }
+                // Replace the example sentence with the live question using a text-free part of the supplied art.
+                DrawRegion(new Rect(105, 160, 650, 130), questionPanel, new Rect(sourceX + 105, 275, 650, 45));
+                questionStyle.fontSize = CurrentQuestion.question.Length > 55 ? 34 : 40;
+                GUI.Label(new Rect(105, 156, 650, 140), CurrentQuestion.question, questionStyle);
+                if (FirstAnswer.HasValue)
+                    DrawRegion(new Rect(70, 470f * 480f / 700f, 340, 124f * 480f / 700f), recognizedPanel, new Rect(sourceX + 70, 545, 340, 124));
+                if (SecondAnswer.HasValue)
+                    DrawRegion(new Rect(435, 470f * 480f / 700f, 340, 124f * 480f / 700f), recognizedPanel, new Rect(sourceX + 435, 545, 340, 124));
+                DrawPlayerLabel(170, sourceX, FirstAnswer.HasValue, firstPlayerSlot);
+                DrawPlayerLabel(535, sourceX + 365, SecondAnswer.HasValue, secondPlayerSlot);
+                var keyboard = GetComponent<SphinxQuizKeyboardInput>();
+                GUI.Label(new Rect(60, 415, 720, 50), Time.time < feedbackUntil ? feedback
+                    : keyboard && keyboard.isActiveAndEnabled ? keyboard.Hint : "머리 위 O · 가슴 앞 X", caption);
             }
-            GUI.depth = previousDepth;
-            GUI.color = previousColor;
             GUI.matrix = previousMatrix;
+            GUI.color = previousColor;
+            GUI.depth = previousDepth;
         }
 
-        private GUIStyle Style(int size, FontStyle weight) => new GUIStyle(GUI.skin.label)
+        private GUIStyle Style(int size) => new GUIStyle(GUI.skin.label)
         {
-            font = font, fontSize = size, fontStyle = weight, alignment = TextAnchor.MiddleCenter,
+            font = font, fontSize = size, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
             wordWrap = true, normal = { textColor = new Color(1f, .94f, .79f) }
         };
 
-        private static void Fill(Rect rect, Color color)
+        private void DrawPlayerLabel(float x, float sourceX, bool recognized, int slot)
         {
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            DrawRegion(new Rect(x, 340, 150, 50), recognized ? recognizedPanel : questionPanel,
+                new Rect(sourceX + 115, 566, 40, 70));
+            GUI.Label(new Rect(x - 20, 332, 190, 65), slot + "P", playerLabel);
         }
 
-        private static void Panel(Rect rect)
+        private static void DrawRegion(Rect target, Texture2D texture, Rect pixels)
         {
-            Fill(rect, new Color(.8f, .59f, .24f));
-            Fill(new Rect(rect.x + 3, rect.y + 3, rect.width - 6, rect.height - 6), new Color(.08f, .10f, .16f, .97f));
+            GUI.DrawTextureWithTexCoords(target, texture, new Rect(pixels.x / 1774f,
+                1f - pixels.yMax / 887f, pixels.width / 1774f, pixels.height / 887f));
         }
-
-        private void DrawSelection(Rect rect, int slot, bool? answer)
-        {
-            Fill(rect, new Color(.15f, .19f, .26f));
-            GUI.Label(rect, $"{slot}P   ·   {(answer.HasValue ? (answer.Value ? "O" : "X") : "답변 대기")}", selection);
-        }
-
         private void OnDestroy() { if (font != null) Destroy(font); }
     }
 }
