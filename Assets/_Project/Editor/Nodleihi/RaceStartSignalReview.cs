@@ -154,9 +154,9 @@ namespace Noddsay.Nodleihi.Editor
                         foreach (int choice in choices)
                         {
                             Click(NodleihiPage.Character, "Card" + choice);
-                            Click(NodleihiPage.Character, "Confirm");
                         }
                         Click(NodleihiPage.Character, "Map");
+                        flow.TickCharacterMapTransition(2);
                         Click(NodleihiPage.Map, "Begin");
                         Next(); break;
                     case 2:

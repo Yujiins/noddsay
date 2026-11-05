@@ -151,7 +151,7 @@ namespace Noddsay.Nodleihi.Editor
                 try
                 {
                     for (int i = 0; i < 8; i++)
-                        page.transform.Find("Roster/Card" + i + "/Portrait").GetComponent<UnityEngine.UI.Image>().sprite =
+                        (page.transform.Find("Roster/Card" + i + "/Portrait") ?? page.transform.Find("Roster/Card" + i + "/Portrait crop/Portrait")).GetComponent<UnityEngine.UI.Image>().sprite =
                             AssetDatabase.LoadAssetAtPath<NodleihiCharacter>($"Assets/_Project/Settings/Characters/Nodleihi/Character{i + 1:00}.asset").portrait;
                     PrefabUtility.SaveAsPrefabAsset(page, pagePath);
                 }

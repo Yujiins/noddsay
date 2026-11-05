@@ -22,6 +22,8 @@ namespace Noddsay.Nodleihi.MapSelection
         public Sprite normalSprite, disabledSprite;
         [Tooltip("Optional palette material for the enabled pack sprite. Disabled artwork uses the default UI material.")]
         public Material normalMaterial;
+        [Tooltip("Optional disabled palette; absent keeps the original grey pack treatment.")]
+        public Material disabledMaterial;
         [Tooltip("Optional labels and glyphs whose contrast follows the action's enabled state.")]
         public Graphic[] foregrounds = new Graphic[0];
         public Color normalForeground = Color.white;
@@ -154,9 +156,10 @@ namespace Noddsay.Nodleihi.MapSelection
             float blend = instant ? 1 : 1 - Mathf.Exp(-dt * 22);
             if (face is Image faceImage)
             {
-                if (normalMaterial)
+                if (normalMaterial || disabledMaterial)
                 {
-                    Material stateMaterial = enabled ? normalMaterial : faceImage.defaultMaterial;
+                    Material stateMaterial = enabled ? (normalMaterial ? normalMaterial : faceImage.defaultMaterial)
+                        : (disabledMaterial ? disabledMaterial : faceImage.defaultMaterial);
                     if (faceImage.material != stateMaterial) faceImage.material = stateMaterial;
                 }
                 Sprite stateSprite = enabled ? normalSprite : disabledSprite;

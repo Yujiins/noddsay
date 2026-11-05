@@ -91,8 +91,9 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(flow.Current == NodleihiPage.Character && flow.frontendSettings.launcher.gameObject.activeSelf, "settings survives character navigation");
                         Next(); break;
                     case 3:
-                        foreach (int choice in new[] { 1, 0, 3, 5 }) { Click(NodleihiPage.Character, "Card" + choice); Click(NodleihiPage.Character, "Confirm"); }
+                        foreach (int choice in new[] { 1, 0, 3, 5 }) Click(NodleihiPage.Character, "Card" + choice);
                         Click(NodleihiPage.Character, "Map");
+                        flow.TickCharacterMapTransition(2);
                         Assert(flow.Current == NodleihiPage.Map && flow.frontendSettings.launcher.gameObject.activeSelf, "settings survives map navigation");
                         var map = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
                         map.cards[0].onClick.Invoke(); map.Tick(2);
