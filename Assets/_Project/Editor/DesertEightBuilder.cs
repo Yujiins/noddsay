@@ -38,7 +38,7 @@ namespace Noddsay.Editor
             t.position += Vector3.up * (DesertLoopCourse.Ground(b.center.x, b.center.z) - b.min.y - 0.1f);
         }
 
-        private static Mesh Ribbon(int edge)
+        public static Mesh Ribbon(int edge)
         {
             int count = DesertLoopCourse.Samples;
             var vertices = new Vector3[(count + 1) * 4];

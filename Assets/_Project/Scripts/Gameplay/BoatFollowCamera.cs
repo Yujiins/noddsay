@@ -122,7 +122,9 @@ namespace Noddsay.Gameplay
             Vector3 origin = target.position + Vector3.up * 2.5f;
             Vector3 ray = desired - origin;
             float length = ray.magnitude;
-            int count = Physics.SphereCastNonAlloc(origin, 0.3f, ray.normalized, hits, length, ~0,
+            var view = GetComponent<Camera>();
+            int mask = view != null ? view.cullingMask : ~0;
+            int count = Physics.SphereCastNonAlloc(origin, 0.3f, ray.normalized, hits, length, mask,
                 QueryTriggerInteraction.Ignore);
             float nearest = length;
             for (int i = 0; i < count; i++)

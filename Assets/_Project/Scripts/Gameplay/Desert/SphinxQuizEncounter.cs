@@ -72,7 +72,7 @@ namespace Noddsay.Desert
         private void OnEnable()
         {
             carpet = GetComponent<DesertCarpetController>();
-            if (passageGate == null) passageGate = UnityEngine.Object.FindAnyObjectByType<SphinxPassageGate>();
+            if (passageGate == null) passageGate = Array.Find(UnityEngine.Object.FindObjectsByType<SphinxPassageGate>(), gate => gate.gameObject.scene == gameObject.scene && gate.Accepts(this));
             carpet.Restarted += ResetEncounter;
             ResetEncounter();
         }
@@ -105,7 +105,7 @@ namespace Noddsay.Desert
                 + DesertLoopCourse.Length * .5f, DesertLoopCourse.Length) - DesertLoopCourse.Length * .5f;
             // Route distance covers both shoulders and keeps the two crossing levels separate.
             if (Mathf.Abs(delta) > approachDistance) return;
-            if (passageGate == null) passageGate = UnityEngine.Object.FindAnyObjectByType<SphinxPassageGate>();
+            if (passageGate == null) passageGate = Array.Find(UnityEngine.Object.FindObjectsByType<SphinxPassageGate>(), gate => gate.gameObject.scene == gameObject.scene && gate.Accepts(this));
             if (State == QuizState.Cleared)
             {
                 if (passageGate != null) passageGate.GrantPassage(this);
@@ -163,7 +163,7 @@ namespace Noddsay.Desert
             CloseRequest();
             bool correct = answer == CurrentQuestion.answer;
             State = correct ? QuizState.Correct : QuizState.Penalty;
-            penaltyUntil = Time.time + (correct ? 1f : 3f);
+            penaltyUntil = Time.time + (correct ? 1f : 5f);
             return true;
         }
 

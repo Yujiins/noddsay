@@ -14,9 +14,9 @@ namespace Noddsay.Desert
         public static Vector2 ProjectLoop(Vector3 p) => new Vector2(
             Mathf.InverseLerp(-84, 84, p.x), 1f - Mathf.InverseLerp(6, 254, p.z));
 
-        public static Texture2D CreateMap(int width, int height, bool figureEight = false)
+        public static Texture2D CreateMap(int width, int height, bool figureEight = false, float startDistance = 0)
         {
-            if (figureEight) return CreateLoopMap(width, height);
+            if (figureEight) return CreateLoopMap(width, height, startDistance);
             var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
             var pixels = new Color[width * height];
             for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
@@ -39,7 +39,7 @@ namespace Noddsay.Desert
             return texture;
         }
 
-        private static Texture2D CreateLoopMap(int width, int height)
+        private static Texture2D CreateLoopMap(int width, int height, float startDistance)
         {
             var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
             var pixels = new Color[width * height];
@@ -60,12 +60,13 @@ namespace Noddsay.Desert
                     if (x < 0 || x >= width || y < 0 || y >= height || dx * dx + dy * dy > radius * radius) continue;
                     Color color = pass % 2 == 0
                         ? new Color(0.28f, 0.19f, 0.1f) : Color.Lerp(new Color(0.83f, 0.58f, 0.25f), new Color(1f, 0.86f, 0.52f), p.y / 17f);
+                    if(pass%2==1) color=Color.Lerp(color,new Color(.25f,.19f,.33f),DesertLoopCourse.Depth(DesertLoopCourse.LegacyDistances[i])/12f);
                     pixels[y * width + x] = color;
                 }
             }
             foreach (bool start in new[] { true, false })
             {
-                Vector2 uv = ProjectLoop(DesertLoopCourse.At(start ? 0 : DesertLoopCourse.SphinxDistance));
+                Vector2 uv = ProjectLoop(DesertLoopCourse.At(start ? startDistance : DesertLoopCourse.SphinxDistance));
                 int px = Mathf.RoundToInt(uv.x * (width - 1)), py = Mathf.RoundToInt((1 - uv.y) * (height - 1));
                 for (int y = py - 4; y <= py + 4; y++) for (int x = px - 4; x <= px + 4; x++)
                     if (x >= 0 && x < width && y >= 0 && y < height)
@@ -78,7 +79,7 @@ namespace Noddsay.Desert
         private void Awake()
         {
             carpet = GetComponent<DesertCarpetController>();
-            map = CreateMap(220, 340, carpet.figureEight);
+            map = CreateMap(220, 340, carpet.figureEight, carpet.startDistance);
             arrow = new Texture2D(16, 20, TextureFormat.RGBA32, false);
             for (int y = 0; y < 20; y++) for (int x = 0; x < 16; x++)
             {
@@ -96,8 +97,10 @@ namespace Noddsay.Desert
                 text = new GUIStyle(GUI.skin.label) { font = font, fontSize = 15, alignment = TextAnchor.MiddleCenter };
                 legend = new GUIStyle(text) { fontSize = 11, wordWrap = false };
             }
-            float height = Mathf.Min(310, Screen.height * 0.57f), width = height * (carpet.figureEight ? 168f / 248f : 110f / 270f);
-            var area = new Rect(Screen.width - width - 23, 90, width, height);
+            Rect viewport = carpet.HudRect;
+            GUI.BeginGroup(viewport);
+            float height = Mathf.Min(viewport.width < 700 ? 160 : 270, viewport.height * .35f), width = height * (carpet.figureEight ? 168f / 248f : 110f / 270f);
+            var area = new Rect(viewport.width - width - 18, 140, width, height);
             Color old = GUI.color;
             GUI.color = new Color(0.06f, 0.09f, 0.1f, 0.92f);
             GUI.DrawTexture(new Rect(area.x - 8, area.y - 29, width + 16, height + 58), Texture2D.whiteTexture);
@@ -110,8 +113,10 @@ namespace Noddsay.Desert
             GUIUtility.RotateAroundPivot(carpet.transform.eulerAngles.y, point);
             GUI.DrawTexture(new Rect(point.x - 8, point.y - 10, 16, 20), arrow);
             GUI.matrix = matrix;
-            GUI.Label(new Rect(area.x - 6, area.yMax + 3, width + 12, 25), carpet.figureEight ? "초록 출발·결승 / 금색 광장" : "초록 출발 / 빨강 결승", legend);
+            legend.fontSize = viewport.width < 700 ? 10 : 11;
+            GUI.Label(new Rect(area.x - 6, area.yMax + 3, width + 12, 25), carpet.figureEight ? "초록: 출발·결승" : "초록 출발 / 빨강 결승", legend);
             GUI.color = old;
+            GUI.EndGroup();
         }
 
         private void OnDestroy()

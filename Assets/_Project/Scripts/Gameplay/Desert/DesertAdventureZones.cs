@@ -1,34 +1,31 @@
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace Noddsay.Desert
 {
     [DefaultExecutionOrder(100), RequireComponent(typeof(DesertCarpetController))]
     public sealed class DesertAdventureZones : MonoBehaviour
     {
-        public const float PalaceCenter = 105f;
-        public const float PalaceEntry = 82f;
-        public const float PalaceExit = 129f;
-        public const float OasisEntry = 380f;
-        public const float OasisExit = 435f;
+        public static float PalaceCenter => DesertLoopCourse.FromLegacy(155f);
+        public static float PalaceEntry => DesertLoopCourse.FromLegacy(45f);
+        public static float PalaceExit => DesertLoopCourse.FromLegacy(265f);
+        public static float OasisEntry => DesertLoopCourse.FromLegacy(380f);
+        public static float OasisExit => DesertLoopCourse.FromLegacy(435f);
         public Light sun;
         public float PalaceBlend { get; private set; }
         private DesertCarpetController carpet;
-        private float sunIntensity, ambientIntensity;
-        private Color ambient;
-        private AmbientMode ambientMode;
-        private bool captured;
         private Font font;
         private GUIStyle label;
         private static float waterHeight = float.NaN;
 
-        public static string Section(float distance)
+        public static string Section(float distance, float start = 0)
         {
-            if (distance < PalaceEntry) return "사막 · 출발";
-            if (distance < PalaceExit) return "궁전 · 보물방";
-            if (distance < OasisEntry) return "사막 · 유적길";
-            if (distance < OasisExit) return "오아시스";
-            return "사막 · 결승으로";
+            if (distance >= PalaceEntry && distance < PalaceExit) return "궁전 · 보물방";
+            if (distance >= PalaceExit && distance < OasisEntry) return "사막 · 유적길";
+            if (distance >= OasisEntry && distance < OasisExit) return "오아시스";
+            // The open desert between the oasis and the palace holds the start/finish line, wherever it is.
+            float sinceStart = Mathf.Repeat(distance - start, DesertLoopCourse.Length);
+            if (sinceStart > DesertLoopCourse.Length - .1f) sinceStart = 0;
+            return sinceStart < Mathf.Repeat(PalaceEntry - start, DesertLoopCourse.Length) ? "사막 · 출발" : "사막 · 결승으로";
         }
 
         public static float WaterHeight
@@ -72,11 +69,6 @@ namespace Noddsay.Desert
         private void OnEnable()
         {
             carpet = GetComponent<DesertCarpetController>();
-            ambient = RenderSettings.ambientLight;
-            ambientMode = RenderSettings.ambientMode;
-            ambientIntensity = RenderSettings.ambientIntensity;
-            if (sun) sunIntensity = sun.intensity;
-            captured = true;
         }
 
         private void LateUpdate()
@@ -91,10 +83,6 @@ namespace Noddsay.Desert
             }
             PalaceBlend = Mathf.SmoothStep(0, 1, (distance - PalaceEntry) / 6)
                 * (1 - Mathf.SmoothStep(0, 1, (distance - (PalaceExit - 6)) / 6));
-            RenderSettings.ambientMode = PalaceBlend > 0.01f ? AmbientMode.Flat : ambientMode;
-            RenderSettings.ambientLight = Color.Lerp(ambient, new Color(0.025f, 0.032f, 0.07f), PalaceBlend);
-            RenderSettings.ambientIntensity = Mathf.Lerp(ambientIntensity, 0.12f, PalaceBlend);
-            if (sun) sun.intensity = Mathf.Lerp(sunIntensity, sunIntensity * 0.07f, PalaceBlend);
         }
 
         private void OnGUI()
@@ -106,16 +94,15 @@ namespace Noddsay.Desert
                 label = new GUIStyle(GUI.skin.label) { font = font, fontSize = 19,
                     alignment = TextAnchor.MiddleCenter, normal = { textColor = new Color(1, 0.9f, 0.6f) } };
             }
-            GUI.Label(new Rect(Screen.width * 0.5f - 130, 16, 260, 34), Section(carpet.CourseDistance), label);
+            Rect area = carpet.HudRect;
+            GUI.BeginGroup(area);
+            label.fontSize = area.width < 700 ? 15 : 19;
+            GUI.Label(new Rect(0, 76, area.width, 30), Section(carpet.CourseDistance, carpet.startDistance), label);
+            GUI.EndGroup();
         }
 
         private void OnDisable()
         {
-            if (!captured) return;
-            RenderSettings.ambientMode = ambientMode;
-            RenderSettings.ambientLight = ambient;
-            RenderSettings.ambientIntensity = ambientIntensity;
-            if (sun) sun.intensity = sunIntensity;
             PalaceBlend = 0;
         }
 

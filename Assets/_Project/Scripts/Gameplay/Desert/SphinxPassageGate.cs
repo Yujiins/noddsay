@@ -7,6 +7,10 @@ namespace Noddsay.Desert
     public sealed class SphinxPassageGate : MonoBehaviour
     {
         [SerializeField] private Transform movingRoot;
+        [SerializeField] private SphinxQuizEncounter owningQuiz;
+        public bool Accepts(SphinxQuizEncounter quiz) => owningQuiz == null || owningQuiz == quiz;
+        public bool Blocks(DesertCarpetController carpet) => owningQuiz == null
+            || owningQuiz.GetComponent<DesertCarpetController>() == carpet;
         [SerializeField, Min(.1f)] private float lowerSeconds = 1.1f;
         [SerializeField, Min(.1f)] private float riseSeconds = 1.1f;
 
@@ -88,11 +92,17 @@ namespace Noddsay.Desert
             occupancyCenter = new Vector3(bounds.center.x, groundY + 2f, bounds.center.z);
             occupancyExtents = new Vector3(bounds.extents.x + .5f, 3f, bounds.extents.z + .5f);
             initialized = true;
+            if (owningQuiz != null)
+                foreach (var carpet in Object.FindObjectsByType<DesertCarpetController>())
+                    if (!Blocks(carpet))
+                        foreach (var hull in carpet.GetComponentsInChildren<Collider>(true))
+                            foreach (var blocker in blockers)
+                                Physics.IgnoreCollision(hull, blocker);
         }
 
         public void Register(SphinxQuizEncounter quiz)
         {
-            if (quiz == null || !quiz.isActiveAndEnabled || quiz.Carpet == null) return;
+            if (quiz == null || !Accepts(quiz) || !quiz.isActiveAndEnabled || quiz.Carpet == null) return;
             foreach (Visit visit in visits)
                 if (visit.Quiz == quiz) return;
             visits.Add(new Visit
@@ -104,7 +114,7 @@ namespace Noddsay.Desert
 
         public void GrantPassage(SphinxQuizEncounter quiz)
         {
-            if (quiz == null || !quiz.isActiveAndEnabled
+            if (quiz == null || !Accepts(quiz) || !quiz.isActiveAndEnabled
                 || quiz.State != SphinxQuizEncounter.QuizState.Cleared) return;
             Register(quiz);
             foreach (Visit visit in visits)
@@ -174,7 +184,8 @@ namespace Noddsay.Desert
             for (int i = 0; i < count; i++)
             {
                 Collider occupant = occupants[i];
-                if (occupant != null && occupant.GetComponentInParent<DesertCarpetController>() != null)
+                var carpet = occupant != null ? occupant.GetComponentInParent<DesertCarpetController>() : null;
+                if (carpet != null && Blocks(carpet))
                     return true;
             }
             return false;

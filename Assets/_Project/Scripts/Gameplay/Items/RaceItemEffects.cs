@@ -196,7 +196,7 @@ namespace Noddsay.Gameplay
             if (other == null || other.HasFinished || Race.FinishTime(target) >= 0f) return false;
             if (lightning.IsStruck(target)) { refusal = "상대 팀이 이미 번개에 맞았어요"; return false; }
             // Another motion challenge owns that team's rowers right now; two prompts at once would contradict each other.
-            if (other.IsCrocodileHeld || other.IsEscapeHeld) { refusal = "상대 팀이 다른 동작 중이에요"; return false; }
+            if (other.IsCrocodileHeld || other.IsEscapeHeld || (other.CourseMotor != null && !other.CourseMotor.CanRow)) { refusal = "상대 팀이 다른 동작 중이에요"; return false; }
             var codes = rulesAsset.LightningDefenseMotions;
             if (codes == null || codes.Length == 0) { refusal = "방어 모션 규칙이 없어요"; return false; }
             // Held until this component ends it: defended, the defence time ran out (failure stun), reset or finish.

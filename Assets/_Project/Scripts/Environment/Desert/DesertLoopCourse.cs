@@ -83,8 +83,8 @@ namespace Noddsay.Desert
 
         public static float Width(float distance)
         {
-            float delta = Mathf.Abs(Mathf.DeltaAngle(distance / Length * 360f, 180f)) / 360f * Length;
-            return HalfWidth + 9f * (1f - Mathf.SmoothStep(0, 1, (delta - 12f) / 24f));
+            // Keep the sphinx approach as narrow as the road; its old shoulders allowed a visual bypass.
+            return HalfWidth;
         }
 
         // The local window keeps the two crossing branches distinct, including when reversing.
