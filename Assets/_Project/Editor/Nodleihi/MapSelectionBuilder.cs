@@ -116,13 +116,15 @@ namespace Noddsay.Nodleihi.Editor
             var mask = root.GetComponent<RectMask2D>();
             if (!mask) mask = root.gameObject.AddComponent<RectMask2D>();
             var content = root.Find("Content") as RectTransform;
-            if (!content) content = Node(root,"Content",0,0,336,530);
+            if (!content) content = Node(root,"Content",0,0,336,652);
             content.anchorMin = new Vector2(0,1);
             content.anchorMax = new Vector2(1,1);
             content.pivot = new Vector2(0,1);
             content.anchoredPosition = Vector2.zero;
-            content.sizeDelta = new Vector2(0,530);
+            content.sizeDelta = new Vector2(0,652);
             var unknown = page.transform.Find("Uncharted") ?? content.Find("Uncharted");
+            if (!unknown) { BuildUncharted(content); unknown = content.Find("Uncharted"); }
+            ConfigureUncharted((RectTransform)unknown);
             var rows = view.cards.Select(c => c.transform).Concat(new[] { unknown }).Where(t => t).ToArray();
             for (int i = 0; i < rows.Length; i++)
             {
@@ -136,8 +138,8 @@ namespace Noddsay.Nodleihi.Editor
                 item.SetSiblingIndex(i);
                 var layout = item.GetComponent<LayoutElement>();
                 if (!layout) layout = item.gameObject.AddComponent<LayoutElement>();
-                layout.minWidth = layout.preferredWidth = i < view.cards.Length ? 288 : 286;
-                layout.minHeight = layout.preferredHeight = i < view.cards.Length ? 186 : 64;
+                layout.minWidth = layout.preferredWidth = 288;
+                layout.minHeight = layout.preferredHeight = 186;
                 layout.flexibleWidth = layout.flexibleHeight = 0;
             }
             var group = content.GetComponent<VerticalLayoutGroup>();
@@ -206,7 +208,8 @@ namespace Noddsay.Nodleihi.Editor
             var interaction = view.viewport.GetComponent<MapBackdropInteraction>();
             if (!interaction) interaction = view.viewport.gameObject.AddComponent<MapBackdropInteraction>();
             interaction.presentation = view;
-            view.overviewHint.text = "섬을 눌러 여행지 선택 · 드래그로 둘러보기";
+            var legacyHint = view.transform.Find("Overview hint");
+            if (legacyHint) Object.DestroyImmediate(legacyHint.gameObject);
             // CanvasGroup alone does not create a raycast surface. Block the world behind the paper.
             var paper = view.details.transform.Find("Paper rim").GetComponent<Graphic>();
             paper.raycastTarget = true;
@@ -351,7 +354,6 @@ namespace Noddsay.Nodleihi.Editor
             view.beginButton=Action(info,"Begin","이 맵으로 출발",535,101,252,51,Hex("F46D58"),true);
             view.details.blocksRaycasts=true;
             view.startLabel=view.beginButton.GetComponentInChildren<TMP_Text>(); view.startLabel.fontSize=19;
-            view.overviewHint=Text(p,"Overview hint","여행지를 선택하면 가까이 볼 수 있어요",460,654,710,32,18,Color.white,true); TextShadow(view.overviewHint);
             ConfigureWorldInput(view);
             view.details.gameObject.SetActive(false); view.beginButton.gameObject.SetActive(false);
             string glyphs=string.Concat(page.GetComponentsInChildren<TMP_Text>(true).Select(t=>t.text))+string.Concat(destinations.Select(d=>d.title+d.description))+"선택한 여행지사막 탐험 준비 중이 맵으로 출발현재 출발할 수 없어요";
@@ -360,13 +362,90 @@ namespace Noddsay.Nodleihi.Editor
         }
         private static void BuildUncharted(Transform parent)
         {
-            var root=Node(parent,"Uncharted",42,550,286,64);
-            var group=root.gameObject.AddComponent<CanvasGroup>(); group.interactable=false; group.blocksRaycasts=false;
-            var mist=Panel(root,"Mist",0,0,286,64,new Color(.91f,.95f,1,.33f),20);
-            for(int i=0;i<4;i++) Panel(root,"Fog wisp "+i,12+i*57,5+i%2*22,95,26,new Color(.97f,.98f,1,.12f),13);
-            Image(root,"Lock",PackSprite("Icons/lock.png"),16,16,26,30);
-            var label=Text(root,"Unknown destination","아직 발견되지 않은 곳",53,10,218,25,15,Color.white,true,TextAlignmentOptions.MidlineLeft); TextShadow(label);
-            Text(root,"Unknown hint","안개 너머, 다음 모험을 기다리며",53,35,218,19,11,new Color(.94f,.98f,1,.86f),false,TextAlignmentOptions.MidlineLeft);
+            ConfigureUncharted(Node(parent,"Uncharted",40,542,288,186));
+        }
+
+        // Upsert this card in place so repeated migrations retain its object IDs and font references.
+        private static void ConfigureUncharted(RectTransform root)
+        {
+            root.sizeDelta = new Vector2(288,186);
+            var group = root.GetComponent<CanvasGroup>();
+            if (!group) group = root.gameObject.AddComponent<CanvasGroup>();
+            group.interactable = false; group.blocksRaycasts = false;
+            var existingTitle = root.Find("Unknown destination")?.GetComponent<TMP_Text>();
+            var existingHint = root.Find("Unknown hint")?.GetComponent<TMP_Text>();
+            TMP_FontAsset titleFont = existingTitle && existingTitle.font ? existingTitle.font : Heading;
+            TMP_FontAsset hintFont = existingHint && existingHint.font ? existingHint.font : Noddsay.Nodleihi.UI.NodleihiUi.Font;
+            UnknownPanel(root,"Lift shadow",1,6,288,186,new Color(.04f,.18f,.2f,.17f),22).transform.SetSiblingIndex(0);
+            UnknownPanel(root,"Card rim",0,0,288,186,Hex("E4ECEE"),22).transform.SetSiblingIndex(1);
+            UnknownPanel(root,"Face",4,4,280,178,Hex("E9EFF0"),18).transform.SetSiblingIndex(2);
+            var mist = UnknownPanel(root,"Mist",7,7,274,130,Hex("9CBCC9"),15);
+            mist.bottomColor = Hex("D8E6E9"); mist.transform.SetSiblingIndex(3);
+            var mask = mist.GetComponent<Mask>();
+            if (!mask) mask = mist.gameObject.AddComponent<Mask>();
+            mask.showMaskGraphic = true;
+            // The lock obscures a layered cloudscape, not a fabricated third destination thumbnail.
+            var wisps = new[] { new Rect(-28,65,176,61), new Rect(106,38,192,74),
+                new Rect(-36,92,216,69), new Rect(112,93,198,63) };
+            for (int i = 0; i < wisps.Length; i++)
+            {
+                string name = "Fog wisp " + i;
+                var legacy = root.Find(name);
+                if (legacy) legacy.SetParent(mist.transform,false);
+                Rect r = wisps[i];
+                UnknownPanel(mist.transform,name,r.x,r.y,r.width,r.height,
+                    new Color(.97f,.99f,1,i < 2 ? .38f : .58f),r.height*.5f);
+            }
+            var badge = UnknownPanel(root,"Region badge",17,17,94,23,new Color(.16f,.30f,.36f,.57f),11);
+            badge.transform.SetSiblingIndex(4);
+            UnknownText(badge.transform,"Region","03  미발견",0,0,94,23,11,Color.white,titleFont,TextAlignmentOptions.Center);
+            UnknownPanel(root,"Lock medallion",115,43,58,58,new Color(.98f,1,1,.76f),29).transform.SetSiblingIndex(5);
+            var lockRect = UnknownRect(root,"Lock",131,56,26,31);
+            lockRect.pivot = new Vector2(.5f,.5f); lockRect.anchoredPosition += new Vector2(13,-15.5f);
+            lockRect.SetSiblingIndex(6);
+            var icon = lockRect.GetComponent<Image>();
+            if (!icon) icon = lockRect.gameObject.AddComponent<Image>();
+            icon.sprite = PackSprite("Icons/lock.png"); icon.preserveAspect = true; icon.raycastTarget = false;
+            icon.color = new Color(.70f,.81f,.86f,1);
+            var label = UnknownText(root,"Unknown destination","아직 발견되지 않은 곳",16,140,256,25,18,
+                Hex("486571"),titleFont,TextAlignmentOptions.MidlineLeft);
+            label.transform.SetSiblingIndex(7);
+            var shadow = label.GetComponent<Shadow>();
+            if (shadow) Object.DestroyImmediate(shadow);
+            UnknownText(root,"Unknown hint","안개 너머, 다음 모험을 기다리며",17,165,254,18,11,
+                Hex("6D858D"),hintFont,TextAlignmentOptions.MidlineLeft).transform.SetSiblingIndex(8);
+        }
+
+        private static RectTransform UnknownRect(Transform parent,string name,float x,float y,float width,float height)
+        {
+            var rect = parent.Find(name) as RectTransform;
+            if (!rect) rect = Node(parent,name,x,y,width,height);
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0,1);
+            rect.anchoredPosition = new Vector2(x,-y); rect.sizeDelta = new Vector2(width,height);
+            rect.localScale = Vector3.one;
+            return rect;
+        }
+
+        private static Noddsay.StartScreen.RoundedPanel UnknownPanel(Transform parent,string name,float x,float y,
+            float width,float height,Color color,float radius)
+        {
+            var rect = UnknownRect(parent,name,x,y,width,height);
+            var panel = rect.GetComponent<Noddsay.StartScreen.RoundedPanel>();
+            if (!panel) panel = rect.gameObject.AddComponent<Noddsay.StartScreen.RoundedPanel>();
+            panel.color = color; panel.bottomColor = color; panel.radius = radius; panel.raycastTarget = false;
+            return panel;
+        }
+
+        private static TMP_Text UnknownText(Transform parent,string name,string value,float x,float y,float width,
+            float height,float size,Color color,TMP_FontAsset font,TextAlignmentOptions alignment)
+        {
+            var rect = UnknownRect(parent,name,x,y,width,height);
+            var label = rect.GetComponent<TextMeshProUGUI>();
+            if (!label) label = rect.gameObject.AddComponent<TextMeshProUGUI>();
+            label.font = font; label.text = value; label.fontSize = size; label.color = color;
+            label.alignment = alignment; label.raycastTarget = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap; label.overflowMode = TextOverflowModes.Ellipsis;
+            return label;
         }
         private static Button Action(Transform parent,string name,string label,float x,float y,float w,float h,Color fill,bool primary)
         {

@@ -22,7 +22,7 @@ namespace Noddsay.Nodleihi.MapSelection
         public TMP_Text[] cardStates;
         public Button overviewButton, beginButton;
         public CanvasGroup details;
-        public TMP_Text title, description, startLabel, overviewHint;
+        public TMP_Text title, description, startLabel;
         [Range(.2f, 2)] public float travelSeconds = 1.05f;
         [Tooltip("Outward camera arc as a fraction of travel distance. Zero keeps only the gentle vertical lift.")]
         [Range(0, .25f)] public float travelArc = .12f;
@@ -174,7 +174,6 @@ namespace Noddsay.Nodleihi.MapSelection
             }
             selected = index;
             title.text = Selected.title; description.text = Selected.description;
-            overviewHint.gameObject.SetActive(false);
             details.gameObject.SetActive(true); details.alpha = 0;
             SetAvailability(Selected.stage != null);
             BeginMove(world.closeups[index]);
@@ -185,7 +184,6 @@ namespace Noddsay.Nodleihi.MapSelection
         {
             selected = -1; available = false;
             details.gameObject.SetActive(false);
-            overviewHint.gameObject.SetActive(true);
             beginButton.interactable = false; beginButton.gameObject.SetActive(false);
             if (world) BeginMove(world.overview);
             RefreshCards(); SelectionChanged?.Invoke(null);

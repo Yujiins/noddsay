@@ -45,11 +45,19 @@ namespace Noddsay.Nodleihi.Editor
                 input.OnPointerUp(drag);
                 input.OnEndDrag(drag);
                 SettleNavigation(view);
-                require(view.SelectedIndex == -1 && Quaternion.Angle(camera.transform.rotation, neutralRotation) > 1 &&
-                    Vector3.Distance(camera.transform.position,neutralPosition) > 1,
-                    "background drag orbits the overview without selecting a destination");
+                Vector3 rail = view.World.transform.right;
+                Vector3 displacement = camera.transform.position-neutralPosition;
+                require(view.SelectedIndex == -1 && Quaternion.Angle(camera.transform.rotation, neutralRotation) < .03f &&
+                    Vector3.Dot(displacement,rail) < -1 && Vector3.ProjectOnPlane(displacement,rail).magnitude < .001f,
+                    "dragging scenery right scrolls the camera left without orbiting, tilting or selecting a destination");
                 require(AnchorsMatch(anchors,anchorPositions,anchorRotations),
                     "manual overview exploration never changes authored camera anchors");
+                Vector3 beforeVertical = camera.transform.position;
+                view.DragWorld(new Vector2(0,.5f));
+                SettleNavigation(view);
+                require(Vector3.Distance(beforeVertical,camera.transform.position)<.001f &&
+                    Quaternion.Angle(camera.transform.rotation,neutralRotation)<.03f,
+                    "vertical drag is ignored by the horizontal world rail");
 
                 Vector3 beforeZoom = camera.transform.position;
                 Vector3 forward = camera.transform.forward;
@@ -60,7 +68,9 @@ namespace Noddsay.Nodleihi.Editor
                 SettleNavigation(view);
                 require(Vector3.Dot(camera.transform.position-beforeZoom,forward) > .25f &&
                     Quaternion.Angle(camera.transform.rotation,beforeZoomRotation) < .03f,
-                    "positive background wheel input zooms closer without changing the current orbit");
+                    "positive background wheel input zooms closer without changing the authored camera angle");
+
+                ReviewHorizontalRange(view,picking,require);
 
                 ResetOverview(view);
                 require(PoseMatches(camera.transform,view.World.overview),
@@ -92,11 +102,14 @@ namespace Noddsay.Nodleihi.Editor
                     {
                         ReviewDetailsRouting(view,input,system,require);
                         Quaternion selectedRotation = camera.transform.rotation;
-                        view.DragWorld(new Vector2(.04f,.02f));
+                        Vector3 selectedPosition = camera.transform.position;
+                        view.DragWorld(new Vector2(-.04f,.02f));
                         SettleNavigation(view);
-                        require(view.SelectedIndex == index && Quaternion.Angle(camera.transform.rotation,selectedRotation) > .5f &&
+                        Vector3 selectedPan = camera.transform.position-selectedPosition;
+                        require(view.SelectedIndex == index && Quaternion.Angle(camera.transform.rotation,selectedRotation) < .03f &&
+                            Vector3.Dot(selectedPan,rail) > .5f && Vector3.ProjectOnPlane(selectedPan,rail).magnitude < .001f &&
                             AnchorsMatch(anchors,anchorPositions,anchorRotations),
-                            "a selected island can be inspected without changing selection or its saved camera pose");
+                            "selected-map dragging also pans horizontally while preserving selection and its authored camera pose");
                     }
                     visible = FindVisibleIsland(view,picking,index,out uv);
                     require(visible,"selected island " + index + " remains pickable in its closeup");
@@ -186,9 +199,57 @@ namespace Noddsay.Nodleihi.Editor
                 SettleNavigation(view);
                 require(Vector3.Distance(cameraPosition,view.World.lens.transform.position) < .001f &&
                     Quaternion.Angle(cameraRotation,view.World.lens.transform.rotation) < .01f,
-                    "scrolling the UI list leaves background zoom and orbit unchanged");
+                    "scrolling the UI list leaves background zoom and horizontal pan unchanged");
             }
             finally { scroll.StopMovement(); scroll.content.anchoredPosition = contentPosition; }
+        }
+
+        private static void ReviewHorizontalRange(MapSelectionPresentation view,MapDioramaPicking picking,
+            Action<bool,string> require)
+        {
+            ResetOverview(view);
+            Transform camera = view.World.lens.transform;
+            Vector3 origin = camera.position;
+            Quaternion angle = camera.rotation;
+            Vector3 rail = view.World.transform.right;
+            view.DragWorld(new Vector2(-100,0));
+            SettleNavigation(view);
+            Vector3 rightEnd = camera.position;
+            view.DragWorld(new Vector2(-100,0));
+            SettleNavigation(view);
+            require(Vector3.Dot(rightEnd-origin,rail)>20 && Vector3.Distance(rightEnd,camera.position)<.001f &&
+                Quaternion.Angle(camera.rotation,angle)<.03f,
+                "horizontal browsing reaches and clamps at the region beyond the desert without orbiting");
+            Transform future = view.World.browseEnd;
+            require(future && !picking.destinations.Contains(future),
+                "the fog-covered future region extends the browsing rail without becoming a selectable map");
+            if (future)
+            {
+                Vector3 projected = view.World.lens.WorldToViewportPoint(future.position+view.World.transform.up*2);
+                require(projected.z>0 && Mathf.Abs(projected.x-view.World.browseFocusViewportX)<.005f &&
+                    projected.y>.1f && projected.y<.9f,
+                    "the rightmost fog region is framed in the usable area beside the destination list");
+                MapSelectionReview.Capture("10-horizontal-fog-end",view);
+                Vector3 savedPosition = future.localPosition;
+                try
+                {
+                    future.localPosition += Vector3.right*12;
+                    view.DragWorld(new Vector2(-100,0));
+                    SettleNavigation(view);
+                    require(Vector3.Dot(camera.position-rightEnd,rail)>10,
+                        "moving the future-region marker farther right automatically extends the browsing range");
+                }
+                finally { future.localPosition = savedPosition; }
+            }
+            view.DragWorld(new Vector2(100,0));
+            SettleNavigation(view);
+            Vector3 leftEnd = camera.position;
+            view.DragWorld(new Vector2(100,0));
+            SettleNavigation(view);
+            require(Vector3.Dot(leftEnd-origin,rail)<-1 && Vector3.Distance(leftEnd,camera.position)<.001f &&
+                Quaternion.Angle(camera.rotation,angle)<.03f,
+                "the first island bounds the left end of the horizontal map sequence");
+            ResetOverview(view);
         }
 
         private static void ReviewDetailsRouting(MapSelectionPresentation view, MapBackdropInteraction input,

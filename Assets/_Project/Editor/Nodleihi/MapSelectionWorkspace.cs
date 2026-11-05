@@ -289,7 +289,6 @@ namespace Noddsay.Nodleihi.Editor
                     Active(flow.frontendSettings.modal);
                 }
                 Active(view.details ? view.details.gameObject : null);
-                Active(view.overviewHint ? view.overviewHint.gameObject : null);
                 Active(view.beginButton ? view.beginButton.gameObject : null);
                 if (view.details)
                 {

@@ -73,13 +73,7 @@ namespace Noddsay.Nodleihi.Editor
             RidgeCoast(surround, "Far central coast", new Vector2(13, 133), new Vector2(25, 10), 9.0f, 3.2f, distant);
             RidgeCoast(surround, "Far eastern coast", new Vector2(70, 110), new Vector2(20, 9), 6.4f, 6.1f, distant);
 
-            // Previously directly behind the desert pyramid, the future region now reads as a separate fog bank.
-            Transform future = rig.transform.Cast<Transform>().FirstOrDefault(t => t.name.StartsWith("03 • An undiscovered coast"));
-            if (future)
-            {
-                future.localPosition = new Vector3(42, OceanHeight(42, 51) + .22f, 51);
-                future.localScale = Vector3.one * 1.18f;
-            }
+            MapSelectionFutureRegion.Apply(rig);
 
             // Eight percent closer than the original overview; keep the large UI and close-up poses intact.
             rig.overview.localPosition = new Vector3(-7, 29, -50);
@@ -280,7 +274,7 @@ namespace Noddsay.Nodleihi.Editor
             Object.DestroyImmediate(material); return existing;
         }
 
-        private static float OceanHeight(float x, float z)
+        internal static float OceanHeight(float x, float z)
         {
             const float radius = 3500;
             float distance = Mathf.Sqrt(x * x + z * z);

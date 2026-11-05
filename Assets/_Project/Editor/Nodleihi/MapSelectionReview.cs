@@ -72,7 +72,13 @@ namespace Noddsay.Nodleihi.Editor
                 if (since == 0) since = EditorApplication.timeSinceStartup;
                 if (EditorApplication.timeSinceStartup - since < (step == 5 ? .1 : 1.35)) return;
                 if (!flow) flow = Object.FindFirstObjectByType<NodleihiFlow>();
-                if (!flow) throw new Exception("Sandbox flow missing");
+                if (!flow)
+                {
+                    // Bootstrap loads Frontend asynchronously; a cold import can outlast the
+                    // normal interval between review actions without being a product failure.
+                    if (step == -3 && EditorApplication.timeSinceStartup - since < 20) return;
+                    throw new Exception("Frontend flow did not finish loading for the map review.");
+                }
                 if (!view) view = flow.pages[(int)NodleihiPage.Map].GetComponent<MapSelectionPresentation>();
                 switch (step)
                 {
@@ -246,17 +252,39 @@ namespace Noddsay.Nodleihi.Editor
                 "destination scroll has its supported edge blur shader");
             Canvas.ForceUpdateCanvases();
             behavior.Refresh(); edge.Refresh();
-            Require(!behavior.HasOverflow && !scroll.vertical && scroll.content.anchoredPosition == Vector2.zero,
-                "two maps and the future row fit without unnecessary scrolling at the standard layout");
+            var unknown = scroll.content.Find("Uncharted") as RectTransform;
+            var card = (RectTransform)view.cards[0].transform;
+            Require(unknown && Mathf.Abs(unknown.rect.width-card.rect.width) < .01f &&
+                Mathf.Abs(unknown.rect.height-card.rect.height) < .01f,
+                "the locked destination occupies the same full card dimensions as playable maps");
+            Require(behavior.HasOverflow && scroll.vertical && scroll.viewport.GetComponent<RectMask2D>().softness.y > 0,
+                "three full-size destination cards enable scrolling and soft edges at the standard layout");
             var offset = scroll.viewport.offsetMin;
             var text = view.cards[0].GetComponentInChildren<TMPro.TMP_Text>();
             var fontMaterial = text.fontSharedMaterial;
             int selected = view.SelectedIndex;
             try
             {
+                scroll.verticalNormalizedPosition = 1;
+                var futureBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(scroll.viewport,unknown);
+                Require(futureBounds.min.y < scroll.viewport.rect.yMin,
+                    "the locked card continues below the initial viewport to reveal the scroll direction");
+                scroll.OnScroll(new PointerEventData(EventSystem.current) { scrollDelta = new Vector2(0,-10) });
+                scroll.StopMovement();
+                futureBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(scroll.viewport,unknown);
+                Require(scroll.content.anchoredPosition.y > 0 &&
+                    futureBounds.min.y >= scroll.viewport.rect.yMin + 20 && futureBounds.max.y <= scroll.viewport.rect.yMax - 20,
+                    "scrolling to the bottom fully reveals the locked card within the standard viewport");
+                var firstBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(scroll.viewport,card);
+                Require(firstBounds.max.y > scroll.viewport.rect.yMax && view.SelectedIndex == selected,
+                    "the first card leaves through the upper soft edge without changing selection");
+                scroll.content.anchoredPosition = new Vector2(0,65);
+                edge.Refresh(); Canvas.ForceUpdateCanvases();
+                Capture("08-scroll-edges",view);
                 scroll.viewport.offsetMin += new Vector2(0,160);
                 Canvas.ForceUpdateCanvases();
                 behavior.Refresh(); edge.Refresh();
+                scroll.verticalNormalizedPosition = 1;
                 Require(behavior.HasOverflow && scroll.vertical && scroll.viewport.GetComponent<RectMask2D>().softness.y > 0,
                     "a shorter viewport enables scrolling and soft clipped edges");
                 scroll.OnScroll(new PointerEventData(EventSystem.current) { scrollDelta = new Vector2(0,-1) });
@@ -282,9 +310,6 @@ namespace Noddsay.Nodleihi.Editor
                     "keyboard focus can reveal the full destination card above the soft edges");
                 Require(text.fontSharedMaterial == fontMaterial,
                     "edge blur preserves the original SDF text material");
-                scroll.content.anchoredPosition = new Vector2(0,65);
-                edge.Refresh(); Canvas.ForceUpdateCanvases();
-                Capture("08-scroll-edges",view);
             }
             finally
             {
