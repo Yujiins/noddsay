@@ -113,6 +113,10 @@ namespace Noddsay.Motion
             return p.Play(hl, loop) ? p : null;
         }
 
+        // 결과 화면 '저장' 버튼: 그 팀 하이라이트를 MP4로 '내 동영상\noddsay\'에 저장한다(재생과 같은 화면, 1~2초 동안 나눠서 함).
+        // done(저장한 경로) · 못 하면 done(null)(까닭은 HighlightSaver.LastError). 메인 스레드에서 한 번 불린다.
+        public void SaveHighlight(int team, Action<string> done) => HighlightSaver.Save(TeamHighlight(team), done);
+
         // 결과 화면을 떠날 때: 재생을 멈추고 재생 화면을 놓는다(하이라이트는 다음 경기 시작 때 지워짐)
         public void StopHighlights()
         {
