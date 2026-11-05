@@ -37,6 +37,9 @@ spring:
       allow-coercion-of-scalars: false
 
 app:
+  mail:
+    daily-limit: ${EMAIL_DAILY_LIMIT:300}
+    quota-time-zone: ${EMAIL_QUOTA_TIME_ZONE:Asia/Seoul}
   auth:
     signup:
       from: ${SMTP_FROM:}

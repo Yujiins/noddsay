@@ -38,7 +38,7 @@
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
 | `GET /web/auth/session` | 웹 세션 확인 및 익명 CSRF 컨텍스트 발급 | 익명 부트스트랩 가능 |
-| `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송 | 쿠키·Origin·CSRF |
+| `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송. 기본 하루 전체 300통, 한도 소진 시 429 | 쿠키·Origin·CSRF |
 | `POST /web/auth/email-verifications/verify` | 이메일·번호 확인 후 5분짜리 일회용 signupToken 발급 | 쿠키·Origin·CSRF |
 | `POST /web/auth/register` | 유효한 signupToken으로 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/login` | 이메일 웹 로그인 및 쿠키 회전 | 쿠키·Origin·CSRF |

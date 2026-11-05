@@ -938,7 +938,7 @@ paths:
       operationId: sendSignupEmail
       tags: [WebAuth]
       summary: 가입 이메일 인증번호 발송 또는 재발송
-      description: 이메일당 최소 60초 간격, 1시간 창에 최대 5회. 429 EMAIL_RESEND_LIMITED의 Retry-After는 대기할 초. 메일 설정·발송 실패는 503 EMAIL_DELIVERY_UNAVAILABLE.
+      description: 이메일당 최소 60초 간격, 1시간 창에 최대 5회. 전체 발송은 기본 한국 시간 하루 300통이며 SMTP 실패도 차감한다. 주소별 제한은 429 EMAIL_RESEND_LIMITED, 하루 전체 소진은 429 EMAIL_DAILY_LIMIT_REACHED와 다음 자정까지의 Retry-After를 반환한다. 거절된 재발송은 기존 번호·증표를 보존한다. 메일 설정·발송 실패는 503 EMAIL_DELIVERY_UNAVAILABLE.
       security: [{WebSessionCookie: []}]
       parameters:
       - {name: Origin, in: header, required: true, schema: {type: string}}
