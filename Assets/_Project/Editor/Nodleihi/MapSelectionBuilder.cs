@@ -505,10 +505,10 @@ namespace Noddsay.Nodleihi.Editor
             // A centred outer underlay is composited behind the original glyph coverage.
             // Unlike the centred SDF outline, it never consumes the white letter strokes.
             material.EnableKeyword("UNDERLAY_ON");
-            material.SetColor("_UnderlayColor",Color.black);
+            material.SetColor("_UnderlayColor",Hex("102C48"));
             material.SetFloat("_UnderlayOffsetX",0);
             material.SetFloat("_UnderlayOffsetY",0);
-            material.SetFloat("_UnderlayDilate",.55f);
+            material.SetFloat("_UnderlayDilate",1);
             material.SetFloat("_UnderlaySoftness",0);
             var shadow = heading.GetComponent<Shadow>();
             if (shadow) Object.DestroyImmediate(shadow);
