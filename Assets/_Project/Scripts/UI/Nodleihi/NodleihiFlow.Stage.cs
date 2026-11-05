@@ -420,7 +420,7 @@ namespace Noddsay.Nodleihi
         private void EnterRace()
         {
             if (Race == null || !Race.IsRacing) { Navigate(NodleihiPage.Camera); return; }
-            ClearPhotos(); nextPhoto = 0;
+            ClearPhotos();
             river.SetSplit(true);
             var fake = Stage ? Stage.KeyboardSource : null;
             if (fake) fake.SimulatedGesture = MotionCode.Bow; // the low-log passages ask for Bow during the race
@@ -496,8 +496,7 @@ namespace Noddsay.Nodleihi
             SetRaceHudVisible(!revealHudAfterFirstStroke || race.HasAppliedStroke);
             Set(NodleihiPage.Race, "Timer/Value", time); Set(NodleihiPage.Race, "Timer/TimerShadow", time);
             UpdateStatusLine();
-            float lead = Mathf.Max(root.Boat(0) ? root.Boat(0).Progress : 0f, root.Boat(1) ? root.Boat(1).Progress : 0f);
-            if (nextPhoto < 2 && lead >= (nextPhoto == 0 ? .25f : .65f)) { nextPhoto++; CaptureRacePhoto(nextPhoto == 1 ? "급류 구간" : "동굴 구간"); }
+            UpdateRacePhotoCheckpoints();
         }
         private void SetRaceHudVisible(bool visible)
         {
@@ -522,31 +521,6 @@ namespace Noddsay.Nodleihi
             try { if (!Service.RecordFinish(winner >= 0, winner, times, rates)) Notify("결과를 기록하지 못했어요."); }
             catch (Exception e) { Notify(MatchService.Describe(e)); }
             Navigate(NodleihiPage.Result);
-        }
-        public void CaptureRacePhoto(string zone)
-        {
-            if (RaceRunning && river.IsLoaded && photos.Count < 8) StartCoroutine(CapturePhoto(zone, pageVersion));
-        }
-        private IEnumerator CapturePhoto(string zone, int version)
-        {
-            yield return new WaitForEndOfFrame();
-            if (!this || pageVersion != version || !river.IsLoaded || Stage == null) yield break;
-            // Capture the actual game camera only, not UI or camera imagery.
-            int leader = Leader(Race, Stage);
-            var cam = Stage.Camera(leader); if (cam == null) yield break;
-            var oldTarget = cam.targetTexture; var oldRect = cam.rect;
-            var rt = RenderTexture.GetTemporary(960, 540, 24); var previous = RenderTexture.active;
-            Texture2D shot = null;
-            try
-            {
-                cam.targetTexture = rt; cam.rect = new Rect(0, 0, 1, 1); cam.Render(); RenderTexture.active = rt;
-                shot = new Texture2D(960, 540, TextureFormat.RGB24, false); shot.ReadPixels(new Rect(0, 0, 960, 540), 0, 0); shot.Apply();
-            }
-            finally { cam.targetTexture = oldTarget; cam.rect = oldRect; RenderTexture.active = previous; RenderTexture.ReleaseTemporary(rt); }
-            if (shot) { photos.Add(shot); photoZones.Add((leader + 1) + "팀 · " + zone); }
-            Find<RectTransform>(NodleihiPage.Race, "PhotoNotice").gameObject.SetActive(true);
-            yield return new WaitForSeconds(1.8f);
-            if (version == pageVersion) Find<RectTransform>(NodleihiPage.Race, "PhotoNotice").gameObject.SetActive(false);
         }
 
         // ---------------------------------------------------------------- result
@@ -618,7 +592,7 @@ namespace Noddsay.Nodleihi
             photoIndex = Mathf.Clamp(page, 0, Math.Max(0, photos.Count - 1));
             var image = Find<RawImage>(NodleihiPage.Result, "Picture"); image.gameObject.SetActive(photos.Count > 0);
             Find<TMP_Text>(NodleihiPage.Result, "Empty").gameObject.SetActive(photos.Count == 0);
-            if (photos.Count > 0) image.texture = photos[photoIndex];
+            if (photos.Count > 0) { image.texture = photos[photoIndex]; FitResultPhoto(image, photos[photoIndex]); }
             Set(NodleihiPage.Result, "Photo/Caption", photos.Count > 0 ? photoZones[photoIndex] + " 통과!" : "찍힌 사진이 없어요");
             Set(NodleihiPage.Result, "Photo/Page", photos.Count > 0 ? $"{photoIndex + 1} / {photos.Count}장" : "0장");
             Find<Button>(NodleihiPage.Result, "Download").interactable = photos.Count > 0;
@@ -636,6 +610,5 @@ namespace Noddsay.Nodleihi
             }
             catch (Exception e) { Debug.LogWarning(e.Message); Notify("사진을 저장하지 못했어요."); }
         }
-        private void ClearPhotos() { foreach (var shot in photos) if (shot) Destroy(shot); photos.Clear(); photoZones.Clear(); }
     }
 }
