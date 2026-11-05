@@ -43,6 +43,7 @@ class GoogleAuthIntegrationIT {
         for (String hash : attempts) jdbc.update("DELETE FROM noddsay.google_login_attempts WHERE token_hash = ?", hash);
         for (String sub : subjects) jdbc.update("DELETE FROM noddsay.google_registration_tickets WHERE subject = ?", sub);
         for (String email : emails) {
+            jdbc.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?", email);
             jdbc.update("DELETE FROM noddsay.auth_sessions WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.teams WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.accounts WHERE email = ?", email);
@@ -82,7 +83,7 @@ class GoogleAuthIntegrationIT {
     }
     @Test void neverAutoLinksEmailAndRequiresExistingPasswordBeforeExplicitBinding() throws Exception {
         String email = email(), sub = subject(), originalTeam = team();
-        assertThat(post("register", Map.of("email", email, "password", PASSWORD, "teamName", originalTeam), null).statusCode()).isEqualTo(201);
+        assertThat(post("register", SignupProofFixture.verified(jdbc, Map.of("email", email, "password", PASSWORD, "teamName", originalTeam)), null).statusCode()).isEqualTo(201);
         var ticket = ticket(sub, email);
         assertError(register(ticket, team()), 409, "GOOGLE_ACCOUNT_LINK_REQUIRED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.external_identities WHERE subject = ?", Integer.class, sub)).isZero();
@@ -98,7 +99,7 @@ class GoogleAuthIntegrationIT {
     }
     @Test void invalidDisplayNameDoesNotConsumeRegistrationTicket() throws Exception {
         String original = email(), team = team();
-        post("register", Map.of("email", original, "password", PASSWORD, "teamName", team), null);
+        post("register", SignupProofFixture.verified(jdbc, Map.of("email", original, "password", PASSWORD, "teamName", team)), null);
         String email = email(); var ticket = ticket(subject(), email);
         assertError(register(ticket, "x"), 422, "VALIDATION_FAILED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM noddsay.accounts WHERE email = ?", Integer.class, email)).isZero();

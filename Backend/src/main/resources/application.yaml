@@ -1,6 +1,19 @@
 spring:
   application:
     name: noddsay-backend
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      "[mail.smtp.auth]": ${SMTP_AUTH:true}
+      "[mail.smtp.starttls.enable]": ${SMTP_STARTTLS:true}
+      "[mail.smtp.starttls.required]": ${SMTP_STARTTLS:true}
+      "[mail.smtp.ssl.checkserveridentity]": true
+      "[mail.smtp.connectiontimeout]": 3000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/noddsay}
     username: ${DB_USERNAME:noddsay}
@@ -25,6 +38,9 @@ spring:
 
 app:
   auth:
+    signup:
+      from: ${SMTP_FROM:}
+      code-key: ${SIGNUP_CODE_KEY:}
     web:
       origin: ${WEB_ORIGIN:https://noddsay.example.com}
       secure-cookie: ${WEB_SECURE_COOKIE:true}
@@ -62,6 +78,9 @@ management:
         readiness:
           include: readinessState,db
   health:
+    # Email delivery is optional for login and gameplay; /health must not probe SMTP.
+    mail:
+      enabled: false
     diskspace:
       enabled: false
 

@@ -26,7 +26,7 @@ class DesktopLaunchIntegrationIT {
             call("GET", "/web/auth/session", null);
             if (authenticated) {
                 String email = "handoff-" + UUID.randomUUID() + "@example.com"; emails.add(email);
-                var response = call("POST", "/web/auth/register", Map.of("email", email, "password", "Handoff_test_password_123!", "displayName", "앱 계정"));
+                var response = call("POST", "/web/auth/register", Map.of("email", email, "password", "Handoff_test_password_123!", "displayName", "앱 계정", "signupToken", SignupProofFixture.issue(jdbc,email)));
                 assertThat(response.statusCode()).as(response.body()).isEqualTo(201); userId = json(response).at("/user/userId").asText();
             }
         }
@@ -62,6 +62,7 @@ class DesktopLaunchIntegrationIT {
     @AfterEach void clean() {
         for (String hash : hashes) jdbc.update("DELETE FROM noddsay.web_sessions WHERE token_hash = ?", hash);
         for (String email : emails) {
+            jdbc.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?", email);
             jdbc.update("DELETE FROM noddsay.auth_sessions WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.accounts WHERE email = ?", email);
         }

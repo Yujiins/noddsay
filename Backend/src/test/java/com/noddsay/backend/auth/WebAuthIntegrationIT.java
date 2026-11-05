@@ -41,6 +41,7 @@ class WebAuthIntegrationIT {
     @AfterEach void clean() {
         for (String hash : hashes) jdbc.update("DELETE FROM noddsay.web_sessions WHERE token_hash = ?", hash);
         for (String email : emails) {
+            jdbc.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?", email);
             jdbc.update("DELETE FROM noddsay.auth_sessions WHERE user_id IN (SELECT user_id FROM noddsay.accounts WHERE email = ?)", email);
             jdbc.update("DELETE FROM noddsay.accounts WHERE email = ?", email);
         }
@@ -92,7 +93,7 @@ class WebAuthIntegrationIT {
         assertThat(result.headers().firstValue("Referrer-Policy")).contains("no-referrer");
         assertThat(result.body()).isEmpty();
     }
-    HttpResponse<String> register(Browser browser, String email) throws Exception { return browser.post("register", Map.of("email", email, "password", PASSWORD, "displayName", "웹 플레이어")); }
+    HttpResponse<String> register(Browser browser, String email) throws Exception { return browser.post("register", Map.of("email", email, "password", PASSWORD, "displayName", "웹 플레이어", "signupToken", SignupProofFixture.issue(jdbc,email))); }
 
     @Test void emailRegistrationRotatesCookiePersistsSessionAndPreservesBearerLogin() throws Exception {
         var browser = new Browser(); String anonymous = browser.cookie, oldCsrf = browser.csrf, email = email();
@@ -118,7 +119,7 @@ class WebAuthIntegrationIT {
         error(browser.send("POST", "register", body, null, browser.csrf), 403, "WEB_REQUEST_FORBIDDEN");
         error(browser.send("POST", "register", body, ORIGIN, "forged"), 403, "WEB_REQUEST_FORBIDDEN");
         error(browser.send("POST", "register", body, ORIGIN, null), 403, "WEB_REQUEST_FORBIDDEN");
-        assertThat(browser.post("register", body).statusCode()).isEqualTo(201);
+        assertThat(browser.post("register", SignupProofFixture.verified(jdbc, body)).statusCode()).isEqualTo(201);
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/users/me")).header("Cookie", browser.cookie).GET().build();
         assertThat(http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
         error(browser.send("GET", "session", null, "https://attacker.example", null), 403, "WEB_REQUEST_FORBIDDEN");

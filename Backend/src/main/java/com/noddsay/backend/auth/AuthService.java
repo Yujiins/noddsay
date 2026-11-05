@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class AuthService {
     private final AuthRepository repository;
     private final AuthInput input;
+    private final SignupEmailVerification signup;
     private final PasswordEncoder passwords;
     private final TransactionTemplate transactions;
     private final Clock clock;
@@ -24,7 +25,7 @@ public class AuthService {
     private final String dummyHash;
 
     public AuthService(AuthRepository repository, AuthInput input, PasswordEncoder passwords,
-            PlatformTransactionManager transactionManager, Clock clock,
+            PlatformTransactionManager transactionManager, Clock clock, SignupEmailVerification signup,
             @Value("${app.auth.access-ttl:PT15M}") Duration accessTtl,
             @Value("${app.auth.refresh-ttl:P7D}") Duration refreshTtl) {
         if (accessTtl.isNegative() || accessTtl.isZero() || refreshTtl.compareTo(accessTtl) < 0) {
@@ -32,6 +33,7 @@ public class AuthService {
         }
         this.repository = repository;
         this.input = input;
+        this.signup = signup;
         this.passwords = passwords;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -43,8 +45,10 @@ public class AuthService {
     public AuthDtos.User register(AuthDtos.RegisterRequest request) {
         String email = input.email(request.email());
         String name = AuthInput.displayName(request.displayName(), request.teamName());
-        String hash = passwords.encode(AuthInput.password(request.password()));
+        String password = AuthInput.password(request.password());
         return transactions.execute(status -> {
+            signup.consume(email, request.signupToken());
+            String hash = passwords.encode(password);
             UUID userId = UUID.randomUUID();
             Instant now = now();
             if (!repository.insertAccount(userId, email, hash, name, now)) {
