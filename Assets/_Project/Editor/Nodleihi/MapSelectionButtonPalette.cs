@@ -38,74 +38,78 @@ namespace Noddsay.Nodleihi.Editor
             float width = ((RectTransform)button.transform).rect.width;
             float height = ((RectTransform)button.transform).rect.height;
             var faceRect = feedback.face.rectTransform;
-            if (primary)
+            if (feedback.face is RoundedPanel oldPanel) Object.DestroyImmediate(oldPanel);
+            var face = faceRect.GetComponent<Image>();
+            if (!face) face = faceRect.gameObject.AddComponent<Image>();
+            feedback.face = face;
+            SetRect(faceRect,0,0,width,height);
+
+            // Preserve the pack's bevel, round end caps and shadow. Only the centre stretches.
+            feedback.normalSprite = PackSprite("yellow.png",new Vector4(26,24,26,24));
+            feedback.disabledSprite = PackSprite("GREY.png",new Vector4(26,24,26,24));
+            feedback.normalMaterial = primary ? null : CreamMaterial();
+            face.material = feedback.normalMaterial;
+            face.sprite = feedback.normalSprite;
+            face.type = Image.Type.Sliced;
+            face.preserveAspect = false;
+            face.pixelsPerUnitMultiplier = feedback.normalSprite.rect.height / height;
+            feedback.normalFace = Color.white;
+            feedback.hoverFace = Color.white;
+            feedback.pressedFace = NodleihiUi.Hex("EFD8A7");
+            feedback.disabledFace = new Color(.9f,.94f,.94f);
+            feedback.disabledForeground = NodleihiUi.Cream;
+
+            // Remove the previous hand-built backing when upgrading existing navigation buttons.
+            foreach (string childName in new[] { "Palette shadow", "Wood edge", "Warm inset" })
             {
-                const string path = "Assets/Hyper_Casual_UI/Sprites/Buttons/empty_buttons/yellow.png";
-                var importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                var border = new Vector4(26,24,26,24);
-                if (importer.spriteBorder != border || importer.textureCompression != TextureImporterCompression.Uncompressed)
-                {
-                    importer.spriteBorder = border;
-                    importer.textureCompression = TextureImporterCompression.Uncompressed;
-                    importer.SaveAndReimport();
-                }
-                var face = (Image)feedback.face;
-                feedback.normalSprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
-                face.sprite = feedback.normalSprite;
-                face.type = Image.Type.Sliced;
-                face.preserveAspect = false;
-                face.pixelsPerUnitMultiplier = feedback.normalSprite.rect.height / height;
-                feedback.normalFace = feedback.hoverFace = Color.white;
-                feedback.pressedFace = NodleihiUi.Hex("EFD8A7");
-                feedback.disabledFace = new Color(.9f,.94f,.94f);
-                feedback.disabledForeground = NodleihiUi.Cream;
+                var child = visual.Find(childName);
+                if (child) Object.DestroyImmediate(child.gameObject);
             }
-            else
-            {
-                // Keep the compact capsule, with a narrow wood-coloured edge rather than the
-                // previous dark-teal texture. The larger character-page board would crowd 44px actions.
-                if (feedback.face is Image oldImage) Object.DestroyImmediate(oldImage);
-                var face = faceRect.GetComponent<RoundedPanel>();
-                if (!face) face = faceRect.gameObject.AddComponent<RoundedPanel>();
-                SetRect(faceRect,3,3,width-6,height-6);
-                face.radius = (height-6)*.5f;
-                feedback.face = face;
-                feedback.normalSprite = feedback.disabledSprite = null;
-                var shadow = Panel(visual,"Palette shadow",0,3,width,height,new Color(.25f,.13f,.06f,.22f));
-                var edge = Panel(visual,"Wood edge",0,0,width,height,NodleihiUi.Hex("6C351B"));
-                var inset = Panel(visual,"Warm inset",1,1,width-2,height-2,NodleihiUi.Hex("F4BE70"));
-                shadow.transform.SetSiblingIndex(1); edge.transform.SetSiblingIndex(2); inset.transform.SetSiblingIndex(3);
-                faceRect.SetSiblingIndex(4);
-                feedback.shadow = shadow;
-                feedback.shadowColor = shadow.color;
-                feedback.normalFace = NodleihiUi.Cream;
-                feedback.hoverFace = NodleihiUi.Hex("FFFBEF");
-                feedback.pressedFace = NodleihiUi.Hex("EED9B3");
-                feedback.disabledFace = NodleihiUi.Hex("C4B8A1");
-                feedback.disabledForeground = NodleihiUi.Hex("62625B");
-            }
+            feedback.shadow = null;
             feedback.face.color = feedback.normalFace;
-            if (feedback.face is RoundedPanel panel)
-                panel.bottomColor = feedback.normalFace * new Color(.96f,.96f,.96f,1);
             feedback.face.raycastTarget = true;
             button.targetGraphic = feedback.face;
             feedback.normalBorder = feedback.disabledBorder = new Color(1,1,1,0);
             feedback.hoverBorder = NodleihiUi.Hex("FFE3A0");
+            if (!primary && feedback.border is RoundedPanel rim)
+            {
+                SetRect(rim.rectTransform,-2,-2,width+4,height+4);
+                rim.radius = (height+4)*.5f;
+            }
             feedback.foregrounds = visual.GetComponentsInChildren<Graphic>(true)
                 .Where(graphic => graphic is TMP_Text || graphic is MapSelectionGlyph).ToArray();
             feedback.normalForeground = NodleihiUi.Navy;
             foreach (var foreground in feedback.foregrounds) foreground.color = feedback.normalForeground;
         }
 
-        private static RoundedPanel Panel(Transform parent,string name,float x,float y,float width,float height,Color color)
+        private static Material CreamMaterial()
         {
-            var rect = parent.Find(name) as RectTransform;
-            if (!rect) rect = NodleihiUi.Node(parent,name,x,y,width,height);
-            SetRect(rect,x,y,width,height);
-            var panel = rect.GetComponent<RoundedPanel>();
-            if (!panel) panel = rect.gameObject.AddComponent<RoundedPanel>();
-            panel.color = panel.bottomColor = color; panel.radius = height*.5f; panel.raycastTarget = false;
-            return panel;
+            const string path = "Assets/_Project/Art/UI/Nodleihi/PackButtonCream.mat";
+            var shader = Shader.Find("Nodleihi/UI/Pack Button Palette");
+            if (!shader) throw new InvalidOperationException("Pack button palette shader is missing.");
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material) { material = new Material(shader); AssetDatabase.CreateAsset(material,path); }
+            material.shader = shader;
+            material.SetColor("_ShadowColor",NodleihiUi.Hex("BAA579"));
+            material.SetColor("_FaceColor",NodleihiUi.Cream);
+            material.SetColor("_HighlightColor",NodleihiUi.Hex("FFFEF4"));
+            material.SetVector("_LuminanceRange",new Vector4(.42f,.91f,0,0));
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static Sprite PackSprite(string name,Vector4 border)
+        {
+            string path = "Assets/Hyper_Casual_UI/Sprites/Buttons/empty_buttons/" + name;
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (!importer) throw new InvalidOperationException("Import Hyper Casual UI Pack before styling buttons: " + path);
+            if (importer.spriteBorder != border || importer.textureCompression != TextureImporterCompression.Uncompressed)
+            {
+                importer.spriteBorder = border;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
         private static void SetRect(RectTransform rect,float x,float y,float width,float height)

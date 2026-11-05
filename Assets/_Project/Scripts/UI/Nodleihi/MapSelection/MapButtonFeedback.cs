@@ -20,6 +20,8 @@ namespace Noddsay.Nodleihi.MapSelection
         public GameObject selectedMark;
         [Tooltip("Optional face sprites for Image-based actions. RoundedPanel cards do not use these.")]
         public Sprite normalSprite, disabledSprite;
+        [Tooltip("Optional palette material for the enabled pack sprite. Disabled artwork uses the default UI material.")]
+        public Material normalMaterial;
         [Tooltip("Optional labels and glyphs whose contrast follows the action's enabled state.")]
         public Graphic[] foregrounds = new Graphic[0];
         public Color normalForeground = Color.white;
@@ -152,8 +154,24 @@ namespace Noddsay.Nodleihi.MapSelection
             float blend = instant ? 1 : 1 - Mathf.Exp(-dt * 22);
             if (face is Image faceImage)
             {
+                if (normalMaterial)
+                {
+                    Material stateMaterial = enabled ? normalMaterial : faceImage.defaultMaterial;
+                    if (faceImage.material != stateMaterial) faceImage.material = stateMaterial;
+                }
                 Sprite stateSprite = enabled ? normalSprite : disabledSprite;
-                if (stateSprite && faceImage.sprite != stateSprite) faceImage.sprite = stateSprite;
+                if (stateSprite)
+                {
+                    if (faceImage.sprite != stateSprite) faceImage.sprite = stateSprite;
+                    // Pack variants have different source heights. Keep end caps uniformly scaled
+                    // after a state swap as well as when the authored button size changes.
+                    if (faceImage.type == Image.Type.Sliced && faceImage.rectTransform.rect.height > 0)
+                    {
+                        float pixelsPerUnit = stateSprite.rect.height / faceImage.rectTransform.rect.height;
+                        if (!Mathf.Approximately(faceImage.pixelsPerUnitMultiplier, pixelsPerUnit))
+                            faceImage.pixelsPerUnitMultiplier = pixelsPerUnit;
+                    }
+                }
             }
             Tint(face, targetFace, blend);
             Tint(border, targetBorder, blend);

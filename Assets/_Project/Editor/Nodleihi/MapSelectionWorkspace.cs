@@ -430,14 +430,21 @@ namespace Noddsay.Nodleihi.Editor
                 if (rounded) Track(rounded, "bottomColor");
                 Color bottom = rounded ? rounded.bottomColor : default;
                 var image = item as Image;
-                if (image) Track(image, "m_Sprite");
+                if (image) Track(image, "m_Sprite", "m_Material", "m_PixelsPerUnitMultiplier");
                 Sprite sprite = image ? image.sprite : null;
+                Material material = image ? new SerializedObject(image).FindProperty("m_Material").objectReferenceValue as Material : null;
+                float pixelsPerUnit = image ? image.pixelsPerUnitMultiplier : 1;
                 restore.Add(() =>
                 {
                     if (!item) return;
                     item.color = color;
                     if (rounded) { rounded.bottomColor = bottom; rounded.SetVerticesDirty(); }
-                    if (image) image.sprite = sprite;
+                    if (image)
+                    {
+                        image.sprite = sprite;
+                        image.material = material;
+                        image.pixelsPerUnitMultiplier = pixelsPerUnit;
+                    }
                 });
             }
 

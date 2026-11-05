@@ -1,4 +1,5 @@
 using Noddsay.Nodleihi.UI;
+using Noddsay.Nodleihi.MapSelection;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -63,19 +64,16 @@ namespace Noddsay.Nodleihi.Editor
 
         private static void ConfigureLauncher(NodleihiFlow flow, FrontendSettingsView view)
         {
-            if (view.launcher) { ConfigureRaceHeader(flow, view); return; }
-            var root = Panel(flow.canvasRoot, "SharedSettings", 1194, 20, 68, 68, Navy, 34).rectTransform;
-            Panel(root, "Shadow", 0, 4, 68, 68, new Color(.03f, .12f, .25f, .45f), 34);
-            Panel(root, "GoldRim", 2, 1, 64, 64, Gold, 32);
-            Panel(root, "CreamRim", 4, 3, 60, 60, Cream, 30);
-            Panel(root, "BlueRing", 6, 5, 56, 56, Cyan, 28);
-            var face = Panel(root, "Face", 8, 7, 52, 52, Cream, 26);
-            face.raycastTarget = true;
-            foreach (var p in root.GetComponentsInChildren<Noddsay.StartScreen.RoundedPanel>()) p.cornerSegments = 20;
-            Image(root, "Gear", flow.settingsIcon, 11, 10, 46, 46).color = Navy;
-            view.launcher = root.gameObject.AddComponent<Button>(); view.launcher.targetGraphic = face;
+            if (view.launcher)
+            {
+                StyleLauncher(view.launcher);
+                ConfigureRaceHeader(flow, view);
+                return;
+            }
+            var root = Node(flow.canvasRoot, "SharedSettings", 1194, 20, 68, 68);
+            view.launcher = root.gameObject.AddComponent<Button>();
+            StyleLauncher(view.launcher);
             ConfigureRaceHeader(flow, view);
-            var colors = view.launcher.colors; colors.highlightedColor = Hex("FFF0A5"); colors.pressedColor = Hex("9FDEF0"); view.launcher.colors = colors;
             var title = flow.pages[(int)NodleihiPage.Title].transform;
             var patchNode = title.Find("CleanVideoCorner") as RectTransform;
             if (!patchNode) patchNode = Node(title, "CleanVideoCorner", 1090, 0, 190, 115);
@@ -85,6 +83,60 @@ namespace Noddsay.Nodleihi.Editor
             patch.sourceRegion = new Rect(1090f / 1280, 605f / 720, 190f / 1280, 115f / 720);
             patch.raycastTarget = false; patchNode.SetAsLastSibling();
             EditorUtility.SetDirty(view);
+        }
+
+        private static void StyleLauncher(Button button)
+        {
+            // Keep the shared Button and its authored hit area so menu/race wiring stays intact.
+            var root = (RectTransform)button.transform;
+            foreach (string name in new[] { "Shadow", "GoldRim", "CreamRim", "BlueRing", "Face", "Gear" })
+            {
+                var oldVisual = root.Find(name);
+                if (oldVisual) Object.DestroyImmediate(oldVisual.gameObject);
+            }
+            var oldPanel = root.GetComponent<Noddsay.StartScreen.RoundedPanel>();
+            if (oldPanel) Object.DestroyImmediate(oldPanel);
+            var hitArea = root.GetComponent<UnityEngine.UI.Image>();
+            if (!hitArea) hitArea = root.gameObject.AddComponent<UnityEngine.UI.Image>();
+            hitArea.sprite = null;
+            hitArea.color = Color.clear;
+            hitArea.raycastTarget = true;
+
+            var visual = root.Find("Visual") as RectTransform;
+            if (!visual) visual = Node(root, "Visual", 0, 0, root.rect.width, root.rect.height);
+            visual.anchorMin = visual.anchorMax = visual.pivot = new Vector2(.5f, .5f);
+            visual.anchoredPosition = Vector2.zero;
+            visual.sizeDelta = root.rect.size;
+            visual.localScale = Vector3.one;
+            var faceRect = visual.Find("Face") as RectTransform;
+            if (!faceRect) faceRect = Node(visual, "Face", 0, 0, root.rect.width, root.rect.height);
+            var face = faceRect.GetComponent<UnityEngine.UI.Image>();
+            if (!face) face = faceRect.gameObject.AddComponent<UnityEngine.UI.Image>();
+            var gearRect = visual.Find("Gear") as RectTransform;
+            if (!gearRect) gearRect = Node(visual, "Gear", 0, 0, 36, 36);
+            gearRect.anchorMin = gearRect.anchorMax = gearRect.pivot = new Vector2(.5f, .5f);
+            gearRect.anchoredPosition = Vector2.zero;
+            gearRect.sizeDelta = new Vector2(36, 36);
+            var gear = gearRect.GetComponent<UnityEngine.UI.Image>();
+            if (!gear) gear = gearRect.gameObject.AddComponent<UnityEngine.UI.Image>();
+            gear.sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Hyper_Casual_UI/Sprites/Icons/setting.png");
+            gear.color = Color.white;
+            gear.preserveAspect = true;
+            gear.raycastTarget = false;
+            gearRect.SetAsLastSibling();
+
+            var feedback = button.GetComponent<MapButtonFeedback>();
+            if (!feedback) feedback = button.gameObject.AddComponent<MapButtonFeedback>();
+            feedback.Configure(button, face, null, null, visual);
+            feedback.hoverOffset = new Vector2(0, 2);
+            feedback.hoverScale = 1.04f;
+            feedback.selectedScale = 1;
+            feedback.selectedOffset = Vector2.zero;
+            MapSelectionButtonPalette.Apply(button, false);
+            // Animate only the artwork; the original 68px root remains the pointer target.
+            feedback.face.raycastTarget = false;
+            EditorUtility.SetDirty(button);
+            EditorUtility.SetDirty(feedback);
         }
 
         private static void ConfigureRaceHeader(NodleihiFlow flow, FrontendSettingsView view)

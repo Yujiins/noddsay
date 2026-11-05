@@ -36,7 +36,9 @@ UI는 1280×720 기준이다. 설명 패널은 816×170, 제목은 31, 본문은
 
 208에서는 같은 커밋의 `Assets/_Project/Art/Maps/DesertCarpet/ImportedLandmarks` 원본 FBX·텍스처·URP 머티리얼도 가져왔다(폴더 meta 포함 30개 파일, 약 16.9 MiB). 기존 단순 생성 피라미드를 원본 피라미드 두 개와 스핑크스 한 개로 교체했다. `Desert landmarks · original 182 models` 아래에서 배치를 편집할 수 있다. 원본 모델의 축을 보정하고 받침을 지형에 묻어 배치하며, 메뉴에는 게임용 스크립트·물리 컴포넌트를 포함하지 않는다.
 
-버튼 팔레트는 타이틀·캐릭터 선택 화면과 동일한 역할을 사용한다. 이전으로/전체 풍경은 크림(#FFF5DC) 바탕에 얇은 목재색 테두리, 출발은 노란 주요 버튼이며 글자·화살표는 네이비(#102C48)다. 청록색은 선택 체크(#18BDA7)에 유지한다. 보조 버튼은 작은 높이에서도 비율이 유지되는 RoundedPanel이며, 출발 버튼·자물쇠·별은 Hyper Casual UI Pack 1.0을 사용한다. 출발 버튼은 yellow.png에 `pixelsPerUnitMultiplier=원본높이/UI높이`, 9-slice border=(26,24,26,24)를 적용한다. MapButtonFeedback.foregrounds는 활성/비활성 상태에 맞춰 글자 대비를 유지한다. 컨셉 카드는 별도 생성한 일러스트이며 실제 플레이 화면과 다르다. 생성 도구와 원문 프롬프트는 `Assets/_Project/Art/UI/MapSelection/Concepts/README.md`에 기록했다.
+버튼은 Hyper Casual UI Pack 1.0의 `yellow.png` 스프라이트를 사용한다. 이전으로/전체 풍경과 공통 설정 버튼은 `PackButtonCream.mat` 및 `PackButtonPalette.shader`로 원본의 입체적인 테두리와 명암을 크림색(#FFF5DC)으로 바꾸며, 글자·화살표는 네이비(#102C48)다. 출발 버튼은 원래 노란색을 유지한다. 청록색은 선택 체크(#18BDA7)에 유지한다. 공통 설정 버튼은 크림색 배경과 팩의 파란 `Icons/setting.png`를 조합하고, 기존 68×68 클릭 영역·설정 창 연결을 유지한다. 자물쇠·별도 팩 에셋이다. 맵 카드와 선택 체크는 자체 그래픽이다.
+
+버튼 끝과 테두리는 9-slice로 보존한다. 기본 yellow와 비활성 GREY는 모두 원본 높이 50px이며 border는 (26,24,26,24)다. `MapButtonFeedback`는 상태별로 `pixelsPerUnitMultiplier=원본높이/UI높이`를 적용하고, hover·눌림·키보드 포커스의 색상과 크기를 처리한다. 보조 버튼은 활성 상태에 크림색 머티리얼을 사용하고, 비활성 상태에는 GREY 스프라이트와 기본 UI 머티리얼로 바꾼다. 셰이더는 스프라이트의 명암과 알파를 보존하면서 색만 바꾸므로 버튼 모양과 클릭 영역은 유지된다. foregrounds는 활성/비활성 상태에 맞춰 글자 대비를 유지한다. 컨셉 카드는 별도 생성한 일러스트이며 실제 플레이 화면과 다르다. 생성 도구와 원문 프롬프트는 `Assets/_Project/Art/UI/MapSelection/Concepts/README.md`에 기록했다.
 
 하늘은 AllSkyFree의 `Epic_BlueSunset/Epic_BlueSunset_EquiRect_flat.png` 큐브맵을 사용한다. 전용 `Archipelago daylight sky.mat`에 회전 35°, 노출 1.22, 수평선 보정 0.18을 적용하고 카메라의 Skybox에 지정한다. 바다는 반경 3500의 완만한 구면이며 섬 주변은 기존 물길과 맞도록 평탄하게 연결한다. 바다 셰이더는 주광의 영향을 받지 않으므로 전용 머티리얼의 깊은 물·얕은 물·수평선 색을 밝은 청록 계열로 조정한다. `MapSelectionLighting.Apply`와 해안 재생성 도구는 같은 팔레트를 사용한다.
 
@@ -76,9 +78,10 @@ Near shore는 두 맵 뒤쪽의 먼 바다에 배치한다. 전경을 채우는 
 
 Unity 6000.6.7f1에서 다음 검증을 통과했다.
 
-- 배경 밝기 조정 후 전체 풍경·강·사막·오른쪽 미발견 지역을 렌더링하고 셰이더 오류를 검사했다. 세 카메라 기준 Transform, 전역 하늘·환경광·안개 설정 보존과 전용 조명·볼륨의 레이어 29 격리를 확인했다(`Artifacts/MapSelection208/daylight-review.txt`). 아래 195개 기능 검사는 밝기 조정 전 실행 결과다.
+- 배경 밝기 조정 후 전체 풍경·강·사막·오른쪽 미발견 지역을 렌더링하고 셰이더 오류를 검사했다. 세 카메라 기준 Transform, 전역 하늘·환경광·안개 설정 보존과 전용 조명·볼륨의 레이어 29 격리를 확인했다(`Artifacts/MapSelection208/daylight-review.txt`). 이후 팩 버튼 적용 상태에서 아래 195개 기능 검사를 다시 통과했다.
 - `MapSelectionReview.RunBootstrap`: 수평 탐색·오른쪽 안개 지역·동일 크기 잠금 카드·공통 버튼 팔레트 반영 후 195개 검사. 로그인 없는 진입, 저장된 씬 월드 재사용, 타이틀·경기 중 비활성화, 같은 프레임의 이탈·재진입, 선택 카드 확대·오른쪽 이동·수직 중심 유지, 강·사막 선택 간 실제 카드 간격 비교, 선택·선택 해제, 곡선 이동, 마우스 움직임과 중립 복귀, AllSky·원본 랜드마크·해안 셰이더 연결, 블러·자원 해제, 강 경기 준비, 셰이더 오류 검사. 스크롤 검증은 기본 viewport의 실제 overflow와 잠금 카드 전체 노출, 짧은 viewport의 휠·드래그 이벤트, 포커스 카드 표시, 경계 블러, TMP 머티리얼 보존을 검사한다. 가로 탐색은 각도·높이 유지, 세로 드래그 무시, 좌우 끝 제한, 미래 지역의 화면 내 구도, 새 지역 위치에 따른 범위 확장을 확인한다. 배경 입력은 실제 포인터 핸들러와 EventSystem 라우팅으로 드래그·휠·두 섬 선택·재클릭 해제·전환/준비 중 차단·카드/설명/체크의 입력 우선권·기준 카메라 보존을 확인한다.
 - `FrontendFlowSmoke.RunPreparation`: 이번 미술 수정 전 208의 제품 씬 통합 상태에서 149개 검사. 기존 제품 흐름, 새 경기 인트로·자동 출발, 양 팀 이동, 콤보 HUD 연결.
+- `FrontendSettingsReview.Run`: 팩 버튼 적용 후 타이틀·캐릭터·맵·경기의 공통 설정 버튼 유지, 게임 중 설정 열기·닫기, 소리 전환, 경기 시계 지속과 HUD 간격을 확인했다. 이전으로·전체 풍경·설정의 normal/hover/pressed/disabled 렌더링과 상태별 스프라이트 테두리 배율도 확인했다.
 - 강 선택을 에디터에서 미리본 상태로 저장해도 씬 파일이 미리보기 전과 바이트 단위로 동일함을 확인했다. 임시 설명·선택 상태·렌더 텍스처가 저장되지 않는다.
 - 스크롤 viewport를 임시로 줄여 경계 블러를 활성화한 뒤 원래 크기로 복구하고 씬을 저장해도 파일이 동일함을 확인했다. 임시 UI 머티리얼·마스크 softness·LayoutGroup의 driven 값이 씬 override로 남지 않는다(`Artifacts/MapSelection208/scroll-save-check.txt`).
 - 실시간 카메라 편집 검증 5개: 전체 풍경·강·사막 각각 위치·회전 변경 시 자동 추종, 저장 후 같은 맵 미리보기 복귀, 검증 전 기준 Transform 보존을 확인했다(`Artifacts/MapSelection208/live-camera-review.txt`).

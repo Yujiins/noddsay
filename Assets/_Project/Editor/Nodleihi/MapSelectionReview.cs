@@ -605,24 +605,18 @@ namespace Noddsay.Nodleihi.Editor
                 var feedback = action.GetComponent<MapButtonFeedback>();
                 Require(feedback && feedback.button == action && feedback.face,
                     action.name + " binds its action feedback to the visible button face");
-                if (action == view.beginButton)
-                {
-                    Require(feedback.face is Image image && image.type == Image.Type.Sliced &&
-                        feedback.normalSprite && feedback.disabledSprite && feedback.normalSprite.border.x > 0 &&
-                        feedback.normalSprite.border.y > 0 &&
-                        AssetDatabase.GetAssetPath(feedback.normalSprite).Replace('\\', '/') == pack + "yellow.png" &&
-                        AssetDatabase.GetAssetPath(feedback.disabledSprite).Replace('\\', '/') == pack + "GREY.png",
-                        "departure uses the sliced gold pack sprite and its neutral disabled variant");
-                }
-                else
-                {
-                    Require(feedback.face is Noddsay.StartScreen.RoundedPanel &&
-                        !feedback.normalSprite && !feedback.disabledSprite,
-                        action.name + " uses a cream rounded face without stretching a dark navigation sprite");
-                }
+                Require(feedback.face is Image image && image.type == Image.Type.Sliced &&
+                    feedback.normalSprite && feedback.disabledSprite && feedback.normalSprite.border.x > 0 &&
+                    feedback.normalSprite.border.y > 0 &&
+                    AssetDatabase.GetAssetPath(feedback.normalSprite).Replace('\\', '/') == pack + "yellow.png" &&
+                    AssetDatabase.GetAssetPath(feedback.disabledSprite).Replace('\\', '/') == pack + "GREY.png",
+                    action.name + " uses its sliced pack sprite and neutral disabled variant");
                 Settle(feedback);
                 Require(action.IsInteractable() &&
                     (!(feedback.face is Image face) || face.sprite == feedback.normalSprite) &&
+                    (action == view.beginButton ? !feedback.normalMaterial : feedback.normalMaterial &&
+                        feedback.face.material == feedback.normalMaterial &&
+                        feedback.normalMaterial.shader.name == "Nodleihi/UI/Pack Button Palette") &&
                     feedback.foregrounds != null && feedback.foregrounds.Length > 0 &&
                     Close(feedback.normalForeground,Noddsay.Nodleihi.UI.NodleihiUi.Navy) &&
                     feedback.foregrounds.All(graphic => graphic && Close(graphic.color,feedback.normalForeground)),
@@ -636,7 +630,9 @@ namespace Noddsay.Nodleihi.Editor
                 var feedback = action.GetComponent<MapButtonFeedback>();
                 Settle(feedback);
                 bool faceMatches = feedback.face is Image image
-                    ? image.sprite == (preparing ? feedback.disabledSprite : feedback.normalSprite)
+                    ? image.sprite == (preparing ? feedback.disabledSprite : feedback.normalSprite) &&
+                        image.material == (!preparing && feedback.normalMaterial ? feedback.normalMaterial : image.defaultMaterial) &&
+                        Mathf.Abs(image.pixelsPerUnitMultiplier * image.rectTransform.rect.height - image.sprite.rect.height) < .01f
                     : Close(feedback.face.color,preparing ? feedback.disabledFace : feedback.normalFace);
                 Require(action.IsInteractable() == !preparing && faceMatches &&
                     feedback.foregrounds.All(graphic => graphic && Close(graphic.color,
