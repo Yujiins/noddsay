@@ -34,6 +34,7 @@ namespace Noddsay.Nodleihi
         public RaceIntroSettings raceIntroSettings;
         [Tooltip("Team-local translucent guidance observing the stage's existing motion requests.")]
         public RaceMotionGuideOverlay raceMotionGuide;
+        public RaceWrongWayHud raceWrongWay;
         public RaceIntroDirector RaceIntro => raceIntro;
         private RaceIntroDirector raceIntro;
         private Coroutine countdownRoutine;
