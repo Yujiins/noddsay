@@ -40,6 +40,9 @@
 | `GET /web/auth/session` | 웹 세션 확인 및 익명 CSRF 컨텍스트 발급 | 익명 부트스트랩 가능 |
 | `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송. 기본 하루 전체 300통, 한도 소진 시 429 | 쿠키·Origin·CSRF |
 | `POST /web/auth/email-verifications/verify` | 이메일·번호 확인 후 5분짜리 일회용 signupToken 발급 | 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets` | 비밀번호 재설정 메일 요청 접수. 가입 여부를 알리지 않는 204, 공통 하루 300통 한도 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets/verify` | 6자리 번호 확인 후 5분짜리 verificationToken 발급 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets/complete` | verificationToken·newPassword로 비밀번호 변경 및 기존 웹·앱 세션 무효화 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/register` | 유효한 signupToken으로 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
 | `POST /web/auth/login` | 이메일 웹 로그인 및 쿠키 회전 | 쿠키·Origin·CSRF |
 | `POST /web/auth/logout` | 웹 세션과 진행 중인 인증 폐기 | 쿠키·Origin·CSRF |
@@ -73,6 +76,7 @@
 - 이메일 가입은 [인증번호 발송·확인](../development/signup-email-verification.md) 후 같은 이메일의 일회용 signupToken이 있어야 가능하다. 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
 - 기본 Access 15분, 로그인 세션 절대 수명 7일. 무작위 opaque token을 발급하고 PostgreSQL에는 SHA-256 해시만 저장한다. Refresh 재사용 시 해당 세션 전체 폐기. 다른 로그인 세션에는 영향 없다.
 - 같은 이메일의 Google 계정을 자동 연결하지 않는다. 기존 계정 로그인 및 비밀번호 재확인으로 명시적 연결한다.
+- [비밀번호 찾기](../development/password-reset.md)는 이메일 가입 계정만 지원한다. 변경 성공 시 계정 credential version을 증가시켜 기존 웹·Access/Refresh 세션과 그 세션에서 인계된 앱 로그인을 무효화한다. Google 연결은 유지하며 자동 로그인하지 않는다.
 - 인증 요청은 기본 IP당 분당 60회, 본문 16 KiB. `server.forward-headers-strategy: native` 유지. 프록시는 신뢰 범위와 X-Forwarded-For 덮어쓰기를 함께 구성해야 한다.
 - Google 설정 및 실제 동의 화면 검증은 [Google 안내](../development/google-login-guide.md)를 참고한다.
 

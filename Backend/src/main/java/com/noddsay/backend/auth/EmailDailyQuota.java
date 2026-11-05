@@ -36,6 +36,22 @@ class EmailDailyQuota {
         this.zone = ZoneId.of(timeZone);
     }
 
+    // Uniform preflight for queued password-reset requests, including unknown addresses.
+    // The worker still reserves atomically before SMTP; this check alone never consumes a slot.
+    void requireAvailable() {
+        var now = clock.instant();
+        var day = now.atZone(zone).toLocalDate();
+        var counts = db.query("SELECT attempts FROM noddsay.email_daily_quotas WHERE quota_date=?", (r,i)->r.getInt(1), Date.valueOf(day));
+        if (!counts.isEmpty() && counts.getFirst() >= dailyLimit) throw limited(now);
+    }
+
+    private ApiException limited(java.time.Instant now) {
+        var resetAt = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant();
+        long retryAfter = Math.max(1L, Math.ceilDiv(Duration.between(now, resetAt).toMillis(), 1000L));
+        return new ApiException(429, "EMAIL_DAILY_LIMIT_REACHED", "오늘의 메일 발송 한도에 도달했습니다. 잠시 후 다시 시도해주세요.")
+                .withContext(Map.of("retryAfterSeconds", retryAfter));
+    }
+
     // Commit the reservation together with the per-address rate limit and new code.
     // SMTP runs after commit, so failures or process termination never refund a slot.
     @Transactional(propagation = Propagation.MANDATORY)
@@ -51,10 +67,7 @@ class EmailDailyQuota {
                 RETURNING attempts
                 """, (row, index) -> row.getInt("attempts"), date, dailyLimit);
         if (counts.isEmpty()) {
-            var resetAt = day.plusDays(1).atStartOfDay(zone).toInstant();
-            long retryAfter = Math.max(1L, Math.ceilDiv(Duration.between(now, resetAt).toMillis(), 1000L));
-            throw new ApiException(429, "EMAIL_DAILY_LIMIT_REACHED", "오늘의 메일 발송 한도에 도달했습니다. 잠시 후 다시 시도해주세요.")
-                    .withContext(Map.of("retryAfterSeconds", retryAfter));
+            throw limited(now);
         }
 
         int attempts = counts.getFirst();

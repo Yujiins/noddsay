@@ -107,7 +107,7 @@ def check_surface():
             require("X-Request-Id" in response.get("headers", {}), "Missing request ID")
             if code == "204":
                 require("content" not in response, "204 must not have a body")
-    require(len(ops) == 33, "Expected 33 active operations")
+    require(len(ops) == 36, "Expected 36 active operations")
     require(len(ops) == sum(method in METHODS for item in SPEC["paths"].values() for method in item), "Duplicate operation IDs")
     for path, method, operation in ops.values():
         require(not path.startswith(("/rooms", "/races", "/leaderboards")) and "/versions/" not in path, "Retired path exposed")
@@ -136,6 +136,7 @@ def check_rejected_inputs():
         ("User", dict(example("registerUser",201), teamId="forged-team")),
         ("DesktopBindRequest", {"codeChallenge":"too-short"}),
         ("DesktopExchangeRequest", {"codeVerifier":"a" * 43, "userId":"forged-owner"}),
+        ("PasswordResetProof", {"verificationToken":"su_"+"x"*43, "expiresAt":"2026-11-05T00:05:00Z"}),
     ]
     for schema, value in cases:
         try:
