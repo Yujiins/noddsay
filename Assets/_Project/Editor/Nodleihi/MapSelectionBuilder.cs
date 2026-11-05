@@ -307,7 +307,8 @@ namespace Noddsay.Nodleihi.Editor
             blur.navigationWash=new Color(.98f,.99f,1,.02f); view.backdropBlur=blur;
             var overline=Text(p,"Overline","여행 지도",42,30,270,20,12,Hex("E4FFED"),true,TextAlignmentOptions.MidlineLeft);
             overline.characterSpacing=3; TextShadow(overline);
-            var heading=Text(p,"Heading","어디로 떠날까요?",40,60,330,43,31,Color.white,true,TextAlignmentOptions.MidlineLeft); TextShadow(heading);
+            var heading=Text(p,"Heading","어디로 떠날까요?",40,60,330,43,31,Color.white,true,TextAlignmentOptions.MidlineLeft);
+            TextShadow(heading); ConfigureHeadingOutline(heading);
             view.cards=new Button[2]; view.cardBorders=new Graphic[2]; view.cardStates=new TMP_Text[2];
             for(int i=0;i<2;i++)
             {
@@ -486,6 +487,24 @@ namespace Noddsay.Nodleihi.Editor
         }
         private static void Glyph(Transform parent,string name,MapSelectionGlyph.Shape shape,float x,float y,float w,float h,Color color)
         { var glyph=Node(parent,name,x,y,w,h).gameObject.AddComponent<MapSelectionGlyph>(); glyph.shape=shape; glyph.color=color; glyph.raycastTarget=false; }
+        public static void ConfigureHeadingOutline(TMP_Text heading)
+        {
+            string path = Art + "/Fonts/MapHeadingOutline.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material)
+            {
+                material = new Material(heading.font.material) { name = "MapHeadingOutline" };
+                AssetDatabase.CreateAsset(material,path);
+            }
+            material.SetColor("_OutlineColor",Color.black);
+            material.SetFloat("_OutlineWidth",.28f);
+            material.SetFloat("_OutlineSoftness",0);
+            material.EnableKeyword("OUTLINE_ON");
+            heading.fontSharedMaterial = material;
+            heading.UpdateMeshPadding();
+            EditorUtility.SetDirty(material);
+        }
+
         private static void TextShadow(TMP_Text text)
         { var shadow=text.gameObject.AddComponent<Shadow>(); shadow.effectColor=new Color(.03f,.17f,.22f,.42f); shadow.effectDistance=new Vector2(1,-2); }
         private static TMP_FontAsset MenuFont(string source,string name)
