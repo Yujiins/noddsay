@@ -46,6 +46,7 @@ namespace Noddsay.Motion
         // 웃음 점수(웃음 하이라이트용, SmileScorer): 플레이어 자리만, 0.05초마다 한 명씩 돌아가며(4명이면 한 사람당 초당 약 5번).
         // 4명을 한 번에 매기면 약 7ms가 한 장면에 몰려서 나눴다. 모델(Resources/Models/SmileFerPlus)이 없으면 안 함.
         SmileScorer m_Smile;
+        HighlightRecorder m_Highlight; // 경기 동안 웃음 하이라이트를 담는다(웃음 모델이 있을 때만)
         double m_NextSmile;
         const double k_SmileMs = 50;
 
@@ -84,7 +85,29 @@ namespace Noddsay.Motion
         public SeatPose[] Seats => m_Tracker?.Seats;
         // 그 자리 플레이어의 웃음 점수(FER+ '행복' 확률 0~1, 0.2초마다 새로), 얼굴을 못 봤거나 플레이어가 아니면 -1
         public float Smile(int playerSlot) => m_Smile != null && playerSlot >= 1 && playerSlot <= 4 ? m_Smile.Happy[MotionBrain.TileOfSlot(playerSlot)] : -1;
-        public float SmileMs => m_Smile?.LastMs ?? 0; // 웃음 점수 한 번(4명)에 걸린 시간
+        public float SmileMs => m_Smile?.LastMs ?? 0; // 웃음 점수 한 번(한 명)에 걸린 시간
+
+        // ---- 웃음 하이라이트(HighlightRecorder): 경기(RaceSession)가 출발 · 끝 · 그만둠을 알려 준다 ----
+        // 경기 끝에 고른 최대 10초 하이라이트. 카메라 입력이 아니었거나 아직 없으면 null, 웃은 순간이 없었으면 Clips가 빈 것.
+        public Highlight LastHighlight { get; private set; }
+        public event Action<Highlight> HighlightReady; // 경기 끝에 하이라이트를 다 골랐을 때(메인 스레드)
+        public bool HighlightRecording => m_Highlight != null && m_Highlight.Recording;
+
+        public void BeginHighlight()
+        {
+            LastHighlight = null;
+            if (isActiveAndEnabled && m_Highlight != null) m_Highlight.Begin();
+        }
+
+        public Highlight EndHighlight()
+        {
+            if (m_Highlight == null || !m_Highlight.Recording) return LastHighlight;
+            LastHighlight = m_Highlight.End(Now());
+            HighlightReady?.Invoke(LastHighlight);
+            return LastHighlight;
+        }
+
+        public void CancelHighlight() => m_Highlight?.Cancel();
 
         // ---- IMotionSource: 이벤트는 CameraMotionCore가 낸다 ----
         public event Action<StrokeEvent> StrokeDetected { add => Core.StrokeDetected += value; remove => Core.StrokeDetected -= value; }
@@ -139,6 +162,7 @@ namespace Noddsay.Motion
                 }
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Smile = SmileScorer.TryCreate();
+                if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = 0;
                 OpenCamera();
             }
@@ -216,6 +240,18 @@ namespace Noddsay.Motion
                 m_NextSmile = t + k_SmileMs;
                 m_Smile.ScoreNext(m_Cam, m_Tracker.Seats, m_Cam.videoVerticallyMirrored, Core.Gate.Verdict);
             }
+            if (m_Highlight != null && m_Highlight.Recording)
+            {
+                float sum = 0;
+                var smilers = 0;
+                for (var slot = 1; slot <= 4; slot++)
+                {
+                    var s = Smile(slot);
+                    if (s > 0) sum += s;
+                    if (s >= HighlightRecorder.SmilerOn) smilers |= 1 << (slot - 1);
+                }
+                m_Highlight.AddFrame(m_Cam, m_Cam.videoVerticallyMirrored, t, sum, smilers);
+            }
             if (m_Log != null)
             {
                 // 추적기가 사람을 놓친 순간과 까닭(presence · share · detect · same · forget), 그때 어깨 가운데 x(원본 영상 비율)
@@ -262,6 +298,8 @@ namespace Noddsay.Motion
             m_Tracker?.Dispose();
             m_Smile?.Dispose();
             m_Smile = null;
+            m_Highlight?.Dispose(); // 경기 중에 꺼지면 담던 것은 버린다(이미 고른 LastHighlight는 남음)
+            m_Highlight = null;
             m_Tracker = null;
         }
     }
