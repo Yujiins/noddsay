@@ -45,13 +45,14 @@ namespace Noddsay.Nodleihi
             if (!cameraUiSettings) return;
             var layout = cameraUiSettings;
             var page = pages[(int)NodleihiPage.Camera].transform;
+            bool recognizing = !raceIntro || raceIntro.Phase == Gameplay.RaceIntroPhase.WaitingForRecognition || raceIntro.Phase == Gameplay.RaceIntroPhase.Inactive;
             var overview = page.Find("Overview") as RectTransform;
             if (overview)
             {
                 overview.anchoredPosition = layout.overviewPosition;
                 overview.localScale = new Vector3(layout.overviewSize.x / overview.rect.width, layout.overviewSize.y / overview.rect.height, 1);
                 if (!overview.TryGetComponent<CanvasGroup>(out var overviewGroup)) overviewGroup = overview.gameObject.AddComponent<CanvasGroup>();
-                overviewGroup.alpha = 1 - t;
+                overviewGroup.alpha = recognizing ? 1 : 0;
             }
             if (cameraCheckChrome == null || cameraCheckChrome.Any(group => !group))
             {
@@ -72,10 +73,12 @@ namespace Noddsay.Nodleihi
                 count.outlineColor = layout.countdownOutlineColor; count.outlineWidth = layout.countdownOutlineWidth;
             }
             foreach (var group in cameraCheckChrome)
-            { group.alpha = 1 - t; group.blocksRaycasts = t == 0; group.interactable = t == 0; }
+            { group.alpha = recognizing ? 1 : 0; group.blocksRaycasts = recognizing; group.interactable = recognizing; }
             for (int team = 0; team < 2; team++)
             {
                 var panel = Find<RectTransform>(NodleihiPage.Camera, "TeamCamera" + team);
+                if (!panel.TryGetComponent<CanvasGroup>(out var panelGroup)) panelGroup = panel.gameObject.AddComponent<CanvasGroup>();
+                panelGroup.alpha = recognizing ? 1 : t;
                 panel.anchoredPosition = Vector2.Lerp(layout.recognitionOrigin + team * layout.recognitionStride, layout.dockedPositions[team], t);
                 panel.localScale = Vector3.Lerp(layout.recognitionScale, layout.dockedScale, t);
                 // The large check view has one frame and four columns; individual frames appear as it docks.
@@ -91,6 +94,8 @@ namespace Noddsay.Nodleihi
                 {
                     int player = team * 2 + side;
                     var badge = Find<RectTransform>(NodleihiPage.Camera, "Ready" + player);
+                    if (!badge.TryGetComponent<CanvasGroup>(out var badgeGroup)) badgeGroup = badge.gameObject.AddComponent<CanvasGroup>();
+                    badgeGroup.alpha = recognizing ? 1 : t;
                     badge.anchoredPosition = Vector2.Lerp(layout.badgeOrigin + player * layout.badgeStride,
                         layout.dockedPositions[team] + layout.dockedBadgeOffset + side * layout.dockedBadgeStride, t);
                     badge.localScale = Vector3.Lerp(layout.badgeScale, layout.dockedBadgeScale, t);

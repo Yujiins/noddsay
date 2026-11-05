@@ -1,4 +1,4 @@
-using Noddsay.Core;
+﻿using Noddsay.Core;
 using Noddsay.Gameplay;
 using Noddsay.Nodleihi.Characters;
 using Noddsay.Nodleihi.UI;
@@ -398,39 +398,62 @@ namespace Noddsay.Nodleihi
         }
         private void BuildResult()
         {
-            var p = Page(NodleihiPage.Result); Header(p, "모두 집에 도착했어요!", 760);
-            var winner = Board(p, "Winner", 30, 112, 410, 124);
-            Text(winner, "Title", "WINNER", 22, 16, 130, 25, 18, null, true, TextAlignmentOptions.Left);
-            Text(winner, "Team", "", 20, 48, 150, 56, 40, null, true, TextAlignmentOptions.Left);
-            Text(winner, "Time", "", 180, 45, 210, 55, 21, null, true);
-            var ranks = Board(p, "Ranks", 30, 246, 410, 150);
-            Text(ranks, "Title", "이번 판 순위", 20, 14, 370, 28, 21, null, true, TextAlignmentOptions.Left);
-            Panel(ranks, "First place highlight", 18, 50, 374, 40, new Color(1, .79f, .23f, .45f), 8);
-            for (int i = 0; i < 2; i++) Text(ranks, "Row" + i, "", 24, 50 + i * 43, 362, 38, 18, null, i == 0);
-            var chemistry = Board(p, "Chemistry", 30, 406, 410, 70);
-            Text(chemistry, "Text", "", 20, 10, 370, 50, 18, null, true);
-            var photo = Board(p, "Photo", 30, 492, 410, 144);
-            Raw(photo, "Picture", 15, 16, 192, 108);
-            Text(photo, "Empty", "이번 판 사진이\n없어요", 18, 35, 186, 65, 18);
-            Text(photo, "Caption", "", 216, 22, 177, 72, 17, null, true);
-            Text(photo, "Page", "", 216, 99, 177, 25, 15);
-            Button(p, "PhotoPrev", "이전", 30, 642, 78, 42);
-            Button(p, "Download", "사진 다운로드", 115, 642, 240, 42);
-            Button(p, "PhotoNext", "다음", 362, 642, 78, 42);
-            Text(p, "PhotoWarning", "이 화면을 나가면 사진이 사라져요", 30, 688, 410, 22, 14, Cream);
-            // The celebration occupies the main stage; records/photos stay in a compact sidebar.
-            var badge = Board(p, "VictoryBadge", 682, 116, 360, 64);
-            Text(badge, "Label", "우승을 축하해요!", 15, 9, 330, 46, 26, null, true);
-            var viewport = Raw(p, "VictoryViewport", 455, 173, 800, 445);
+            var p = Page(NodleihiPage.Result);
+            foreach(string name in new[]{"Background","Backdrop shade"}){var old=p.Find(name);if(old)old.gameObject.SetActive(false);}
+            if(resultPresentation&&resultPresentation.riverbankBackground)
+            {var backdrop=Image(p,"Quiet riverbank",resultPresentation.riverbankBackground,0,0,1280,720);backdrop.preserveAspect=false;backdrop.transform.SetAsFirstSibling();}
+            else {var backdrop=Node(p,"Quiet riverbank",0,0,1280,720).gameObject.AddComponent<ResultRiverBackdrop>();backdrop.raycastTarget=false;backdrop.transform.SetAsFirstSibling();}
+            var ink = Hex("102C48");
+            // Typography floats directly over the riverbank; only the photographs retain paper frames.
+            var winner = Node(p, "Winner", 38, 82, 525, 150);
+            Node(winner,"Crown",0,5,39,34).gameObject.AddComponent<ResultCrownGraphic>().raycastTarget=false;
+            Text(winner, "Title", "WINNER", 48, 8, 175, 30, 24, ink, true, TextAlignmentOptions.Left).fontStyle=FontStyles.Bold;
+            Text(winner, "Team", "", 0, 44, 185, 57, 43, ink, true, TextAlignmentOptions.Left);
+            Text(winner, "Time", "", 0, 112, 205, 28, 18, ink, true,TextAlignmentOptions.Left);
+            Panel(winner,"Divider",225,10,2,126,new Color(.06f,.17f,.28f,.28f),0);
+            var ranks = Node(p, "Ranks", 288, 94, 278, 130);
+            Text(ranks, "Title", "이번 판 기록", 0, 0, 272, 30, 22, ink, true, TextAlignmentOptions.Left);
+            for (int i = 0; i < 2; i++) Text(ranks, "Row" + i, "", 0, 44 + i * 41, 278, 34, 20, ink, true,TextAlignmentOptions.Left);
+            var chemistry = Node(p, "Chemistry", 38, 248, 530, 55);
+            Text(chemistry, "Text", "", 0, 0, 530, 55, 18, ink, true,TextAlignmentOptions.Left);
+            for (int team=0;team<2;team++) BuildTeamPolaroid(p,team,30+team*280,330);
+            var badge = Node(p, "VictoryBadge", 620, 65, 600, 85);
+            var title=Text(badge, "Label", "우승!", 0, 0, 600, 85, 58, ink, true);
+            title.fontStyle=FontStyles.Bold;
+            var viewport = Raw(p, "VictoryViewport", 590, 138, 670, 490);
             viewport.color = Color.clear;
             var celebration = p.GetComponent<NodleihiVictoryStage>();
             if (!celebration) celebration = p.gameObject.AddComponent<NodleihiVictoryStage>();
             celebration.viewport = viewport; celebration.raftPrefab = celebrationRaftPrefab; celebration.characters = characters;
             celebration.trophyPrefab = sharedVictoryTrophy;
             celebration.stageShader = Shader.Find("Universal Render Pipeline/Unlit");
-            Text(p, "VictoryPlayers", "", 530, 579, 660, 36, 23, Cream, true);
-            Button(p, "Retry", "다시하기", 566, 638, 300, 64, true);
-            Button(p, "Home", "처음으로", 886, 638, 300, 64);
+            Button(p, "Retry", "다시하기", 610, 642, 300, 58, true);
+            Button(p, "Home", "선택으로", 930, 642, 300, 58);
+        }
+
+        private void BuildTeamPolaroid(Transform parent,int team,float x,float y)
+        {
+            Panel(parent,"Photo shadow "+team,x+4,y+6,266,330,new Color(.05f,.14f,.18f,.18f),3);
+            var paper=Panel(parent,"TeamPhoto"+team,x,y,266,330,Hex("FFFEF8"),2).rectTransform;
+            var album=paper.gameObject.AddComponent<ResultTeamMediaView>();album.teamIndex=team;
+            var frame=Panel(paper,"Image area",12,12,242,225,Hex("D5E5E5"),0).rectTransform;
+            album.picture=Raw(frame,"Picture",0,0,242,225);
+            album.picture.rectTransform.anchorMin=album.picture.rectTransform.anchorMax=album.picture.rectTransform.pivot=new Vector2(.5f,.5f);
+            album.picture.rectTransform.anchoredPosition=Vector2.zero;
+            album.empty=Text(frame,"Empty","아직 담긴 순간이 없어요",12,70,218,85,18,Hex("314D59"));
+            Text(paper,"TeamLabel",(team+1)+"팀",14,246,100,30,24,Navy,true,TextAlignmentOptions.Left);
+            album.page=Text(paper,"Page","0 / 0",150,249,101,25,16,Navy);
+            album.previous=ResultPaperButton(paper,"Previous","‹",12,285,45);
+            album.save=ResultPaperButton(paper,"Save","저장 ↓",65,285,136);
+            album.next=ResultPaperButton(paper,"Next","›",209,285,45);
+        }
+        private Button ResultPaperButton(Transform parent,string name,string label,float x,float y,float width)
+        {
+            var face=Panel(parent,name,x,y,width,34,Hex("E1ECEB"),8);face.raycastTarget=true;
+            var button=face.gameObject.AddComponent<Button>();button.targetGraphic=face;
+            var colors=button.colors;colors.highlightedColor=Hex("BEE8E7");colors.pressedColor=Hex("9DCFD0");colors.disabledColor=new Color(.65f,.69f,.7f,.65f);button.colors=colors;
+            Text(face.transform,"Label",label,0,0,width,34,18,Navy,true);
+            return button;
         }
 
         public void RebuildResultScreen()

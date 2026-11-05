@@ -30,6 +30,9 @@ namespace Noddsay.Gameplay
         [SerializeField, Min(0f)] private float airborneSmoothing = 9f;
         [SerializeField, Range(0f, 40f), Tooltip("Field of view added while falling fast.")]
         private float fallFieldOfViewBoost = 18f;
+        [Header("Finish reaction")]
+        [SerializeField,Tooltip("Orbit toward the smiling rowers after this boat finishes, while its opponents may still be racing.")]
+        private bool showFinishReaction=true;
         [SerializeField, Min(0f)] private float splashShakeAmplitude = 0.45f;
         [SerializeField, Min(0.05f)] private float splashShakeSeconds = 0.55f;
         private Quaternion heading;
@@ -54,7 +57,7 @@ namespace Noddsay.Gameplay
         {
             if (target == null) return;
             boat = target.GetComponent<KeyboardRowingBoat>();
-            heading = Quaternion.Euler(0f, target.eulerAngles.y, 0f);
+            heading = Quaternion.Euler(0f, target.eulerAngles.y+(showFinishReaction&&boat!=null&&boat.HasFinished?180f:0f), 0f);
             lastTargetPosition = target.position;
             transform.position = DesiredPosition(false);
             Aim(false);
@@ -66,7 +69,8 @@ namespace Noddsay.Gameplay
             if (Vector3.Distance(lastTargetPosition, target.position) > 12f) { Snap(); return; }
             bool airborne = boat != null && boat.IsAirborne;
             float blend = 1f - Mathf.Exp(-(airborne ? airborneSmoothing : smoothing) * Time.deltaTime);
-            heading = Quaternion.Slerp(heading, Quaternion.Euler(0f, target.eulerAngles.y, 0f), blend);
+            float yaw=target.eulerAngles.y+(showFinishReaction&&boat!=null&&boat.HasFinished?180f:0f);
+            heading = Quaternion.Slerp(heading, Quaternion.Euler(0f,yaw,0f), blend);
             Vector3 desired = DesiredPosition(airborne);
             Vector3 position = Vector3.Lerp(transform.position, desired, blend);
             // Rising follows the canoe promptly (rapids, cave exit) and so does a dive; settling
@@ -128,6 +132,11 @@ namespace Noddsay.Gameplay
 
         private void Aim(bool airborne)
         {
+            if(showFinishReaction&&boat!=null&&boat.HasFinished)
+            {
+                transform.rotation=Quaternion.LookRotation(target.position+Vector3.up*1.5f-transform.position,Vector3.up);
+                return;
+            }
             Vector3 lead = heading * Vector3.forward * lookAhead;
             if (airborne && boat != null)
             {

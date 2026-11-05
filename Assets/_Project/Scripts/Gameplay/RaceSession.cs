@@ -13,7 +13,7 @@ namespace Noddsay.Gameplay
     /// It composes the authored boats, input rig and obstacles; it never duplicates their physics.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-120)]
-    public sealed class RaceSession : MonoBehaviour
+    public sealed partial class RaceSession : MonoBehaviour
     {
         [SerializeField] private RaceStageRoot stage;
         [SerializeField, Tooltip("Shared rules asset: second-team grace, time limit and SOS prompt timing.")]
@@ -120,6 +120,7 @@ namespace Noddsay.Gameplay
         private void OnDisable()
         {
             Unsubscribe(); CancelEscapePrompts();
+            ClearRecoveryTimers();
             foreach (var boat in comboBoats) if (boat) boat.StrokeAccepted -= OnAcceptedStroke;
         }
 
@@ -145,6 +146,7 @@ namespace Noddsay.Gameplay
             Subscribe();
             CancelEscapePrompts();
             ResetCombos();
+            ClearRecoveryTimers();
             State = RaceState.Holding;
             HasAppliedStroke = false;
             frozenElapsed = 0f; startedAt = -1f;
@@ -176,6 +178,7 @@ namespace Noddsay.Gameplay
                 lastStrokeTotals[team] = boat.LeftStrokes + boat.RightStrokes;
                 lastStrokeAt[team] = -100f; escapeRetryAt[team] = 0f;
                 stuckSince[team] = -1f;
+                ResetRecoveryTimer(team, boat);
             }
             finishTimes[0] = finishTimes[1] = -1f;
             if (Router != null) Router.SetRound(RoundState.Start);
@@ -184,6 +187,7 @@ namespace Noddsay.Gameplay
             startedAt = Time.time;
             HasAppliedStroke = false;
             State = RaceState.Racing;
+            if (stage.CameraSource) stage.CameraSource.BeginHighlight(); // 웃음 하이라이트 담기 시작(카메라 입력일 때만 실제로 담김)
             return true;
         }
 
@@ -191,6 +195,7 @@ namespace Noddsay.Gameplay
         public void Abort()
         {
             if (State == RaceState.Idle) return;
+            if (stage.CameraSource) stage.CameraSource.CancelHighlight();
             frozenElapsed = State == RaceState.Racing ? Time.time - startedAt : 0f;
             Hold();
         }
@@ -202,8 +207,16 @@ namespace Noddsay.Gameplay
             if (State != RaceState.Racing || boat == null) return false;
             CancelEscapePrompt(team);
             bool ok = boat.TryEscape();
-            Notice?.Invoke(team, ok ? "SOS · 트랙으로 복귀!" : boat.EscapeCooldownRemaining > 0f ? "SOS 준비 중… " + Mathf.CeilToInt(boat.EscapeCooldownRemaining) + "초" : "지금은 탈출할 수 없어요");
+            ShowEscapeNotice(team, boat, ok);
             return ok;
+        }
+
+        private void ShowEscapeNotice(int team, KeyboardRowingBoat boat, bool succeeded)
+        {
+            Notice?.Invoke(team, succeeded ? "SOS · 중앙으로 복귀!"
+                : boat && boat.EscapeCooldownRemaining > 0f
+                    ? "SOS 재사용까지 " + Mathf.CeilToInt(boat.EscapeCooldownRemaining) + "초"
+                    : "지금은 탈출할 수 없어요");
         }
 
         private void Update()
@@ -229,6 +242,7 @@ namespace Noddsay.Gameplay
                 }
                 TickCombo(team, boat);
                 MeasureTogether(team);
+                UpdateAutomaticRecovery(team, boat);
                 UpdateEscapePrompt(team, boat);
             }
             if (RaceOutcome.IsOver(finishTimes, elapsed, SecondTeamGraceSeconds, TimeLimitSeconds)) End(elapsed);
@@ -245,6 +259,7 @@ namespace Noddsay.Gameplay
                 var boat = stage.Boat(team);
                 if (boat != null) SetHeld(boat, true);
             }
+            if (stage.CameraSource) stage.CameraSource.EndHighlight(); // 팀별 웃음 하이라이트(최대 10초씩)를 골라 둔다 → CameraSource.LastHighlights
             Finished?.Invoke(this);
         }
 
@@ -299,7 +314,7 @@ namespace Noddsay.Gameplay
                 escapeRequests[team] = 0;
                 var boat = stage.Boat(team);
                 bool ok = State == RaceState.Racing && boat != null && boat.TryEscape();
-                Notice?.Invoke(team, ok ? "SOS · 트랙으로 복귀!" : "SOS 준비 중…");
+                ShowEscapeNotice(team, boat, ok);
                 escapeRetryAt[team] = Time.time + 2f;
             }
         }

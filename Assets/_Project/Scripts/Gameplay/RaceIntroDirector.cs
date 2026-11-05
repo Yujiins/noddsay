@@ -2,7 +2,8 @@ using UnityEngine;
 
 namespace Noddsay.Gameplay
 {
-    public enum RaceIntroPhase { Inactive, WaitingForRecognition, Orbiting, Splitting, Ready }
+    public enum RaceIntroPhase { Inactive, WaitingForRecognition, Orbiting, Splitting, Ready,
+        ClosingIn, Team1Greeting, MovingToTeam2, Team2Greeting, PullingBack }
 
     /// <summary>
     /// Temporary owner of the stage's authored cameras. Readiness comes from the UI/input flow;
@@ -26,12 +27,15 @@ namespace Noddsay.Gameplay
         private readonly float[] chaseFov = new float[2];
         private readonly bool[] followEnabled = new bool[2];
         private Pose rear;
+        private Pose introWide, team1Close, team2Close;
+        private RaftCrew[] crews;
 
         public void Begin(RaceStageRoot context, RaceIntroSettings profile)
         {
             Release();
             if (!context || !context.IsComplete || !profile) return;
             stage = context; settings = profile; previousView = stage.View.View;
+            crews = new[] { stage.Boat(0).GetComponent<RaftCrew>(), stage.Boat(1).GetComponent<RaftCrew>() };
             for (int team = 0; team < lenses.Length; team++)
             {
                 lenses[team] = stage.Camera(team);
@@ -55,7 +59,17 @@ namespace Noddsay.Gameplay
                 return;
             }
             if (Phase == RaceIntroPhase.WaitingForRecognition)
-            { Phase = RaceIntroPhase.Orbiting; elapsed = 0; }
+            {
+                introWide = new Pose(lenses[0].transform.position, lenses[0].transform.rotation);
+                team1Close = CloseShot(0); team2Close = CloseShot(1);
+                Phase = RaceIntroPhase.ClosingIn; elapsed = 0;
+            }
+            if (Phase == RaceIntroPhase.ClosingIn || Phase == RaceIntroPhase.Team1Greeting || Phase == RaceIntroPhase.MovingToTeam2
+                || Phase == RaceIntroPhase.Team2Greeting || Phase == RaceIntroPhase.PullingBack)
+            {
+                TickGreetings(Mathf.Max(0, deltaTime));
+                return;
+            }
             if (Phase == RaceIntroPhase.Orbiting)
             {
                 elapsed += Mathf.Max(0, deltaTime);
@@ -86,11 +100,68 @@ namespace Noddsay.Gameplay
 
         private void ResetRecognition()
         {
+            SetGreeting(-1);
             Phase = RaceIntroPhase.WaitingForRecognition; elapsed = DockProgress = 0;
             foreach (var follow in follows) if (follow) follow.enabled = false;
             foreach (var lens in lenses) if (lens) lens.ResetProjectionMatrix();
             stage.View.SetView(RaceViewMode.Team1);
             ApplyOrbit(0);
+        }
+
+        private Pose CloseShot(int team)
+        {
+            var boat = stage.Boat(team).transform;
+            Vector3 face = boat.position + boat.up * settings.aimHeight;
+            var crew = crews[team];
+            if (crew && crew.Seat(0) && crew.Seat(1)) face = (crew.Seat(0).FaceFocus + crew.Seat(1).FaceFocus) * .5f;
+            Vector3 forward = Vector3.ProjectOnPlane(boat.forward, Vector3.up).normalized;
+            // A front shot, level with the faces. Lane positions and headings come from the actual boats.
+            float halfFov = settings.closeFieldOfView * Mathf.Deg2Rad * .5f;
+            float halfHorizontal = Mathf.Atan(Mathf.Tan(halfFov) * lenses[0].aspect);
+            float span = crew && crew.Seat(0) && crew.Seat(1) ? Vector3.Distance(crew.Seat(0).FaceFocus, crew.Seat(1).FaceFocus) * .5f + 1.1f : 2f;
+            float distance = Mathf.Max(settings.closeDistance, span / Mathf.Sin(Mathf.Min(halfFov, halfHorizontal)));
+            Vector3 position = boat.position + forward * distance + Vector3.up * settings.closeHeight;
+            return new Pose(position, Quaternion.LookRotation(face-position, Vector3.up));
+        }
+
+        private void TickGreetings(float deltaTime)
+        {
+            elapsed += deltaTime;
+            float duration = Phase == RaceIntroPhase.ClosingIn ? settings.closeInSeconds
+                : Phase == RaceIntroPhase.MovingToTeam2 ? settings.teamMoveSeconds
+                : Phase == RaceIntroPhase.PullingBack ? settings.pullBackSeconds : settings.greetingSeconds;
+            float raw = Mathf.Clamp01(elapsed / Mathf.Max(.01f, duration));
+            float t = Mathf.SmoothStep(0, 1, raw);
+            SetGreeting(Phase == RaceIntroPhase.Team1Greeting ? 0 : Phase == RaceIntroPhase.Team2Greeting ? 1 : -1);
+            switch (Phase)
+            {
+                case RaceIntroPhase.ClosingIn: ApplyShot(introWide, team1Close, t, settings.fieldOfView, settings.closeFieldOfView); break;
+                case RaceIntroPhase.Team1Greeting: ApplyShot(team1Close, team1Close, 1, settings.closeFieldOfView, settings.closeFieldOfView); break;
+                case RaceIntroPhase.MovingToTeam2: ApplyShot(team1Close, team2Close, t, settings.closeFieldOfView, settings.closeFieldOfView); break;
+                case RaceIntroPhase.Team2Greeting: ApplyShot(team2Close, team2Close, 1, settings.closeFieldOfView, settings.closeFieldOfView); break;
+                case RaceIntroPhase.PullingBack: ApplyShot(team2Close, introWide, t, settings.closeFieldOfView, settings.fieldOfView); break;
+            }
+            if (raw < 1) return;
+            Phase = Phase == RaceIntroPhase.ClosingIn ? RaceIntroPhase.Team1Greeting
+                : Phase == RaceIntroPhase.Team1Greeting ? RaceIntroPhase.MovingToTeam2
+                : Phase == RaceIntroPhase.MovingToTeam2 ? RaceIntroPhase.Team2Greeting
+                : Phase == RaceIntroPhase.Team2Greeting ? RaceIntroPhase.PullingBack : RaceIntroPhase.Orbiting;
+            elapsed = 0;
+            if (Phase == RaceIntroPhase.Orbiting) SetGreeting(-1);
+        }
+
+        private void ApplyShot(Pose from, Pose to, float t, float fromFov, float toFov)
+        {
+            lenses[0].transform.SetPositionAndRotation(Vector3.Lerp(from.position, to.position, t), Quaternion.Slerp(from.rotation, to.rotation, t));
+            lenses[0].fieldOfView = Mathf.Lerp(fromFov, toFov, t);
+        }
+
+        private void SetGreeting(int focusTeam)
+        {
+            if (crews == null) return;
+            for (int team = 0; team < crews.Length; team++)
+                for (int seat = 0; seat < 2; seat++)
+                    if (crews[team] && crews[team].Seat(seat)) crews[team].Seat(seat).SetIntroGreeting(team == focusTeam);
         }
 
         private void ApplyOrbit(float t)
@@ -140,11 +211,13 @@ namespace Noddsay.Gameplay
         public void Release()
         {
             if (Phase == RaceIntroPhase.Inactive) return;
+            SetGreeting(-1);
             RestoreFollows();
             if (stage && stage.View) stage.View.SetView(previousView);
             for (int team = 0; team < follows.Length; team++) if (follows[team]) follows[team].Snap();
             Phase = RaceIntroPhase.Inactive; DockProgress = elapsed = 0;
             stage = null; settings = null;
+            crews = null;
         }
 
         private void OnDisable() => Release();
