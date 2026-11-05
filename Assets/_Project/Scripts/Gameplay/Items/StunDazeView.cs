@@ -5,8 +5,9 @@ namespace Noddsay.Gameplay
 {
     /// <summary>
     /// Cartoon daze over each rower of a stunned raft: gold stars and small blue birds orbit a white ring above the head bone.
-    /// It only presents <see cref="KeyboardRowingBoat.IsDazed"/> (impact, siren and lightning stuns); the escape and crocodile
-    /// holds are separate states and never show it, and no timer here decides game state. One rig per seat is built once and
+    /// It presents <see cref="KeyboardRowingBoat.IsDazed"/> (impact, siren and lightning stuns), lingering for
+    /// <see cref="ItemEffectStyle.impactDazeSeconds"/> after an obstacle or wall hit; the escape and crocodile holds are separate
+    /// states and never show it, and no timer here decides game state. One rig per seat is built once and
     /// toggled, so repeated hits cannot stack effects. Runs after <see cref="RaftRider"/> so the head bone is already posed.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(20)]
@@ -42,7 +43,8 @@ namespace Noddsay.Gameplay
         private void LateUpdate()
         {
             if (boat == null || style == null) return;
-            bool dazed = boat.isActiveAndEnabled && boat.IsDazed;
+            // An obstacle or wall hit stuns only briefly; keep the daze up a moment longer so the hit reads on screen.
+            bool dazed = boat.isActiveAndEnabled && (boat.IsDazed || Time.time - boat.LastWallHitTime < style.impactDazeSeconds);
             visible01 = Mathf.MoveTowards(visible01, dazed ? 1f : 0f, Time.deltaTime / Mathf.Max(.02f, style.dazeFadeSeconds));
             if (visible01 <= 0f) { SetRigsActive(false); return; }
             if (rigs.Count == 0) BuildRigs();

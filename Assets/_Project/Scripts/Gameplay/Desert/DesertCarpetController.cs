@@ -82,6 +82,11 @@ namespace Noddsay.Desert
         private readonly Collider[] overlaps = new Collider[128];
         private BoxCollider hull;
         private const float CollisionSkin = 0.04f;
+        // Pond measure of the sand rim's outer line. Inside the 1.1 rim where Obstacle lets the shoulders and dunes pass,
+        // with room for the hull's half width; the ground there stays under 0.45 m above the water.
+        private const float ShoreRim = 1.08f;
+        // Pond measure where the sand starts dipping toward the water (DesertGroundedOasisBuilder.BasinHeight).
+        private const float PondBasin = 1.4f;
         private Font font;
         private GUIStyle label, title;
         private ParticleSystem[] sandTrails;
@@ -201,14 +206,34 @@ namespace Noddsay.Desert
             Vector3 right = DesertLoopCourse.Right(distance);
             float offset = Vector3.Dot(next - center, right);
             float limit = DesertLoopCourse.Width(distance) - 2.5f;
-            if (Mathf.Abs(offset) > limit)
+            bool nearWater = Mathf.Abs(body.position.y - DesertOasisSurface.WaterLevel) < 4f;
+            float pondMeasure = DesertOasisSurface.PondMeasure(next);
+            bool onWater = nearWater && pondMeasure <= 1f;
+            // The low sand rim around the water is open too, so cutting the bend into the pond is not pinned on the lane
+            // edge just short of the water. Off the lane the carpet is held on the rim's outer line instead.
+            bool onShore = nearWater && pondMeasure <= ShoreRim;
+            if (!onShore && Mathf.Abs(offset) > limit)
             {
-                next = center + right * Mathf.Sign(offset) * limit;
-                Speed *= 0.65f;
+                // Take back only the part of the move past the edge. Snapping to centre + right * limit also dropped the
+                // along-course part wherever the sampled centre line bends, which slid a carpet on the inside of a bend backwards.
+                Vector3 roadEdge = next - right * (offset - Mathf.Sign(offset) * limit);
+                if (nearWater && DesertOasisSurface.PondMeasure(body.position) <= 1.1f)
+                {
+                    Vector3 shoreEdge = DesertOasisSurface.PondCenter
+                        + (next - DesertOasisSurface.PondCenter) * (ShoreRim / pondMeasure);
+                    if (Vector3.ProjectOnPlane(shoreEdge - next, Vector3.up).sqrMagnitude
+                        < Vector3.ProjectOnPlane(roadEdge - next, Vector3.up).sqrMagnitude)
+                        roadEdge = shoreEdge;
+                }
+                next = roadEdge;
+                // Where the sand dips into the pond the edge only guides the carpet, so cutting the bend slides on into the water.
+                if (!(nearWater && DesertOasisSurface.PondMeasure(body.position) <= PondBasin)) Speed *= 0.65f;
                 BoundaryHits++;
             }
-            next.y = DesertOasisSurface.Height(distance) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
-            Vector3 tangent = DesertOasisSurface.Tangent(distance);
+            next.y = (onWater ? DesertOasisSurface.WaterLevel : DesertOasisSurface.Height(distance))
+                + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
+            Vector3 tangent = onWater ? Vector3.ProjectOnPlane(DesertOasisSurface.Tangent(distance), Vector3.up)
+                : DesertOasisSurface.Tangent(distance);
             float pitch = -Mathf.Atan2(tangent.y, new Vector2(tangent.x, tangent.z).magnitude) * Mathf.Rad2Deg;
             next = MoveSafely(next, Quaternion.Euler(pitch + Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
                 Mathf.Clamp(-turnVelocity * 0.12f, -5f, 5f)));
@@ -232,7 +257,12 @@ namespace Noddsay.Desert
 
         private Vector3 HullExtents => Vector3.Scale(hull.size * 0.5f, transform.lossyScale);
 
-        private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other);
+        private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other)
+            && (!(other.GetComponentInParent<SphinxPassageGate>() is SphinxPassageGate gate) || gate.Blocks(this))
+            && !(Mathf.Abs(body.position.y - DesertOasisSurface.WaterLevel) < 4f
+                && DesertOasisSurface.PondMeasure(body.position) < 1.1f
+                && (other.name == "Sand shoulder 1" || other.name == "Sand shoulder -1"
+                    || other.name == "Sand road and sculpted dunes"));
 
         // The road itself never blocks: the carpet's height follows the course, and its flat hull dips into the deck where
         // the road twists on the steep cave bend. The low sand banks along the edges are part of the road too.

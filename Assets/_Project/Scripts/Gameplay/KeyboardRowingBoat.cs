@@ -674,7 +674,7 @@ namespace Noddsay.Gameplay
             if (CourseMotor != null)
             {
                 pendingLeft = pendingRight = 0;
-                CourseMotor.Step(IsComboBoostActive ? comboBoostSpeed : 0f, IsStunned || HasFinished);
+                CourseMotor.Step(IsComboBoostActive ? comboBoostSpeed : IsWingsActive ? wingsSpeed : 0f, IsStunned || HasFinished);
                 return;
             }
             if (!IsEscapeHeld) ReleaseEscapeConstraints();
