@@ -24,6 +24,7 @@ namespace Noddsay.Nodleihi.Editor
         private static bool resumeAfterSave;
         private static int resumeDestination = -1;
         private static Scene resumeScene;
+        private static readonly List<TextMeshProUGUI> previewText = new List<TextMeshProUGUI>();
         public static bool IsPreviewing => preview && preview.World && !Application.isPlaying;
 
         static MapSelectionWorkspace()
@@ -136,9 +137,7 @@ namespace Noddsay.Nodleihi.Editor
             preview.Tick(10);
             foreach (var feedback in preview.GetComponentsInChildren<MapButtonFeedback>(true))
                 for (int i = 0; i < 12; i++) feedback.Tick(.1f);
-            // Restoring prefab property caches can invalidate TMP's existing layout geometry.
-            Canvas.ForceUpdateCanvases();
-            foreach (var label in preview.GetComponentsInChildren<TMP_Text>()) label.ForceMeshUpdate();
+            RefreshPreviewText(true);
             lastFrame = 0;
             EditorApplication.update -= RenderPreview;
             EditorApplication.update += RenderPreview;
@@ -161,6 +160,7 @@ namespace Noddsay.Nodleihi.Editor
             finally
             {
                 preview = null;
+                previewText.Clear();
                 var state = savedState;
                 savedState = null;
                 state?.Restore();
@@ -209,6 +209,28 @@ namespace Noddsay.Nodleihi.Editor
         private static MapSelectionPresentation FindPresentation(Scene scene) => scene.GetRootGameObjects()
             .SelectMany(root => root.GetComponentsInChildren<MapSelectionPresentation>(true)).FirstOrDefault();
 
+        private static void RefreshPreviewText(bool forceRebuild)
+        {
+            if (!preview) return;
+            preview.GetComponentsInChildren(true, previewText);
+            bool repaired = false;
+            foreach (var label in previewText)
+            {
+                // TextMeshProUGUI.Awake sets this to true, but restoring prefab overrides can
+                // reapply the serialized false value without running Awake again. TMP then
+                // multiplies glyph sizes by 0.1 even though the authored fontSize is unchanged.
+                // Restore UI coordinate units only for this temporary editor preview; the
+                // existing PreviewState snapshot restores serialized values before saving.
+                if (label.isOrthographic) continue;
+                label.isOrthographic = true;
+                repaired = true;
+            }
+            if (!forceRebuild && !repaired) return;
+            Canvas.ForceUpdateCanvases();
+            foreach (var label in previewText)
+                if (label.isActiveAndEnabled) label.ForceMeshUpdate(false, true);
+        }
+
         private static void RenderPreview()
         {
             // Unity can still invoke a callback from the current update's invocation snapshot
@@ -225,6 +247,8 @@ namespace Noddsay.Nodleihi.Editor
             {
                 // The Game view may have changed aspect since this preview was opened.
                 preview.CreatePreview();
+                // Prefab/Inspector refreshes may also invalidate text units while previewing.
+                RefreshPreviewText(false);
                 // Show finishes the transition; a zero-time tick follows the authored Transform
                 // without replaying selection, mouse parallax or an animated camera transition.
                 preview.Tick(0);
