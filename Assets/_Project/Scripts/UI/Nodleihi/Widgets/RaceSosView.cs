@@ -27,8 +27,9 @@ namespace Noddsay.Nodleihi.UI
             label.color = available || cooling ? style.cream : style.sosDisabled;
             label.fontSize = cooling ? 16 : 21;
             label.rectTransform.anchoredPosition = new Vector2(0, cooling ? -20 : 1);
-            hint.text = style.sosLabel;
-            hint.color = style.sosDisabled;
+            hint.text = style.sosCooldownCaption;
+            hint.fontSize = 12;
+            hint.color = style.cream;
             hint.gameObject.SetActive(cooling);
         }
     }

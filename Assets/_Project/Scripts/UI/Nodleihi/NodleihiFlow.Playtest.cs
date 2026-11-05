@@ -48,7 +48,12 @@ namespace Noddsay.Nodleihi
             // Ready gestures travel through FakeMotionSource -> router, just as in an offline manual run.
             DevConfirmAll();
             while (!CanStartRace && IsCurrent(version) && Time.realtimeSinceStartup < deadline) yield return null;
-            if (!IsCurrent(version) || !CanStartRace || !BeginRace())
+            if (!IsCurrent(version) || !CanStartRace)
+            { EditorPlaytestError = "경기 준비에 실패했습니다. 입력·보트 연결을 확인하세요."; yield break; }
+            // The direct-map shortcut skips tutorials, not the shared traffic-light countdown.
+            StartCountdown();
+            while (IsCurrent(version) && !RaceRunning && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!RaceRunning)
                 EditorPlaytestError = "경기 준비에 실패했습니다. 입력·보트 연결을 확인하세요.";
         }
     }

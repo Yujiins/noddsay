@@ -63,7 +63,7 @@ namespace Noddsay.Nodleihi.Editor
 
         private static void ConfigureLauncher(NodleihiFlow flow, FrontendSettingsView view)
         {
-            if (view.launcher) { ConfigureRaceHeader(flow, view); return; }
+            if (view.launcher) { AnchorLauncher(view); ConfigureRaceHeader(flow, view); return; }
             var root = Panel(flow.canvasRoot, "SharedSettings", 1194, 20, 68, 68, Navy, 34).rectTransform;
             Panel(root, "Shadow", 0, 4, 68, 68, new Color(.03f, .12f, .25f, .45f), 34);
             Panel(root, "GoldRim", 2, 1, 64, 64, Gold, 32);
@@ -74,6 +74,7 @@ namespace Noddsay.Nodleihi.Editor
             foreach (var p in root.GetComponentsInChildren<Noddsay.StartScreen.RoundedPanel>()) p.cornerSegments = 20;
             Image(root, "Gear", flow.settingsIcon, 11, 10, 46, 46).color = Navy;
             view.launcher = root.gameObject.AddComponent<Button>(); view.launcher.targetGraphic = face;
+            AnchorLauncher(view);
             ConfigureRaceHeader(flow, view);
             var colors = view.launcher.colors; colors.highlightedColor = Hex("FFF0A5"); colors.pressedColor = Hex("9FDEF0"); view.launcher.colors = colors;
             var title = flow.pages[(int)NodleihiPage.Title].transform;
@@ -87,6 +88,13 @@ namespace Noddsay.Nodleihi.Editor
             EditorUtility.SetDirty(view);
         }
 
+        private static void AnchorLauncher(FrontendSettingsView view)
+        {
+            var button = (RectTransform)view.launcher.transform;
+            button.anchorMin = button.anchorMax = button.pivot = Vector2.one;
+            button.anchoredPosition = new Vector2(-18, -20);
+        }
+
         private static void ConfigureRaceHeader(NodleihiFlow flow, FrontendSettingsView view)
         {
             // Reserve the existing round launcher's space; keep layout authored in the prefab.
@@ -94,7 +102,8 @@ namespace Noddsay.Nodleihi.Editor
             if (!rank) return;
             var button = (RectTransform)view.launcher.transform;
             const float gap = 20;
-            rank.anchoredPosition = new Vector2(button.anchoredPosition.x - rank.sizeDelta.x - gap, rank.anchoredPosition.y);
+            rank.anchorMin = rank.anchorMax = rank.pivot = Vector2.one;
+            rank.anchoredPosition = new Vector2(button.anchoredPosition.x - button.rect.width - gap, rank.anchoredPosition.y);
         }
     }
 }

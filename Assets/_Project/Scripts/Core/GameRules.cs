@@ -21,6 +21,12 @@ namespace Noddsay.Core
         [Tooltip("Time from a successful SOS activation until the next use, including the emergency stop.")]
         [SerializeField, Min(0)] private float emergencyCooldownSeconds = 20f;
 
+        [Header("Automatic recovery (same course section)")]
+        [SerializeField, Min(1f)] private float autoRecoverySeconds = 10f;
+        [Tooltip("Travel this far along the course to leave the current recovery zone. Turning or bobbing does not reset the clock.")]
+        [SerializeField, Min(.1f)] private float autoRecoveryZoneMetres = 3f;
+        [SerializeField, Min(.1f)] private float autoRecoveryBlinkSeconds = 1.5f;
+
         [Header("Finish rule (first across the line wins)")]
         [Tooltip("How long the slower team may still finish for its own record after the first team is in. Sandbox value; confirm with design.")]
         [SerializeField, Min(0)] private float secondTeamGraceSeconds = 15f;
@@ -52,6 +58,9 @@ namespace Noddsay.Core
         public float TutorialSeconds => tutorialSeconds;
         public float EmergencyStopSeconds => Mathf.Max(0f, emergencyStopSeconds);
         public float EmergencyCooldownSeconds => Mathf.Max(0f, emergencyCooldownSeconds);
+        public float AutoRecoverySeconds => Mathf.Max(1f, autoRecoverySeconds);
+        public float AutoRecoveryZoneMetres => Mathf.Max(.1f, autoRecoveryZoneMetres);
+        public float AutoRecoveryBlinkSeconds => Mathf.Max(.1f, autoRecoveryBlinkSeconds);
         public float SecondTeamGraceSeconds => secondTeamGraceSeconds;
         public float RaceTimeLimitSeconds => raceTimeLimitSeconds;
         public float StuckSecondsBeforeEscapePrompt => stuckSecondsBeforeEscapePrompt;

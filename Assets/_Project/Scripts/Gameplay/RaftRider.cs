@@ -38,7 +38,12 @@ namespace Noddsay.Gameplay
 
         private float crouch;
         private Animator animator;
-        private Transform spine, chest, head, leftUpperArm, rightUpperArm, leftLowerArm, rightLowerArm;
+        private Transform spine, chest, head, leftUpperArm, rightUpperArm, leftLowerArm, rightLowerArm, leftHand, rightHand;
+        public bool IsFinishCheering => boat != null && boat.HasFinished;
+        private bool introGreeting;
+        public bool IsIntroGreeting => introGreeting;
+        public Vector3 FaceFocus => head ? head.position + transform.up * .22f : transform.position + transform.up * 1.5f;
+        public void SetIntroGreeting(bool value) => introGreeting = value;
         private RowerPaddleGrip paddleGrip;
         private readonly Transform[] upperLegs = new Transform[2], lowerLegs = new Transform[2];
         private readonly Transform[] feet = new Transform[2], toes = new Transform[2];
@@ -63,7 +68,7 @@ namespace Noddsay.Gameplay
         {
             if (boat == null) boat = GetComponentInParent<KeyboardRowingBoat>();
             paddleGrip = null;
-            spine = chest = head = leftUpperArm = rightUpperArm = leftLowerArm = rightLowerArm = null;
+            spine = chest = head = leftUpperArm = rightUpperArm = leftLowerArm = rightLowerArm = leftHand = rightHand = null;
             System.Array.Clear(upperLegs, 0, upperLegs.Length);
             System.Array.Clear(lowerLegs, 0, lowerLegs.Length);
             System.Array.Clear(feet, 0, feet.Length);
@@ -90,6 +95,8 @@ namespace Noddsay.Gameplay
                 rightUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
                 leftLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
                 rightLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                leftHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
                 upperLegs[0] = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
                 upperLegs[1] = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
                 lowerLegs[0] = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
@@ -193,6 +200,24 @@ namespace Noddsay.Gameplay
             if (boat == null) return;
             // Character selection can disable the old model and activate another under the same seat.
             if (animator == null || !animator.gameObject.activeInHierarchy) BindAnimator();
+            if (introGreeting)
+            {
+                ApplyHeadScale(); ApplyStraightLegSeat();
+                float wave = Mathf.Sin(Time.unscaledTime * 8f + (side == KeyboardRowingBoat.OarSide.Left ? 0 : .5f));
+                Rotate(head, wave * 3f, transform.forward);
+                WaveArm(leftUpperArm, leftLowerArm, leftHand, -1, wave);
+                WaveArm(rightUpperArm, rightLowerArm, rightHand, 1, wave);
+                return;
+            }
+            if (IsFinishCheering)
+            {
+                ApplyHeadScale();ApplyStraightLegSeat();
+                float joy=.5f-.5f*Mathf.Cos(Time.time*5f);
+                Rotate(spine,-6f+joy*2f,transform.right);Rotate(head,-5f,transform.right);
+                CheerArm(leftUpperArm,leftLowerArm,leftHand,-1,joy);
+                CheerArm(rightUpperArm,rightLowerArm,rightHand,1,joy);
+                return; // Let go of the paddles and celebrate after the authoritative finish.
+            }
             bool left = side == KeyboardRowingBoat.OarSide.Left;
             // -1 at the catch (reach), +1 at the end of the pull, 0 at rest; a backstroke mirrors it like the oar.
             float swing = left ? boat.LeftStrokeSwing : boat.RightStrokeSwing;
@@ -218,6 +243,21 @@ namespace Noddsay.Gameplay
         private static void Rotate(Transform bone, float degrees, Vector3 axis)
         {
             if (bone != null && degrees != 0f) bone.rotation = Quaternion.AngleAxis(degrees, axis) * bone.rotation;
+        }
+        private void CheerArm(Transform upper,Transform lower,Transform hand,float sideSign,float joy)
+        {
+            if(upper==null||lower==null||hand==null)return;
+            var lowered=-transform.up*.55f+transform.right*(sideSign*.8f)+transform.forward*.2f;
+            var raised=transform.up+transform.right*(sideSign*.45f)+transform.forward*.15f;
+            AimBone(upper,lower,Vector3.Lerp(lowered,raised,Mathf.SmoothStep(0,1,joy)).normalized);
+            AimBone(lower,hand,Vector3.Lerp(transform.forward*.45f+transform.up*.15f,transform.up+transform.right*(sideSign*.1f),joy).normalized);
+        }
+        private void WaveArm(Transform upper, Transform lower, Transform hand, float sign, float wave)
+        {
+            if (!upper || !lower || !hand) return;
+            AimBone(upper, lower, (transform.right * sign * .75f + transform.up * .55f + transform.forward * .12f).normalized);
+            AimBone(lower, hand, (transform.up + transform.right * (wave * .48f) + transform.forward * .12f).normalized);
+            Rotate(hand, wave * 18f, transform.forward);
         }
     }
 }

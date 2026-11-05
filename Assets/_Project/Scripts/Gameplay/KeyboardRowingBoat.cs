@@ -171,6 +171,7 @@ namespace Noddsay.Gameplay
         /// <summary>Number of the last earned checkpoint, which is where a fall returns to; 0 means the start.</summary>
         public int LastCheckpointNumber => LastCheckpointIndex + 1;
         public int EmergencyEscapes { get; private set; }
+        public int AutomaticRecoveries { get; private set; }
         public float LastRespawnTime { get; private set; } = -100f;
         /// <summary>True during the stop after an emergency escape: the boat blinks and ignores strokes.</summary>
         public bool IsEscapeHeld => Time.time < escapeHoldUntil;
@@ -351,9 +352,43 @@ namespace Noddsay.Gameplay
         public bool TryEscape()
         {
             if (!CanEscape) return false;
+            RecoverToCentre(emergencyRules ? emergencyRules.EmergencyStopSeconds : Mathf.Max(0f, escapeHoldSeconds));
+            escapeReadyAt = Time.time + EscapeCooldownDuration;
+            EmergencyEscapes++;
+            Respawned?.Invoke("ESCAPE", LastCheckpointIndex);
+            return true;
+        }
+
+        /// <summary>Race-owned ten-second fallback; never charges or restarts the manual SOS cooldown.</summary>
+        public bool TryAutomaticRecovery(float blinkSeconds, KeyboardRowingBoat otherBoat = null)
+        {
+            if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsEscapeHeld || IsAirborne || Body.isKinematic) return false;
+            // An unresolved crocodile challenge must not trap a team indefinitely either.
+            SetCrocodileHeld(false);
+            RecoverToCentre(Mathf.Max(.1f, blinkSeconds), otherBoat);
+            AutomaticRecoveries++;
+            Respawned?.Invoke("AUTO_RECOVERY", LastCheckpointIndex);
+            return true;
+        }
+
+        private void RecoverToCentre(float holdSeconds, KeyboardRowingBoat otherBoat = null)
+        {
             body = Body;
             float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
             distance = TropicalRiverCourse.EscapeDistance(distance, routeDistance);
+            if (otherBoat && otherBoat != this)
+            {
+                // Two idle teams can time out on the same frame. Keep the second raft upstream,
+                // on the centreline too, rather than respawning both hulls inside one another.
+                var ownHull = GetComponent<Collider>(); var otherHull = otherBoat.GetComponent<Collider>();
+                float clearance = (ownHull ? ownHull.bounds.extents.magnitude : 2f) + (otherHull ? otherHull.bounds.extents.magnitude : 2f);
+                for (int attempt=0; attempt<4 && distance>0; attempt++)
+                {
+                    var delta = Vector3.ProjectOnPlane(TropicalRiverCourse.CenterAtDistance(distance)-otherBoat.Body.position,Vector3.up);
+                    if (delta.sqrMagnitude >= clearance*clearance) break;
+                    distance = TropicalRiverCourse.EscapeDistance(Mathf.Max(0,distance-clearance),routeDistance);
+                }
+            }
             ReleaseEscapeConstraints();
             constraintsBeforeEscape = body.constraints;
             // Keep vertical buoyancy active while preventing current or collisions from moving the boat away.
@@ -361,11 +396,9 @@ namespace Noddsay.Gameplay
                 | RigidbodyConstraints.FreezeRotationY;
             // Teleport after changing constraints: the physics lock must use the new position.
             PlaceOnCourse(distance);
-            escapeHoldUntil = Time.time + (emergencyRules ? emergencyRules.EmergencyStopSeconds : Mathf.Max(0f, escapeHoldSeconds));
-            escapeReadyAt = Time.time + EscapeCooldownDuration;
-            EmergencyEscapes++;
-            Respawned?.Invoke("ESCAPE", LastCheckpointIndex);
-            return true;
+            stunnedUntil = -100f;
+            escapeHoldUntil = Time.time + holdSeconds;
+            Blink();
         }
 
         /// <summary>
@@ -650,7 +683,7 @@ namespace Noddsay.Gameplay
             IsAirborne = false;
             startedAt = -1f;
             HasFinished = false;
-            FallRecoveries = EmergencyEscapes = 0;
+            FallRecoveries = EmergencyEscapes = AutomaticRecoveries = 0;
             escapeHoldUntil = escapeReadyAt = LastRespawnTime = -100f;
             Blink();
             ResetRouteState();

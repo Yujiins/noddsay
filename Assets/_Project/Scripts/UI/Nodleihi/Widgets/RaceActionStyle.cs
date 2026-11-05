@@ -5,6 +5,9 @@ namespace Noddsay.Nodleihi.UI
     [CreateAssetMenu(menuName = "noddsay/UI/Race Action Style")]
     public sealed class RaceActionStyle : ScriptableObject
     {
+        [Header("HUD sprite accents")]
+        public Sprite comboCaptionSprite;
+        public Sprite sosWarningSprite;
         [Header("Booster labels")]
         public string comboCaption = "부스터 콤보";
         public string maxCaption = "부스터 MAX";
@@ -33,6 +36,8 @@ namespace Noddsay.Nodleihi.UI
         [Min(.01f)] public float maxGlowFadeSeconds = .35f;
         [Header("SOS")]
         public string sosLabel = "SOS";
+        public string sosCooldownCaption = "재사용";
+        public string sosRecoveryNoticeFormat = "복귀 중 · {0}초 후 노 젓기 재개";
         public Color sosRed = new Color(.9f,.055f,.08f);
         public Color sosPressed = new Color(.7f,.03f,.05f);
         public Color sosHighlight = new Color(1f,.16f,.12f);

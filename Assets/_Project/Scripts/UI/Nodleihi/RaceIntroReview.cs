@@ -174,7 +174,9 @@ namespace Noddsay.Nodleihi
                 for (int i = 0; i < boats.Length; i++) boats[i].SetPositionAndRotation(poses[i].position, poses[i].rotation);
                 flow.RaceIntro.Begin(Stage, flow.raceIntroSettings);
             }
-            flow.RaceIntro.Tick(true, flow.raceIntroSettings.orbitSeconds);
+            foreach (float seconds in new[] { flow.raceIntroSettings.closeInSeconds, flow.raceIntroSettings.greetingSeconds,
+                flow.raceIntroSettings.teamMoveSeconds, flow.raceIntroSettings.greetingSeconds, flow.raceIntroSettings.pullBackSeconds, flow.raceIntroSettings.orbitSeconds })
+                flow.RaceIntro.Tick(true, seconds+.001f);
             Vector3 centre = (boats[0].position + boats[1].position) * .5f;
             Vector3 left = Stage.Camera(0).WorldToViewportPoint(centre), right = Stage.Camera(1).WorldToViewportPoint(centre);
             Check(Mathf.Abs(left.x * .5f - (right.x * .5f + .5f)) < .001f && Mathf.Abs(left.y - right.y) < .001f,

@@ -1,6 +1,7 @@
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using Noddsay.Nodleihi.UI;
 
 namespace Noddsay.Nodleihi.Editor
 {
@@ -18,6 +19,7 @@ namespace Noddsay.Nodleihi.Editor
                 var flow = root.GetComponent<NodleihiFlow>();
                 UnpackResult(flow);
                 flow.sharedVictoryTrophy = trophy;
+                ConfigureSmileShutter(flow);
                 flow.RebuildResultScreen();
                 PrefabUtility.SaveAsPrefabAsset(root, path);
                 var copy = Object.Instantiate(flow.pages[(int)NodleihiPage.Result]);
@@ -36,12 +38,30 @@ namespace Noddsay.Nodleihi.Editor
                 Undo.RegisterFullObjectHierarchyUndo(flow.gameObject, "Rebuild winner screen");
                 UnpackResult(flow);
                 flow.sharedVictoryTrophy = trophy;
+                ConfigureSmileShutter(flow);
                 flow.RebuildResultScreen();
                 EditorSceneManager.MarkSceneDirty(flow.gameObject.scene);
                 EditorSceneManager.SaveScene(flow.gameObject.scene);
             }
             AssetDatabase.SaveAssets();
             Debug.Log("[Nodleihi] Winner boat celebration applied to final screen only.");
+        }
+        public static void ConfigureSmileShutter(NodleihiFlow flow)
+        {
+            const string path="Assets/_Project/Settings/UI/SmileShutter.asset";
+            var settings=AssetDatabase.LoadAssetAtPath<SmileShutterSettings>(path);
+            if(!settings){settings=ScriptableObject.CreateInstance<SmileShutterSettings>();AssetDatabase.CreateAsset(settings,path);}
+            var recorder=flow.GetComponent<SmileShutterRecorder>();if(!recorder)recorder=flow.gameObject.AddComponent<SmileShutterRecorder>();
+            recorder.settings=settings;flow.smileShutter=recorder;EditorUtility.SetDirty(flow);EditorUtility.SetDirty(recorder);
+            const string presentationPath="Assets/_Project/Settings/UI/ResultPresentation.asset";
+            var presentation=AssetDatabase.LoadAssetAtPath<ResultPresentationSettings>(presentationPath);
+            if(!presentation){presentation=ScriptableObject.CreateInstance<ResultPresentationSettings>();AssetDatabase.CreateAsset(presentation,presentationPath);}
+            flow.resultPresentation=presentation;
+            const string imagePath="Assets/_Project/Art/UI/Nodleihi/Result/riverbank-result-v1.png";
+            var importer=AssetImporter.GetAtPath(imagePath) as TextureImporter;
+            if(importer!=null&&importer.textureType!=TextureImporterType.Sprite)
+            {importer.textureType=TextureImporterType.Sprite;importer.spriteImportMode=SpriteImportMode.Single;importer.maxTextureSize=2048;importer.mipmapEnabled=false;importer.SaveAndReimport();}
+            presentation.riverbankBackground=AssetDatabase.LoadAssetAtPath<Sprite>(imagePath);EditorUtility.SetDirty(presentation);
         }
         private static void UnpackResult(NodleihiFlow flow)
         {

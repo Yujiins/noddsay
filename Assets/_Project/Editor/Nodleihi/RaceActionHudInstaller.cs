@@ -63,6 +63,7 @@ namespace Noddsay.Nodleihi.Editor
                 view.Present(0,flow.rules ? flow.rules.ComboCapacity : 1,false);views[t]=view;
             }
             ConfigureSos(flow);
+            ConfigurePackSprites(flow);
             foreach(var page in new[]{NodleihiPage.Camera,NodleihiPage.Race})
                 foreach(var feed in flow.pages[(int)page].GetComponentsInChildren<RawImage>(true).Where(r=>r.name=="Feed"))
                 {
@@ -86,7 +87,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play before editing the prefab.");
             var root = PrefabUtility.LoadPrefabContents(RootPath);
-            try { ConfigureSos(root.GetComponent<NodleihiFlow>()); PrefabUtility.SaveAsPrefabAsset(root, RootPath); }
+            try { var flow = root.GetComponent<NodleihiFlow>(); ConfigureSos(flow); ConfigurePackSprites(flow); PrefabUtility.SaveAsPrefabAsset(root, RootPath); }
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
@@ -105,7 +106,7 @@ namespace Noddsay.Nodleihi.Editor
                 var button = sos.GetComponent<Button>();
                 sos.GetComponent<Graphic>().enabled = false;
                 foreach (Transform child in sos)
-                    if (child.name != "Label" && child.name != "CooldownSkill" && child.name != "CooldownHint") child.gameObject.SetActive(false);
+                    if (child.name != "Label" && child.name != "CooldownSkill" && child.name != "CooldownHint" && child.name != "WarningIcon") child.gameObject.SetActive(false);
                 var node = sos.Find("CooldownSkill") as RectTransform;
                 if (!node) node = Node(sos, "CooldownSkill", 0, 0, 72, 72);
                 node.anchorMin = Vector2.zero; node.anchorMax = Vector2.one;
@@ -138,6 +139,49 @@ namespace Noddsay.Nodleihi.Editor
             var so = new SerializedObject(flow); var property = so.FindProperty("raceSosViews"); property.arraySize = views.Length;
             for (int i = 0; i < views.Length; i++) property.GetArrayElementAtIndex(i).objectReferenceValue = views[i];
             so.ApplyModifiedPropertiesWithoutUndo(); EditorUtility.SetDirty(flow);
+        }
+
+        [MenuItem("noddsay/UI/Apply Race Sprite Accents")]
+        public static void ApplyPackSprites()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play before editing the prefab.");
+            var root = PrefabUtility.LoadPrefabContents(RootPath);
+            try { ConfigurePackSprites(root.GetComponent<NodleihiFlow>()); PrefabUtility.SaveAsPrefabAsset(root, RootPath); }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void ConfigurePackSprites(NodleihiFlow flow)
+        {
+            var style = AssetDatabase.LoadAssetAtPath<RaceActionStyle>(StylePath);
+            if (!style) return;
+            if (!style.comboCaptionSprite) style.comboCaptionSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Hyper_Casual_UI/Sprites/Buttons/empty_buttons/yellow.png");
+            if (!style.sosWarningSprite) style.sosWarningSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Hyper_Casual_UI/Sprites/Icons/danger.png");
+            EditorUtility.SetDirty(style);
+            var race = flow.pages[(int)NodleihiPage.Race].transform;
+            foreach (var combo in race.GetComponentsInChildren<RaceComboView>(true))
+            {
+                var plate = combo.transform.Find("CaptionPlate") as RectTransform;
+                if (!plate || !style.comboCaptionSprite) continue;
+                var old = plate.GetComponent<Graphic>(); if (old) old.enabled = false;
+                var inset = plate.Find("Inset"); if (inset) inset.gameObject.SetActive(false);
+                var skin = plate.Find("SpriteSkin") as RectTransform;
+                if (!skin) skin = Node(plate, "SpriteSkin", 0, 0, 1, 1);
+                skin.gameObject.SetActive(true);
+                skin.anchorMin = Vector2.zero; skin.anchorMax = Vector2.one;
+                skin.offsetMin = skin.offsetMax = Vector2.zero;
+                var image = skin.GetComponent<UnityEngine.UI.Image>() ?? skin.gameObject.AddComponent<UnityEngine.UI.Image>();
+                image.sprite = style.comboCaptionSprite; image.raycastTarget = false;
+            }
+            foreach (var sos in race.GetComponentsInChildren<RaceSosView>(true))
+            {
+                if (!style.sosWarningSprite) continue;
+                var icon = sos.transform.Find("WarningIcon") as RectTransform;
+                if (!icon) icon = Node(sos.transform, "WarningIcon", 62, 2, 20, 20);
+                icon.gameObject.SetActive(true);
+                var image = icon.GetComponent<UnityEngine.UI.Image>() ?? icon.gameObject.AddComponent<UnityEngine.UI.Image>();
+                image.sprite = style.sosWarningSprite; image.preserveAspect = true; image.raycastTarget = false;
+            }
         }
     }
 }
