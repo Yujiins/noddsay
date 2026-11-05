@@ -43,6 +43,11 @@ namespace Noddsay.Motion
         const double k_RedetectMs = 1000; // 뒷사람 · 앉은 사람으로 걸러진 칸은 1초마다 사람을 다시 찾는다(추적기는 한 번 잡은 사람을 놓칠 때까지 따라가서)
         float m_OpenedAt, m_LongestFrame;
         bool m_SpeedChecked;
+        // 웃음 점수(웃음 하이라이트용, SmileScorer): 플레이어 자리만, 0.05초마다 한 명씩 돌아가며(4명이면 한 사람당 초당 약 5번).
+        // 4명을 한 번에 매기면 약 7ms가 한 장면에 몰려서 나눴다. 모델(Resources/Models/SmileFerPlus)이 없으면 안 함.
+        SmileScorer m_Smile;
+        double m_NextSmile;
+        const double k_SmileMs = 50;
 
         CameraMotionCore Core => m_Core ??= new CameraMotionCore(RowingModel.FromJson(rowingModel.text), Now);
         static double Now() => Time.realtimeSinceStartupAsDouble * 1000;
@@ -77,6 +82,9 @@ namespace Noddsay.Motion
         public MotionBrain Brain => Core.Brain;
         public SeatGate Gate => Core.Gate; // 자리 거르기 판정(칸 순서 = 원본 영상 왼쪽부터, 화면 거울로는 4 - 칸번호 자리)
         public SeatPose[] Seats => m_Tracker?.Seats;
+        // 그 자리 플레이어의 웃음 점수(FER+ '행복' 확률 0~1, 0.2초마다 새로), 얼굴을 못 봤거나 플레이어가 아니면 -1
+        public float Smile(int playerSlot) => m_Smile != null && playerSlot >= 1 && playerSlot <= 4 ? m_Smile.Happy[MotionBrain.TileOfSlot(playerSlot)] : -1;
+        public float SmileMs => m_Smile?.LastMs ?? 0; // 웃음 점수 한 번(4명)에 걸린 시간
 
         // ---- IMotionSource: 이벤트는 CameraMotionCore가 낸다 ----
         public event Action<StrokeEvent> StrokeDetected { add => Core.StrokeDetected += value; remove => Core.StrokeDetected -= value; }
@@ -130,6 +138,7 @@ namespace Noddsay.Motion
                     Core.GestureDetected += LogGesture;
                 }
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+                m_Smile = SmileScorer.TryCreate();
                 m_Level = 0;
                 OpenCamera();
             }
@@ -202,6 +211,11 @@ namespace Noddsay.Motion
             m_Tracker.Process(m_Cam, t, m_Cam.videoVerticallyMirrored);
             sw.Stop();
             Core.Process(t, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, (float)sw.Elapsed.TotalMilliseconds);
+            if (m_Smile != null && t >= m_NextSmile)
+            {
+                m_NextSmile = t + k_SmileMs;
+                m_Smile.ScoreNext(m_Cam, m_Tracker.Seats, m_Cam.videoVerticallyMirrored, Core.Gate.Verdict);
+            }
             if (m_Log != null)
             {
                 // 추적기가 사람을 놓친 순간과 까닭(presence · share · detect · same · forget), 그때 어깨 가운데 x(원본 영상 비율)
@@ -211,7 +225,7 @@ namespace Noddsay.Motion
                     if (m_WasPresent[tile] && !now) m_Log.Event("LOST", MotionBrain.SlotOfTile(tile) + "," + (m_Tracker.LostReason[tile] ?? "?") + "," + m_Tracker.CenterX[tile].ToString("0.000"));
                     m_WasPresent[tile] = now;
                 }
-                m_Log.Frame(Core, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width);
+                m_Log.Frame(Core, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, m_Smile?.Happy);
                 if (Time.unscaledTime > m_LogFlushAt) { m_Log.Flush(); m_LogFlushAt = Time.unscaledTime + 2f; }
             }
             for (var tile = 0; tile < 4; tile++)
@@ -246,6 +260,8 @@ namespace Noddsay.Motion
                 m_Log = null;
             }
             m_Tracker?.Dispose();
+            m_Smile?.Dispose();
+            m_Smile = null;
             m_Tracker = null;
         }
     }
