@@ -39,8 +39,8 @@ namespace Noddsay.Nodleihi.Editor
             if (!source) throw new InvalidOperationException("AllSkyFree Blue Sunset source is missing.");
             var sky = new Material(Shader.Find("Noddsay/MapSelection/Local Cubemap Sky")) { name = "Archipelago daylight sky" };
             sky.SetTexture("_Tex", source.GetTexture("_Tex"));
-            sky.SetColor("_Tint", new Color(.5f, .51f, .52f));
-            sky.SetFloat("_Exposure", 1.05f); sky.SetFloat("_Rotation", 35);
+            sky.SetColor("_Tint", new Color(.5f, .52f, .54f));
+            sky.SetFloat("_Exposure", 1.22f); sky.SetFloat("_Rotation", 35);
             // A curved ocean reveals sky below the ordinary cube equator. Align the horizon without
             // showing the source panorama's mirrored lower hemisphere above the water.
             sky.SetFloat("_HorizonLift", .18f);

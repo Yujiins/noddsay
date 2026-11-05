@@ -60,10 +60,7 @@ namespace Noddsay.Nodleihi.Editor
             var shader = Shader.Find("Noddsay/MapSelection/Coastal Sea");
             if (!shader) throw new InvalidOperationException("Import MapSelectionCoastalSea.shader before refining the coast.");
             var material = new Material(shader) { name = "Coastal ocean" };
-            material.SetColor("_Deep", new Color(.035f, .29f, .43f));
-            material.SetColor("_Shallow", new Color(.085f, .59f, .57f));
-            material.SetColor("_Horizon", new Color(.28f, .48f, .60f));
-            material.SetColor("_WetSand", new Color(.34f, .53f, .44f));
+            MapSelectionLighting.SetCoastalPalette(material);
             material.SetTexture("_CoastMap", coast);
             material.SetVector("_CoastBounds", new Vector4(Bounds.x, Bounds.y, 1 / Bounds.z, 1 / Bounds.w));
             material.SetFloat("_CoastDistance", DistanceRange);

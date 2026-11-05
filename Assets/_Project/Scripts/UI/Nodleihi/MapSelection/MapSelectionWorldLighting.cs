@@ -12,10 +12,10 @@ namespace Noddsay.Nodleihi.MapSelection
         public void Apply()
         {
             var probe = new SphericalHarmonicsL2();
-            probe.AddAmbientLight(new Color(.18f, .24f, .28f));
-            probe.AddDirectionalLight(Vector3.up, new Color(.60f, .80f, .92f), .35f);
-            probe.AddDirectionalLight(new Vector3(-1, .3f, -1).normalized, new Color(.58f, .76f, .70f), .16f);
-            probe.AddDirectionalLight(Vector3.down, new Color(.40f, .31f, .17f), .16f);
+            probe.AddAmbientLight(new Color(.25f, .29f, .31f));
+            probe.AddDirectionalLight(Vector3.up, new Color(.60f, .80f, .92f), .40f);
+            probe.AddDirectionalLight(new Vector3(-1, .3f, -1).normalized, new Color(.80f, .80f, .68f), .23f);
+            probe.AddDirectionalLight(Vector3.down, new Color(.50f, .38f, .22f), .18f);
             var coefficients = new[] { probe };
             var properties = new MaterialPropertyBlock();
             foreach (var renderer in GetComponentsInChildren<Renderer>(true))
