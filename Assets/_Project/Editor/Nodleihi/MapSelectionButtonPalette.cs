@@ -31,18 +31,19 @@ namespace Noddsay.Nodleihi.Editor
             finally { PrefabUtility.UnloadPrefabContents(page); }
         }
 
-        public static void Apply(Button button,bool primary)
+        public static void Apply(Button button,bool primary,bool preserveFaceRect = false)
         {
             var feedback = button.GetComponent<MapButtonFeedback>();
             var visual = feedback.content;
             float width = ((RectTransform)button.transform).rect.width;
             float height = ((RectTransform)button.transform).rect.height;
             var faceRect = feedback.face.rectTransform;
+            if (preserveFaceRect) { width = faceRect.rect.width; height = faceRect.rect.height; }
             if (feedback.face is RoundedPanel oldPanel) Object.DestroyImmediate(oldPanel);
             var face = faceRect.GetComponent<Image>();
             if (!face) face = faceRect.gameObject.AddComponent<Image>();
             feedback.face = face;
-            SetRect(faceRect,0,0,width,height);
+            if (!preserveFaceRect) SetRect(faceRect,0,0,width,height);
 
             // Preserve the pack's bevel, round end caps and shadow. Only the centre stretches.
             feedback.normalSprite = PackSprite("yellow.png",new Vector4(26,24,26,24));

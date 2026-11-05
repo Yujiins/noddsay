@@ -70,7 +70,7 @@ namespace Noddsay.Nodleihi.Editor
                 ConfigureRaceHeader(flow, view);
                 return;
             }
-            var root = Node(flow.canvasRoot, "SharedSettings", 1194, 20, 68, 68);
+            var root = Node(flow.canvasRoot, "SharedSettings", 1203, 29, 50, 50);
             view.launcher = root.gameObject.AddComponent<Button>();
             StyleLauncher(view.launcher);
             ConfigureRaceHeader(flow, view);
@@ -109,14 +109,21 @@ namespace Noddsay.Nodleihi.Editor
             visual.sizeDelta = root.rect.size;
             visual.localScale = Vector3.one;
             var faceRect = visual.Find("Face") as RectTransform;
-            if (!faceRect) faceRect = Node(visual, "Face", 0, 0, root.rect.width, root.rect.height);
+            var faceSize = faceRect && faceRect.rect.width > 0 && faceRect.rect.height > 0
+                ? faceRect.rect.size : new Vector2(50, 50);
+            if (!faceRect) faceRect = Node(visual, "Face", 0, 0, faceSize.x, faceSize.y);
+            faceRect.anchorMin = faceRect.anchorMax = faceRect.pivot = new Vector2(.5f, .5f);
+            faceRect.anchoredPosition = Vector2.zero;
+            faceRect.sizeDelta = faceSize;
             var face = faceRect.GetComponent<UnityEngine.UI.Image>();
             if (!face) face = faceRect.gameObject.AddComponent<UnityEngine.UI.Image>();
             var gearRect = visual.Find("Gear") as RectTransform;
-            if (!gearRect) gearRect = Node(visual, "Gear", 0, 0, 36, 36);
+            var gearSize = gearRect && gearRect.rect.width > 0 && gearRect.rect.height > 0
+                ? gearRect.rect.size : new Vector2(32, 32);
+            if (!gearRect) gearRect = Node(visual, "Gear", 0, 0, gearSize.x, gearSize.y);
             gearRect.anchorMin = gearRect.anchorMax = gearRect.pivot = new Vector2(.5f, .5f);
             gearRect.anchoredPosition = Vector2.zero;
-            gearRect.sizeDelta = new Vector2(36, 36);
+            gearRect.sizeDelta = gearSize;
             var gear = gearRect.GetComponent<UnityEngine.UI.Image>();
             if (!gear) gear = gearRect.gameObject.AddComponent<UnityEngine.UI.Image>();
             gear.sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Hyper_Casual_UI/Sprites/Icons/setting.png");
@@ -128,12 +135,14 @@ namespace Noddsay.Nodleihi.Editor
             var feedback = button.GetComponent<MapButtonFeedback>();
             if (!feedback) feedback = button.gameObject.AddComponent<MapButtonFeedback>();
             feedback.Configure(button, face, null, null, visual);
-            feedback.hoverOffset = new Vector2(0, 2);
+            feedback.hoverOffset = new Vector2(0, 1);
             feedback.hoverScale = 1.04f;
+            feedback.pressedOffset = new Vector2(0, -1);
+            feedback.pressedScale = .96f;
             feedback.selectedScale = 1;
             feedback.selectedOffset = Vector2.zero;
-            MapSelectionButtonPalette.Apply(button, false);
-            // Animate only the artwork; the original 68px root remains the pointer target.
+            MapSelectionButtonPalette.Apply(button, false, true);
+            // Animate only the artwork; the authored root remains the fixed pointer target.
             feedback.face.raycastTarget = false;
             EditorUtility.SetDirty(button);
             EditorUtility.SetDirty(feedback);

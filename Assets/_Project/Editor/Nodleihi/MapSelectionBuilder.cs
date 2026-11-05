@@ -340,7 +340,7 @@ namespace Noddsay.Nodleihi.Editor
             BuildUncharted(p);
             ConfigureDestinationScroll(page);
             Action(p,"Back","이전으로",40,652,148,44,false);
-            view.overviewButton=Action(p,"Overview","전체 풍경",1014,30,160,44,false);
+            view.overviewButton=Action(p,"Overview","전체 풍경",1027,32,160,44,false);
             var info=Node(p,"Info",424,516,816,170);
             Panel(info,"Info shadow",0,7,816,170,new Color(.03f,.17f,.18f,.19f),25);
             Panel(info,"Paper rim",0,0,816,170,Color.white,25);
