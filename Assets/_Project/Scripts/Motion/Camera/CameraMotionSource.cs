@@ -183,7 +183,7 @@ namespace Noddsay.Motion
                 if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
                     throw new InvalidOperationException("모델 · anchors.csv · rowing-model.json 참조가 비었어요");
                 _ = Core;
-                // 개발 중에는 관절 보기 창을 붙인다(F10으로 켜고 끔, 출시 빌드에는 안 붙음)
+                // 개발 중에는 숨겨진 관절 보기 창을 붙인다(F10으로 열기/닫기, 출시 빌드에는 안 붙음)
                 if ((Application.isEditor || UnityEngine.Debug.isDebugBuild) && GetComponent<CameraDebugView>() == null) gameObject.AddComponent<CameraDebugView>();
                 m_Log = CameraMotionLog.Open(); // 개발용 인식 기록(Logs/camera)
                 if (m_Log != null)

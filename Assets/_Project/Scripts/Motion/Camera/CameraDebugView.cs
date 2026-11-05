@@ -1,4 +1,4 @@
-// 개발용 관절 보기(에디터 · 개발 빌드에서만 CameraMotionSource가 붙인다, F10으로 켜고 끔).
+// 개발용 관절 보기(에디터 · 개발 빌드에서만 CameraMotionSource가 붙인다, 기본 숨김 · F10으로 켜고 끔).
 // 화면 위 가운데에 웹캠 전체(거울)를 띄우고, 자리마다 추적기가 따라가는 사람의 관절 뼈대를 거르기 판정 색으로 그린다:
 //   초록 = 플레이어(판정에 들어감), 회색 = 뒷사람, 주황 = 앉음(서 있지 않음), 빨강 = 너무 가까움. 뼈대가 다른 사람에게 붙어 있으면 추적기가 그 사람을 따라가는 것.
 // 자리 이름 옆에는 노 젓기 판정(앞 · 뒤)과 켜진 명령 동작(켜져 있는 동안은 노 젓기를 안 봄)을 쓴다.
@@ -9,7 +9,9 @@ namespace Noddsay.Motion
     [DisallowMultipleComponent]
     public sealed class CameraDebugView : MonoBehaviour
     {
-        [SerializeField] bool visible = true;
+        // 제품 튜토리얼의 시범 영역을 가리지 않도록 개발자가 F10을 눌렀을 때만 표시한다.
+        // 씬 저장이나 스크립트 리로드가 이전의 표시 상태를 되살리지 않게 한다.
+        [System.NonSerialized] bool visible;
         [SerializeField, Range(0.2f, 0.9f)] float widthFraction = 0.42f;
 
         // BlazePose 33관절 중 몸통 · 팔 · 다리 연결(얼굴은 코 점만)
@@ -24,8 +26,11 @@ namespace Noddsay.Motion
 
         void Awake() => m_Source = GetComponent<CameraMotionSource>();
 
+        void OnEnable() => visible = false;
+
         void OnGUI()
         {
+            if (m_Source == null || !m_Source.isActiveAndEnabled) return;
             var e = Event.current;
             if (e.type == EventType.KeyDown && e.keyCode == KeyCode.F10) { visible = !visible; e.Use(); }
             if (!visible || m_Source == null || e.type != EventType.Repaint) return;

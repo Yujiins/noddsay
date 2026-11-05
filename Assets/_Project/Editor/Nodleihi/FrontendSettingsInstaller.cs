@@ -67,12 +67,14 @@ namespace Noddsay.Nodleihi.Editor
             if (view.launcher)
             {
                 StyleLauncher(view.launcher);
+                AnchorLauncher(view);
                 ConfigureRaceHeader(flow, view);
                 return;
             }
             var root = Node(flow.canvasRoot, "SharedSettings", 1203, 29, 50, 50);
             view.launcher = root.gameObject.AddComponent<Button>();
             StyleLauncher(view.launcher);
+            AnchorLauncher(view);
             ConfigureRaceHeader(flow, view);
             var title = flow.pages[(int)NodleihiPage.Title].transform;
             var patchNode = title.Find("CleanVideoCorner") as RectTransform;
@@ -83,6 +85,13 @@ namespace Noddsay.Nodleihi.Editor
             patch.sourceRegion = new Rect(1090f / 1280, 605f / 720, 190f / 1280, 115f / 720);
             patch.raycastTarget = false; patchNode.SetAsLastSibling();
             EditorUtility.SetDirty(view);
+        }
+
+        private static void AnchorLauncher(FrontendSettingsView view)
+        {
+            var button = (RectTransform)view.launcher.transform;
+            button.anchorMin = button.anchorMax = button.pivot = Vector2.one;
+            button.anchoredPosition = new Vector2(-18, -20);
         }
 
         private static void StyleLauncher(Button button)
@@ -155,7 +164,8 @@ namespace Noddsay.Nodleihi.Editor
             if (!rank) return;
             var button = (RectTransform)view.launcher.transform;
             const float gap = 20;
-            rank.anchoredPosition = new Vector2(button.anchoredPosition.x - rank.sizeDelta.x - gap, rank.anchoredPosition.y);
+            rank.anchorMin = rank.anchorMax = rank.pivot = Vector2.one;
+            rank.anchoredPosition = new Vector2(button.anchoredPosition.x - button.rect.width - gap, rank.anchoredPosition.y);
         }
     }
 }

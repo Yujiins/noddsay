@@ -55,7 +55,7 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 
 ## HUD·결과가 읽는 실제 상태
 
-진행도·순위는 `KeyboardRowingBoat.Progress`/완주 시각, 경기 시간은 `RaceSession.Elapsed`(두 팀 공통), 부스터 칸은 `RaceSession.ComboCount`와 보트의 `IsComboBoostActive`, 아이템 칸은 `ItemInventory`(룰렛 중/보유 아이템: 날개·사이렌·번개 화살, 효과 미구현), 인식·적용 입력은 라우터 값이다. 결과의 "함께 젓기 n%"는 두 사람의 적용 입력이 동시에 있던 시간 비율이다. 사진은 선두 팀의 실제 경기 카메라로 찍는다. 계정 관련 정책은 이 문서 상단의 최신 사용자 흐름을 따른다.
+진행도·순위는 `KeyboardRowingBoat.Progress`/완주 시각, 경기 시간은 `RaceSession.Elapsed`(두 팀 공통), 부스터 칸은 `RaceSession.ComboCount`와 보트의 `IsComboBoostActive`, 아이템 칸은 `ItemInventory`(룰렛 중/보유 아이템: 날개·세이렌·번개 화살, 효과 미구현), 인식·적용 입력은 라우터 값이다. 결과의 "함께 젓기 n%"는 두 사람의 적용 입력이 동시에 있던 시간 비율이다. 사진은 공유 웹캠 미리보기에서 해당 팀의 실제 플레이어를 캡처한다. 계정 관련 정책은 이 문서 상단의 최신 사용자 흐름을 따른다.
 
 상세 구현·조정·검증은 [콤보 HUD 안내](../../../../../docs/development/unity-combo-hud.md)를 따른다.
 
@@ -165,5 +165,5 @@ DOTNET_ROLL_FORWARD=Major로 실행했으며 실제 웹캠·운영 API·Windows 
 
 - 실제 웹캠 4인 인식과 서버 계정·콘텐츠 연동은 이 통합에서 실행하지 못했다(카메라 모듈 전환 코드와 서버 모드 분기만 구현). 서버 맵·캐릭터 `sceneKey`/`assetKey` 등록은 운영 데이터 작업이며 미등록 상태는 UI에 그대로 표시한다.
 - 악어 장애물은 203에서 제품 연결했다. 146 패키지(`Art/Characters/CrocodileObstacle`)에서 모델·텍스처·재질·애니메이션·프리팹만 GUID를 유지해 `Art/Obstacles/Crocodile`·`Prefabs/Obstacles`로 가져왔고, 패키지의 `KeyboardRowingBoat`·`RowingPrototypeHud`·`OarObstacleContact`는 가져오지 않았다(보트에는 `IsCrocodileHeld`/`SetCrocodileHeld` 블록만 선별 병합). 책임은 `CrocodileChallenge`(팀별 Idle/Held/Escaped·좌석별 요청·박수 합산, 순수 C#) → `CrocodileEncounter`(접근·잡기·요청·해제·통과, 두 팀 독립) → `CrocodilePresenter`(공유 모델 한 마리의 부상·잠수·물결·물보라)이며, 공통 HUD는 `RaceStageRoot.Crocodile`의 `TeamChanged`/`Notice`를 구독해 팀별 콜아웃에 잡힘(고정)·탈출(일시)을 표시한다. 콜아웃 우선순위는 도착 > 악어 잡힘 > 완주 유예 > 일시 알림이다. 튜토리얼 4단계 악어 연습은 그대로다.
-- 아이템 효과(날개·사이렌·번개 화살), 랭킹 화면, 사막 맵은 미구현이다.
+- 아이템 효과(날개·세이렌·번개 화살), 랭킹 화면, 사막 맵은 미구현이다.
 - Windows 빌드 실행과 실카메라 검증은 별도 확인이 필요하다.

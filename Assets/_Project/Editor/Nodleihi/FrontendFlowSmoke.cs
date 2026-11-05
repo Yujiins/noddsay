@@ -59,6 +59,7 @@ namespace Noddsay.Nodleihi.Editor
         private static Color expectedStageAmbient, expectedHomeAmbient;
         private static float expectedStageIntensity;
         private static bool stageLightingCaptured;
+        private static string runtimeError;
         static FrontendFlowSmoke() { EditorApplication.playModeStateChanged += PlayModeChanged; }
 
         [MenuItem("noddsay/Product/Run Frontend Flow Smoke (Bootstrap)")]
@@ -101,6 +102,9 @@ namespace Noddsay.Nodleihi.Editor
             itemHintFrames = itemIconFrames = itemIconMisses = useGuideLeaks = 0;
             expectedHomeAmbient = RenderSettings.ambientSkyColor;
             stageLightingCaptured = false;
+            runtimeError = null;
+            Application.logMessageReceived -= RecordRuntimeError;
+            Application.logMessageReceived += RecordRuntimeError;
             SceneManager.activeSceneChanged -= CaptureStageLighting;
             SceneManager.activeSceneChanged += CaptureStageLighting;
             EditorApplication.update -= Tick; EditorApplication.update += Tick;
@@ -111,6 +115,12 @@ namespace Noddsay.Nodleihi.Editor
             expectedStageAmbient = RenderSettings.ambientSkyColor;
             expectedStageIntensity = RenderSettings.ambientIntensity;
             stageLightingCaptured = true;
+        }
+        private static void RecordRuntimeError(string message, string stack, LogType type)
+        {
+            if ((type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+                && !message.StartsWith("connection.state_change", StringComparison.Ordinal))
+                runtimeError = type + ": " + message + "\n" + stack;
         }
         private static bool StageLightingRestored() => stageLightingCaptured
             && Vector4.Distance(RenderSettings.ambientSkyColor, expectedStageAmbient) < .001f
@@ -140,6 +150,7 @@ namespace Noddsay.Nodleihi.Editor
             if (!active || EditorApplication.isCompiling) return;
             try
             {
+                if (runtimeError != null) throw new InvalidOperationException(runtimeError);
                 double now = EditorApplication.timeSinceStartup;
                 // Rowing, physics and RaceSession use game time. Editor stalls must not consume a race's timeout.
                 double elapsed = state == 8 ? Time.time - raceStartedAt : now - stateAt;
@@ -292,6 +303,9 @@ namespace Noddsay.Nodleihi.Editor
                         if (now - stateAt < 1) return;
                         var race = Stage.Race;
                         Require(race.State == RaceState.Finished, "race session finished");
+                        var albums = flow.pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true);
+                        Require(albums.Length == 2 && albums.Select(a => a.teamIndex).OrderBy(i => i).SequenceEqual(new[] { 0, 1 }), "result has an independent album for each team");
+                        Require(albums.All(a => a.picture && a.page && a.empty && a.previous && a.next && a.save), "result album media and control references are bound");
                         Require(StageLightingRestored(), "cave camera rendering restores the stage daylight");
                         Require(flow.Match.winnerTeam == race.Winner && flow.Match.finishTimes[0] == race.FinishTime(0) && flow.Match.finishTimes[1] == race.FinishTime(1), "result screen reads the race session's winner and times");
                         Check(race.Winner >= 0 && race.FinishTime(race.Winner) > 10f, "a team finished the course (winner " + race.Winner + ", " + race.FinishTime(race.Winner).ToString("0.0") + "s)");
@@ -497,6 +511,7 @@ namespace Noddsay.Nodleihi.Editor
         private static void Finish(string error)
         {
             active = false; EditorApplication.update -= Tick;
+            Application.logMessageReceived -= RecordRuntimeError;
             SceneManager.activeSceneChanged -= CaptureStageLighting;
             Directory.CreateDirectory(Path.GetDirectoryName(ActiveReport));
             var sb = new System.Text.StringBuilder();

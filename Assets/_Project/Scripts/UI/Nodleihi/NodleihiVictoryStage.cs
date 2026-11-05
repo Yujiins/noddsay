@@ -13,6 +13,8 @@ namespace Noddsay.Nodleihi
         public GameObject trophyPrefab;
         public NodleihiCharacter[] characters;
         public Shader stageShader;
+        [SerializeField,HideInInspector] private int savedTeam=-1;
+        [SerializeField,HideInInspector] private int[] savedPicks;
         private GameObject stage;
         private Transform raft;
         private Transform trophy;
@@ -22,14 +24,18 @@ namespace Noddsay.Nodleihi
         private readonly List<NodleihiVictoryDance> dancers = new List<NodleihiVictoryDance>();
         private readonly List<Material> materials = new List<Material>();
         private readonly List<Transform> confetti = new List<Transform>();
+        private readonly List<NodleihiDefeatPose> defeated = new List<NodleihiDefeatPose>();
+        private readonly List<Transform> tears = new List<Transform>();
+        private static readonly Vector3 WinnerOrigin = new Vector3(1.3f,0,0);
         public int WinnerTeam { get; private set; } = -1;
         public int DancerCount => dancers.Count;
+        public int DefeatedCount => defeated.Count;
         public float DanceTime => clock;
 
         public void Show(int team, int[] picks)
         {
-            Release(); WinnerTeam = team;
-            if (!Application.isPlaying || team < 0 || !raftPrefab || !viewport) return;
+            Release(); WinnerTeam = team;savedTeam=team;savedPicks=picks!=null?(int[])picks.Clone():null;
+            if (!Application.isPlaying || team < 0 || team>1 || savedPicks==null || savedPicks.Length<4 || characters==null || !raftPrefab || !viewport) return;
             stage = new GameObject("Winner celebration stage");
             stage.hideFlags = HideFlags.DontSave;
             stage.transform.position = new Vector3(1600, -1200, 1600);
@@ -43,7 +49,7 @@ namespace Noddsay.Nodleihi
                     foreach (var behaviour in copy.GetComponentsInChildren<MonoBehaviour>(true)) behaviour.enabled = false;
                     foreach (var collider in copy.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
                 }
-            raft.localScale = new Vector3(1.35f, 1, 1.05f);
+            raft.localScale = new Vector3(1.25f, 1, 1.05f);
             for (int side = 0; side < 2; side++)
             {
                 int index = picks[team * 2 + side];
@@ -54,12 +60,39 @@ namespace Noddsay.Nodleihi
                 foreach (var animator in model.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
                 foreach (var c in model.GetComponentsInChildren<Collider>(true)) c.enabled = false;
                 foreach (var b in model.GetComponentsInChildren<Rigidbody>(true)) b.isKinematic = true;
-                model.transform.localScale *= definition.previewScale * 1.15f;
+                model.transform.localScale *= definition.previewScale * 1.30f;
                 model.transform.localEulerAngles = definition.previewEuler;
-                model.transform.localPosition = new Vector3(side == 0 ? 1.38f : -1.38f, .92f, .35f);
+                model.transform.localPosition = WinnerOrigin+new Vector3(side == 0 ? 1.45f : -1.45f, .92f, .35f);
                 var d = model.AddComponent<NodleihiVictoryDance>();
                 d.Initialize(definition.characterId == "final-04");
                 dancers.Add(d);
+            }
+            int losingTeam=1-team;
+            var tearMaterial=MaterialFor(new Color(.27f,.83f,1));
+            var pearlMaterial=MaterialFor(new Color(1,.95f,.82f));
+            for(int side=0;side<2;side++)
+            {
+                int index=picks[losingTeam*2+side];
+                if(index<0||index>=characters.Length||!characters[index].modelPrefab)continue;
+                var definition=characters[index];var model=Instantiate(definition.modelPrefab,stage.transform);
+                model.name=(losingTeam*2+side+1)+"P seated runner-up";
+                foreach(var animator in model.GetComponentsInChildren<Animator>(true))animator.enabled=false;
+                foreach(var collider in model.GetComponentsInChildren<Collider>(true))collider.enabled=false;
+                foreach(var body in model.GetComponentsInChildren<Rigidbody>(true))body.isKinematic=true;
+                if (definition.defeatExpressionMesh)
+                    foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                        if (skin.sharedMesh && skin.sharedMesh.vertexCount == definition.defeatExpressionMesh.vertexCount)
+                            skin.sharedMesh = definition.defeatExpressionMesh;
+                model.transform.localScale*=definition.previewScale*1.05f;
+                model.transform.localEulerAngles=definition.previewEuler;
+                model.transform.localPosition=new Vector3(-2.55f-side*1.6f,.16f,.35f);
+                var pose=model.AddComponent<NodleihiDefeatPose>();pose.Initialize(definition.characterId=="final-04");defeated.Add(pose);
+                for(int eye=0;eye<2;eye++)
+                {
+                    var drop=GameObject.CreatePrimitive(PrimitiveType.Sphere);drop.name="Cartoon tear";Destroy(drop.GetComponent<Collider>());
+                    drop.transform.SetParent(stage.transform,false);drop.transform.localScale=pose.HasTail?Vector3.one*.14f:new Vector3(.08f,.19f,.08f);
+                    drop.GetComponent<Renderer>().sharedMaterial=pose.HasTail?pearlMaterial:tearMaterial;tears.Add(drop.transform);
+                }
             }
             if (trophyPrefab && dancers.Count == 2)
             {
@@ -67,11 +100,10 @@ namespace Noddsay.Nodleihi
                 trophy.name = "Shared victory trophy";
                 trophy.localScale = Vector3.one * 2.4f;
             }
-            // A shallow teal podium reads as a little pool under the winning raft.
-            Disc("Gold podium rim", new Vector3(0, -.35f, 0), new Vector3(6.6f, .12f, 4.6f), new Color(1, .65f, .16f));
-            Disc("Turquoise podium", new Vector3(0, -.20f, 0), new Vector3(6.45f, .07f, 4.45f), new Color(.025f, .48f, .62f));
+            Disc("Winner sand bank", WinnerOrigin+new Vector3(0,-.34f,0),new Vector3(6.0f,.10f,4.6f),new Color(.88f,.74f,.48f));
+            Disc("Runner-up sand bank",new Vector3(-3.35f,-.35f,.2f),new Vector3(3.7f,.10f,2.5f),new Color(.88f,.74f,.48f));
             var colors = new[] { new Color(1, .73f, .12f), new Color(.12f, .88f, 1), new Color(1, .35f, .38f), Color.white };
-            for (int i = 0; i < 32; i++)
+            for (int i = 0; i < 14; i++)
             {
                 var go = GameObject.CreatePrimitive(PrimitiveType.Quad); go.name = "Celebration confetti " + i;
                 go.transform.SetParent(stage.transform, false); Destroy(go.GetComponent<Collider>());
@@ -84,12 +116,12 @@ namespace Noddsay.Nodleihi
             Light("Cool fill", new Vector3(4, 4, 3), 30, new Color(.76f, .9f, 1));
             lens = new GameObject("Victory camera", typeof(Camera)).GetComponent<Camera>();
             lens.transform.SetParent(stage.transform, false);
-            lens.transform.localPosition = new Vector3(1.4f, 4.4f, 11);
-            lens.transform.LookAt(stage.transform.position + new Vector3(0, 1.9f, 0));
-            lens.orthographic = true; lens.orthographicSize = 2.85f;
+            lens.transform.localPosition = new Vector3(.5f, 4.2f, 12);
+            lens.transform.LookAt(stage.transform.position + new Vector3(0, 1.8f, 0));
+            lens.orthographic = true; lens.orthographicSize = 3.7f;
             lens.clearFlags = CameraClearFlags.SolidColor; lens.backgroundColor = Color.clear;
             lens.cullingMask = 1 << 30; lens.nearClipPlane = .1f; lens.farClipPlane = 24;
-            texture = new RenderTexture(1600, 890, 24, RenderTextureFormat.ARGB32) { name = "Winner boat celebration", antiAliasing = 2 };
+            texture = new RenderTexture(1340, 980, 24, RenderTextureFormat.ARGB32) { name = "Result winning and runner-up teams", antiAliasing = 2 };
             lens.targetTexture = texture; viewport.texture = texture; viewport.color = Color.white;
             clock = 0; Animate();
         }
@@ -111,20 +143,31 @@ namespace Noddsay.Nodleihi
             var light = g.GetComponent<Light>(); light.type = LightType.Point; light.range = 15; light.intensity = intensity;
             light.color = color; light.cullingMask = 1 << 30; light.shadows = LightShadows.None;
         }
-        private void LateUpdate() { if (stage) { clock += Time.unscaledDeltaTime; Animate(); } }
+        private void OnEnable(){if(Application.isPlaying&&savedTeam>=0&&savedPicks!=null)Show(savedTeam,savedPicks);}
+        private void LateUpdate()
+        {
+            if(Application.isPlaying&&savedTeam>=0&&savedPicks!=null&&(!stage||!texture||!texture.IsCreated())){Show(savedTeam,savedPicks);return;}
+            if(stage){clock+=Time.unscaledDeltaTime;Animate();}
+        }
         private void Animate()
         {
-            raft.localPosition = new Vector3(0, Mathf.Sin(clock * 2.6f) * .035f, 0);
+            raft.localPosition = WinnerOrigin+new Vector3(0, Mathf.Sin(clock * 2.6f) * .035f, 0);
             raft.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(clock * 2.6f) * .65f);
             if (trophy)
             {
                 float beat = clock * 112f / 60f;
                 float sway = Mathf.Sin(beat * Mathf.PI);
                 float lift = .5f - .5f * Mathf.Cos(clock * Mathf.PI * .65f);
-                trophy.localPosition = new Vector3(sway * .10f, 1 + lift * .30f + .06f * Mathf.Sin(beat * Mathf.PI * 2), 1.05f);
+                trophy.localPosition = WinnerOrigin+new Vector3(sway * .10f, 1 + lift * .30f + .06f * Mathf.Sin(beat * Mathf.PI * 2), 1.05f);
                 trophy.localRotation = Quaternion.Euler(0, Mathf.Sin(clock * 2) * 5, sway * 4);
             }
             for (int i = 0; i < dancers.Count; i++) dancers[i].Sample(clock);
+            for(int i=0;i<defeated.Count;i++)
+            {
+                defeated[i].Sample(clock+i*.21f);
+                for(int eye=0;eye<2;eye++)
+                    tears[i*2+eye].position=defeated[i].FacePosition+new Vector3(eye==0?-.16f:.16f,.12f-Mathf.Repeat(clock*1.8f+eye*.5f,1)*.55f,.32f);
+            }
             if (trophy)
             {
                 float lowerBy = 0;
@@ -137,7 +180,7 @@ namespace Noddsay.Nodleihi
             for (int i = 0; i < confetti.Count; i++)
             {
                 float t = Mathf.Repeat(clock * .22f + i * .137f, 1);
-                confetti[i].localPosition = new Vector3(Mathf.Sin(i * 23.7f) * 3.3f + Mathf.Sin(clock + i) * .15f, 4.8f - t * 5.1f, -1.2f + Mathf.Cos(i * 13.1f) * .6f);
+                confetti[i].localPosition = WinnerOrigin+new Vector3(Mathf.Sin(i * 23.7f) * 2.5f + Mathf.Sin(clock + i) * .15f, 4.8f - t * 5.1f, -1.2f + Mathf.Cos(i * 13.1f) * .6f);
                 confetti[i].localEulerAngles = new Vector3(20, 180 + Mathf.Sin(clock * 2 + i) * 50, clock * 70 + i * 27);
             }
         }
@@ -150,7 +193,7 @@ namespace Noddsay.Nodleihi
             if (stage) { stage.SetActive(false); Destroy(stage); }
             if (texture) { texture.Release(); Destroy(texture); }
             foreach (var m in materials) if (m) Destroy(m);
-            materials.Clear(); dancers.Clear(); confetti.Clear();
+            materials.Clear(); dancers.Clear(); confetti.Clear();defeated.Clear();tears.Clear();
             stage = null; lens = null; raft = null; trophy = null; texture = null; WinnerTeam = -1;
         }
     }

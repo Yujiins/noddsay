@@ -29,8 +29,8 @@ namespace Noddsay.Nodleihi.UI
             Rect frame = Bounds(cameraCard), viewport = page.rect;
             float left = rightTeam ? viewport.center.x + settings.centreInset : viewport.xMin + settings.edgeInset;
             float right = rightTeam ? viewport.xMax - settings.edgeInset : viewport.center.x - settings.centreInset;
+            left=Mathf.Max(left,frame.xMin);right=Mathf.Min(right,frame.xMax);
             float top = headerBottom ? Bounds(headerBottom).yMin - settings.cameraGap : viewport.yMax - settings.edgeInset;
-            float bottom = viewport.yMin + settings.edgeInset;
             // Reserve the MAX aura too, including its animated wisps. The same clearance is kept
             // at 0/10 and MAX so charging the gauge never makes the buttons jump.
             float glow = actionStyle && actionStyle.maxGlowEnabled ? actionStyle.maxGlowSpread * 1.1f + 4 : 4;
@@ -41,36 +41,34 @@ namespace Noddsay.Nodleihi.UI
             Vector2 sosOffset = BaseBounds(sos, sosScale, null, 0).min - sosBox.min;
             float rowWidth = comboSize.x + sosSize.x + settings.actionGap;
             float rowHeight = Mathf.Max(comboSize.y, sosSize.y);
+            // A very tall preview must reserve a readable action row above it. Keep its
+            // horizontal extent and bottom anchor; ApplyCameraFeed refits the live UV crop.
+            float widthFit=Mathf.Min(1,Mathf.Max(0,right-left)/rowWidth);
+            float allowedCameraTop=top-settings.cameraGap-rowHeight*widthFit;
+            float desiredCameraHeight=Mathf.Max(settings.minimumCameraHeight,allowedCameraTop-frame.yMin);
+            if(frame.height>desiredCameraHeight+.01f)
+            {
+                float beforeBottom=frame.yMin;
+                float yScale=frame.height/Mathf.Max(.01f,cameraCard.rect.height);
+                cameraCard.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,desiredCameraHeight/Mathf.Max(.01f,yScale));
+                frame=Bounds(cameraCard);
+                var offset=cameraCard.parent.InverseTransformVector(page.TransformVector(Vector3.up*(beforeBottom-frame.yMin)));
+                cameraCard.anchoredPosition+=new Vector2(offset.x,offset.y);frame=Bounds(cameraCard);
+            }
             float rowBottom = frame.yMax + settings.cameraGap;
             float rowScale = Mathf.Min(1, (right - left) / rowWidth, Mathf.Max(0, top - rowBottom) / rowHeight);
 
-            float sideLeft = rightTeam ? left : Mathf.Max(left, frame.xMax + settings.cameraGap);
-            float sideRight = rightTeam ? Mathf.Min(right, frame.xMin - settings.cameraGap) : right;
-            float stackWidth = Mathf.Max(comboSize.x, sosSize.x);
-            float stackHeight = comboSize.y + sosSize.y + settings.actionGap;
-            float stackScale = Mathf.Min(1, Mathf.Max(0, sideRight - sideLeft) / stackWidth, Mathf.Max(0, top - bottom) / stackHeight);
-
-            if (rowScale >= settings.minimumRowScale || rowScale >= stackScale)
-            {
-                float scale = Mathf.Max(.01f, rowScale);
-                float width = rowWidth * scale;
-                float x = Mathf.Clamp(rightTeam ? frame.xMax - width : frame.xMin, left, Mathf.Max(left, right - width));
-                Place(rightTeam ? sos : combo, rightTeam ? sosScale : comboScale, scale,
-                    new Vector2(x, rowBottom), rightTeam ? sosOffset : comboOffset);
-                x += ((rightTeam ? sosSize.x : comboSize.x) + settings.actionGap) * scale;
-                Place(rightTeam ? combo : sos, rightTeam ? comboScale : sosScale, scale,
-                    new Vector2(x, rowBottom), rightTeam ? comboOffset : sosOffset);
-            }
-            else
-            {
-                // A tall/portrait preview can leave too little room above it. Keep readable
-                // controls in the free strip towards the centre of that team's viewport.
-                float scale = Mathf.Max(.01f, stackScale);
-                float x = rightTeam ? sideRight - stackWidth * scale : sideLeft;
-                float y = Mathf.Clamp(frame.yMin, bottom, Mathf.Max(bottom, top - stackHeight * scale));
-                Place(sos, sosScale, scale, new Vector2(x + (stackWidth - sosSize.x) * scale * .5f, y), sosOffset);
-                Place(combo, comboScale, scale, new Vector2(x, y + (sosSize.y + settings.actionGap) * scale), comboOffset);
-            }
+            // Always one horizontal row, even for portrait webcams. Scale the pair together.
+            float scale = Mathf.Max(.01f, rowScale);
+            float width = rowWidth * scale;
+            float x = Mathf.Clamp(frame.center.x-width*.5f, left, Mathf.Max(left, right-width));
+            var firstSize = rightTeam ? sosSize : comboSize;
+            var secondSize = rightTeam ? comboSize : sosSize;
+            Place(rightTeam ? sos : combo, rightTeam ? sosScale : comboScale, scale,
+                new Vector2(x, rowBottom+(rowHeight-firstSize.y)*scale*.5f), rightTeam ? sosOffset : comboOffset);
+            x += (firstSize.x+settings.actionGap)*scale;
+            Place(rightTeam ? combo : sos, rightTeam ? comboScale : sosScale, scale,
+                new Vector2(x, rowBottom+(rowHeight-secondSize.y)*scale*.5f), rightTeam ? comboOffset : sosOffset);
         }
 
         private void Place(RectTransform target, Vector3 authoredScale, float fit, Vector2 paddedMin, Vector2 offset)
