@@ -48,6 +48,7 @@ namespace Noddsay.Motion
         SmileScorer m_Smile;
         HighlightRecorder m_Highlight; // 경기 동안 웃음 하이라이트를 담는다(웃음 모델이 있을 때만)
         readonly float[] m_SlotSmile = new float[4];
+        readonly HighlightPlayer[] m_Players = new HighlightPlayer[2]; // 팀마다 재생 부품(PlayHighlight가 처음 부를 때 만듦)
         double m_NextSmile;
         const double k_SmileMs = 50;
 
@@ -96,8 +97,32 @@ namespace Noddsay.Motion
         public event Action<Highlight[]> HighlightReady; // 경기 끝에 하이라이트를 다 골랐을 때(메인 스레드)
         public bool HighlightRecording => m_Highlight != null && m_Highlight.Recording;
 
+        // 결과 화면용: 그 팀(0 = 1팀 · 1 = 2팀) 하이라이트를 튼 재생 부품 — Texture를 RawImage.texture에 넣으면 된다(그 팀 쪽 절반, 거울, 반복).
+        // 하이라이트가 없거나 그 팀이 웃은 순간이 없으면 null(사진 등 다른 걸 보여 주면 됨).
+        public HighlightPlayer PlayHighlight(int team, bool loop = true)
+        {
+            var hl = TeamHighlight(team);
+            if (hl == null || hl.Clips.Count == 0) return null;
+            var p = m_Players[team];
+            if (p == null)
+            {
+                var go = new GameObject($"Highlight Player {team + 1}팀");
+                go.transform.SetParent(transform, false);
+                p = m_Players[team] = go.AddComponent<HighlightPlayer>();
+            }
+            return p.Play(hl, loop) ? p : null;
+        }
+
+        // 결과 화면을 떠날 때: 재생을 멈추고 재생 화면을 놓는다(하이라이트는 다음 경기 시작 때 지워짐)
+        public void StopHighlights()
+        {
+            foreach (var p in m_Players)
+                if (p != null) p.Stop();
+        }
+
         public void BeginHighlight()
         {
+            StopHighlights();
             LastHighlights = null;
             if (isActiveAndEnabled && m_Highlight != null) m_Highlight.Begin();
         }
