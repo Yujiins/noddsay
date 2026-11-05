@@ -77,6 +77,10 @@ namespace Noddsay.Nodleihi.Editor
             camera.transform.SetPositionAndRotation(rig.overview.position, rig.overview.rotation);
             SetLayer(world);
             MapSelectionEnvironment.Apply(rig);
+            MapSelectionComposition.Apply(rig);
+            MapSelectionDesertLandmarks.Apply(rig);
+            MapSelectionCoastRefinement.Apply(rig);
+            MapSelectionBuilder.ConfigureWorldPicking(rig);
             return rig;
         }
 

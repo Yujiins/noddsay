@@ -57,7 +57,7 @@ namespace Noddsay.Gameplay
             listening = false;
         }
         private static Vector3 CourseForward(KeyboardRowingBoat boat) => Vector3.ProjectOnPlane(
-            TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(boat.RouteDistance)), Vector3.up).normalized;
+            boat.CourseForward, Vector3.up).normalized;
         private void OnStroke(KeyboardRowingBoat boat, KeyboardRowingBoat.OarSide side, KeyboardRowingBoat.StrokeDirection direction)
         {
             if (!stage || !settings) return;
@@ -76,7 +76,7 @@ namespace Noddsay.Gameplay
                 if (trackers[t] == null) trackers[t] = new WrongWayTracker(settings);
                 var boat = stage ? stage.Boat(t) : null;
                 if (!stage || !stage.Race || !boat || !settings) { trackers[t].Reset(); continue; }
-                var velocity = Vector3.ProjectOnPlane(boat.Body.linearVelocity, Vector3.up);
+                var velocity = Vector3.ProjectOnPlane(boat.CourseVelocity, Vector3.up);
                 var forward = CourseForward(boat);
                 trackers[t].Tick(stage.Race.IsRacing && stage.Race.FinishTime(t) < 0,
                     reverseThrust[t] && Time.time - lastStroke[t] <= settings.strokeMemorySeconds,

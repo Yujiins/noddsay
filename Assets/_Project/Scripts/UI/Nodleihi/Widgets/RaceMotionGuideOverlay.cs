@@ -93,6 +93,9 @@ namespace Noddsay.Nodleihi.UI
                 foreach (var request in requests)
                 {
                     if (!Targets(request, team) || request.requestId == silent) continue;
+                    // Choice encounters (for example O/X) present both alternatives in their own UI.
+                    // Showing only the highest-priority alternative would suggest a single required answer.
+                    if (request.motionCodes.Length != 1) continue;
                     foreach (var code in request.motionCodes)
                     {
                         if (!catalog.TryGet(code, out var candidate)) continue;

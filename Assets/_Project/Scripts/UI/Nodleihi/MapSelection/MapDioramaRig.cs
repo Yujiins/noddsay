@@ -8,6 +8,10 @@ namespace Noddsay.Nodleihi.MapSelection
         public Transform overview;
         public Transform[] closeups;
         public Transform boat;
+        [Tooltip("Rightmost region to reveal while browsing, including an unreleased region hidden by fog. New destinations automatically extend the horizontal range.")]
+        public Transform browseEnd;
+        [Range(.35f, .8f), Tooltip("Horizontal screen position at which the first and last regions stop, leaving room for the destination list.")]
+        public float browseFocusViewportX = .63f;
         private Vector3 boatOrigin;
         private Quaternion boatRotation;
         private void Awake() { if (boat) { boatOrigin = boat.localPosition; boatRotation = boat.localRotation; } }

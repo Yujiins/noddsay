@@ -16,6 +16,10 @@ namespace Noddsay.Gameplay
     [DisallowMultipleComponent, RequireComponent(typeof(Rigidbody))]
     public sealed class KeyboardRowingBoat : MonoBehaviour
     {
+        private IRowingCourseMotor courseMotor;
+        public IRowingCourseMotor CourseMotor => courseMotor ??= GetComponent<IRowingCourseMotor>();
+        public Vector3 CourseForward => CourseMotor != null ? CourseMotor.CourseForward : TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(RouteDistance));
+        public Vector3 CourseVelocity => CourseMotor != null ? CourseMotor.Velocity : Body.linearVelocity;
         public enum OarSide { Left, Right }
         public enum StrokeDirection { Forward, Backward }
         /// <summary>Timed stuns an item can put on the hull; each source is tracked on its own (see <see cref="ApplyStun"/>).</summary>
@@ -165,9 +169,10 @@ namespace Noddsay.Gameplay
         public int WallHits { get; private set; }
         /// <summary>When the hull last bounced off a bank or wall; the HUD flashes and the camera shakes on it.</summary>
         public float LastWallHitTime { get; private set; } = -100f;
-        public bool HasFinished { get; private set; }
-        public float Progress => HasFinished ? 1f : Mathf.Clamp01(routeDistance / TropicalRiverCourse.ApproximateLength);
-        public float RouteDistance => routeDistance;
+        private bool riverFinished;
+        public bool HasFinished { get => CourseMotor != null ? CourseMotor.Finished : riverFinished; private set => riverFinished = value; }
+        public float Progress => HasFinished ? 1f : (CourseMotor != null ? CourseMotor.Progress : Mathf.Clamp01(routeDistance / TropicalRiverCourse.ApproximateLength));
+        public float RouteDistance => CourseMotor != null ? CourseMotor.Distance : routeDistance;
         public int PassedCheckpoints { get; private set; }
         public int CheckpointCount => RouteCheckpointCount;
         public int FallRecoveries { get; private set; }
@@ -185,7 +190,7 @@ namespace Noddsay.Gameplay
         public float EscapeCooldownDuration => emergencyRules ? emergencyRules.EmergencyCooldownSeconds : Mathf.Max(0f, escapeCooldownSeconds);
         public float EscapeReadyFraction => EscapeCooldownDuration > 0f ? Mathf.Clamp01(1f - EscapeCooldownRemaining / EscapeCooldownDuration) : 1f;
         /// <summary>The same gate used by HUD, motion and direct keyboard escape requests.</summary>
-        public bool CanEscape => isActiveAndEnabled && Application.isPlaying && !HasFinished && !IsAirborne && !IsEscapeHeld && !IsCrocodileHeld && EscapeCooldownRemaining <= 0f;
+        public bool CanEscape => isActiveAndEnabled && Application.isPlaying && !HasFinished && !IsAirborne && !IsEscapeHeld && !IsCrocodileHeld && (CourseMotor == null || CourseMotor.CanRow) && EscapeCooldownRemaining <= 0f;
         /// <summary>Inject the race's shared policy without changing authored standalone tuning or the active timer.</summary>
         public void ConfigureEmergencyReset(GameRules value) => emergencyRules = value;
         /// <summary>A visible checkpoint was earned: its index and the race time in seconds.</summary>
@@ -203,7 +208,7 @@ namespace Noddsay.Gameplay
         /// <summary>When the canoe last hit the water after a fall; the camera shakes on it.</summary>
         public float LastSplashTime { get; private set; } = -100f;
         public float NextCheckpointDistance => CheckpointDistance(PassedCheckpoints);
-        public float Speed => new Vector2(Body.linearVelocity.x, Body.linearVelocity.z).magnitude;
+        public float Speed => CourseMotor != null ? Mathf.Abs(CourseMotor.Speed) : new Vector2(Body.linearVelocity.x, Body.linearVelocity.z).magnitude;
         /// <summary>How far the hull origin sits under its resting waterline right now (negative when above it).</summary>
         public float Submersion => SurfaceHeight + floatingHeight - Body.position.y;
         public float ElapsedSeconds => startedAt < 0 ? 0 : (HasFinished ? finishedAt : Time.time) - startedAt;
@@ -222,8 +227,8 @@ namespace Noddsay.Gameplay
         public float RightStrokeLift => StrokeLift(rightOarPose);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
-        /// <summary>No strokes right now: an impact or item stun, the emergency-escape hold or a crocodile hold.</summary>
-        public bool IsStunned => IsDazed || IsEscapeHeld || IsCrocodileHeld;
+        /// <summary>No strokes right now: an impact or item stun, the emergency-escape hold, a crocodile hold, or a course motor that does not let the crew row.</summary>
+        public bool IsStunned => IsDazed || IsEscapeHeld || IsCrocodileHeld || (CourseMotor != null && !CourseMotor.CanRow);
         /// <summary>
         /// True while a real stun runs (wall or log impact, siren, lightning arrow). Unlike <see cref="IsStunned"/> it excludes the
         /// escape and crocodile holds, which are separate states with their own presentation; the daze effect follows this.
@@ -253,11 +258,12 @@ namespace Noddsay.Gameplay
         /// <summary>True while a crocodile holds the hull: no strokes, no escape, no boost until the team claps free.</summary>
         public bool IsCrocodileHeld { get; private set; }
         /// <summary>Water level under the hull, following the rapids climb, sky river and cave drop.</summary>
-        public float SurfaceHeight => SurfaceAt(Body.position);
+        public float SurfaceHeight => CourseMotor != null ? CourseMotor.SurfaceHeight : SurfaceAt(Body.position);
         public bool IsAfloat
         {
             get
             {
+                if (CourseMotor != null) return CourseMotor.CanRow;
                 Vector3 position = Body.position;
                 float relative = position.y - (SurfaceAt(position) + floatingHeight);
                 return IsOverRiver(position) && relative < 0.7f && relative > -4f;
@@ -269,7 +275,7 @@ namespace Noddsay.Gameplay
             body = GetComponent<Rigidbody>();
             startPosition = body.position;
             startRotation = body.rotation;
-            ResetRouteState();
+            if (CourseMotor == null) ResetRouteState();
             if (leftOar != null) leftRest = leftOar.localRotation;
             if (rightOar != null) rightRest = rightOar.localRotation;
             // Logs are detected against the rowers' heads, not the hull, so ducking has a physical meaning.
@@ -386,6 +392,16 @@ namespace Noddsay.Gameplay
             if (!CanEscape) return false;
             body = Body;
             float distance = Mathf.Max(StartDistance, routeDistance - escapeSetback);
+            if (CourseMotor != null)
+            {
+                CourseMotor.Recover(escapeSetback);
+                LastRespawnTime = Time.time;
+                escapeHoldUntil = Time.time + (emergencyRules ? emergencyRules.EmergencyStopSeconds : escapeHoldSeconds);
+                escapeReadyAt = Time.time + EscapeCooldownDuration;
+                EmergencyEscapes++;
+                Respawned?.Invoke("ESCAPE", LastCheckpointIndex);
+                return true;
+            }
             distance = TropicalRiverCourse.EscapeDistance(distance, routeDistance);
             ReleaseEscapeConstraints();
             constraintsBeforeEscape = body.constraints;
@@ -411,6 +427,7 @@ namespace Noddsay.Gameplay
             if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsStunned || !IsAfloat) return false;
             float last = side == OarSide.Left ? leftStrokeTime : rightStrokeTime;
             if (Time.time - last < strokeCooldown) return false;
+            if (CourseMotor != null && !CourseMotor.Stroke(side == OarSide.Left, direction == StrokeDirection.Backward)) return false;
             if (startedAt < 0) startedAt = Time.time;
             int sign = direction == StrokeDirection.Backward ? -1 : 1;
             if (side == OarSide.Left)
@@ -440,8 +457,18 @@ namespace Noddsay.Gameplay
         /// the speed along the wall, kicks the nose away from the contact and blocks strokes briefly,
         /// so the boat visibly bounces off and slows instead of sticking to the wall.
         /// </summary>
+        public void ReportCourseCollision()
+        {
+            if (CourseMotor == null || !enabled || HasFinished || Time.time < wallHitImmunityUntil) return;
+            stunnedUntil = Time.time + wallHitStunSeconds;
+            wallHitImmunityUntil = Time.time + .25f;
+            LastWallHitTime = Time.time;
+            WallHits++;
+        }
+
         private void Bounce(Collision collision)
         {
+            if (CourseMotor != null) return;
             if (!Application.isPlaying || HasFinished || IsEscapeHeld || IsCrocodileHeld || Time.time < wallHitImmunityUntil) return;
             body = Body;
             Vector3 normal = Vector3.zero, contact = Vector3.zero;
@@ -612,6 +639,12 @@ namespace Noddsay.Gameplay
 
         private void FixedUpdate()
         {
+            if (CourseMotor != null)
+            {
+                pendingLeft = pendingRight = 0;
+                CourseMotor.Step(IsComboBoostActive ? comboBoostSpeed : 0f, IsStunned || HasFinished);
+                return;
+            }
             if (!IsEscapeHeld) ReleaseEscapeConstraints();
             TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(body.position);
             float surface = projection.SurfaceHeight;
@@ -742,7 +775,8 @@ namespace Noddsay.Gameplay
             FallRecoveries = EmergencyEscapes = 0;
             escapeHoldUntil = escapeReadyAt = LastRespawnTime = -100f;
             Blink();
-            ResetRouteState();
+            if (CourseMotor != null) CourseMotor.Restart();
+            else ResetRouteState();
             Restarted?.Invoke();
         }
 
@@ -847,6 +881,14 @@ namespace Noddsay.Gameplay
         public void RecoverToCourse()
         {
             if (HasFinished) return;
+            if (CourseMotor != null)
+            {
+                CourseMotor.Recover(0f);
+                LastRespawnTime = Time.time;
+                FallRecoveries++;
+                Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
+                return;
+            }
             body = Body;
             int checkpoint = Mathf.Min(LastCheckpointIndex, TropicalRiverCourse.Checkpoints.Length - 2);
             if (checkpoint < 0)

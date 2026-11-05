@@ -23,7 +23,7 @@ namespace Noddsay.Nodleihi.Editor
             sun.color = new Color(1, .96f, .84f);
             sun.intensity = 2.05f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = .7f;
+            sun.shadowStrength = .58f;
             sun.shadowBias = .035f;
             sun.shadowNormalBias = .2f;
             sun.cullingMask = 1 << 29;
@@ -50,15 +50,32 @@ namespace Noddsay.Nodleihi.Editor
             var tone = Component<Tonemapping>(profile);
             tone.mode.Override(TonemappingMode.Neutral);
             var grade = Component<ColorAdjustments>(profile);
-            grade.postExposure.Override(.12f);
-            grade.saturation.Override(5);
-            grade.contrast.Override(3);
+            grade.postExposure.Override(.22f);
+            grade.saturation.Override(8);
+            grade.contrast.Override(4);
             var bloom = Component<Bloom>(profile);
             bloom.intensity.Override(.12f);
             bloom.threshold.Override(1.1f);
             bloom.scatter.Override(.55f);
             foreach (var component in profile.components) EditorUtility.SetDirty(component);
             EditorUtility.SetDirty(profile);
+
+            // The ocean is unlit: lifting the sun alone cannot brighten the largest area on screen.
+            // Keep these palette changes on the menu's owned sky and water materials.
+            var sky = rig.lens ? rig.lens.GetComponent<Skybox>() : null;
+            if (sky && sky.material && AssetDatabase.GetAssetPath(sky.material).StartsWith(Art, StringComparison.Ordinal))
+            {
+                sky.material.SetColor("_Tint", new Color(.5f,.52f,.54f));
+                sky.material.SetFloat("_Exposure", 1.22f);
+                EditorUtility.SetDirty(sky.material);
+            }
+            var ocean = rig.transform.Find("Horizon ocean");
+            if (ocean && ocean.TryGetComponent<Renderer>(out var sea) && sea.sharedMaterial &&
+                AssetDatabase.GetAssetPath(sea.sharedMaterial).StartsWith(Art, StringComparison.Ordinal))
+            {
+                SetCoastalPalette(sea.sharedMaterial);
+                EditorUtility.SetDirty(sea.sharedMaterial);
+            }
 
             foreach (var material in rig.GetComponentsInChildren<Renderer>(true)
                 .SelectMany(renderer => renderer.sharedMaterials).Where(material => material).Distinct())
@@ -80,6 +97,14 @@ namespace Noddsay.Nodleihi.Editor
             var ambient = rig.GetComponent<MapSelectionWorldLighting>();
             if (!ambient) ambient = rig.gameObject.AddComponent<MapSelectionWorldLighting>();
             ambient.Apply();
+        }
+
+        internal static void SetCoastalPalette(Material material)
+        {
+            SetColor(material, "_Deep", new Color(.055f,.42f,.57f));
+            SetColor(material, "_Shallow", new Color(.10f,.70f,.67f));
+            SetColor(material, "_Horizon", new Color(.30f,.58f,.71f));
+            SetColor(material, "_WetSand", new Color(.43f,.61f,.49f));
         }
 
         private static T Component<T>(VolumeProfile profile) where T : VolumeComponent
