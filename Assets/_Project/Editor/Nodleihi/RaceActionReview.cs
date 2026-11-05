@@ -116,8 +116,9 @@ namespace Noddsay.Nodleihi.Editor
                         if (flow.Current != NodleihiPage.Character) return;
                         Next(); break;
                     case 3:
-                        foreach (int choice in new[] { 1, 0, 3, 5 }) { Click(NodleihiPage.Character, "Card" + choice); Click(NodleihiPage.Character, "Confirm"); }
+                        foreach (int choice in new[] { 1, 0, 3, 5 }) Click(NodleihiPage.Character, "Card" + choice);
                         Click(NodleihiPage.Character, "Map");
+                        flow.TickCharacterMapTransition(2);
                         Assert(flow.Current == NodleihiPage.Map, "map navigation succeeds");
                         Click(NodleihiPage.Map, "Begin"); Next(); break;
                     case 4:

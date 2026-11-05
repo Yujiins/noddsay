@@ -64,7 +64,10 @@ namespace Noddsay.Nodleihi
         public void PreviewPage(NodleihiPage page)
         {
             if (page == NodleihiPage.Login) page = NodleihiPage.Character;
-            for (int i = 0; i < pages.Length; i++) if (pages[i]) pages[i].SetActive(i == (int)page);
+            // Release the outgoing page before the incoming page borrows the same scene world.
+            // Array order must not let Map.OnDisable turn off Character's newly acquired camera.
+            for (int i = 0; i < pages.Length; i++) if (pages[i] && i != (int)page) pages[i].SetActive(false);
+            if (pages[(int)page]) pages[(int)page].SetActive(true);
             if (optionsPanel) optionsPanel.SetActive(false);
             if (frontendSettings) frontendSettings.SetPage(page);
         }

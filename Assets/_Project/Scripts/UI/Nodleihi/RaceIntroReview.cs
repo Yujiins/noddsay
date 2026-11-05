@@ -97,8 +97,9 @@ namespace Noddsay.Nodleihi
             flow.Find<Button>(NodleihiPage.Title, "Start").onClick.Invoke();
             yield return Until(() => flow.Current == NodleihiPage.Character && flow.IsOffline, "account-free start reaches character selection");
             foreach (int index in Enumerable.Range(0, flow.characters.Length).Where(i => flow.characters[i] && flow.characters[i].rowerPrefab).Take(4))
-            { flow.PreviewCharacter(index); flow.ConfirmCharacter(); }
+            { flow.SelectCharacter(index); }
             flow.Find<Button>(NodleihiPage.Character, "Map").onClick.Invoke();
+            flow.TickCharacterMapTransition(2);
             flow.Find<Button>(NodleihiPage.Map, "Begin").onClick.Invoke();
             yield return Until(() => flow.StageReady, "selected stage ready");
             for (int step = 0; step < 4; step++) flow.NextTutorial();

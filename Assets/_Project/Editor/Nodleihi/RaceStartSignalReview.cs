@@ -162,9 +162,9 @@ namespace Noddsay.Nodleihi.Editor
                         foreach (int choice in choices)
                         {
                             Click(NodleihiPage.Character, "Card" + choice);
-                            Click(NodleihiPage.Character, "Confirm");
                         }
                         Click(NodleihiPage.Character, "Map");
+                        flow.TickCharacterMapTransition(2);
                         Click(NodleihiPage.Map, "River");
                         var mapPresentation=flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
                         if(mapPresentation)mapPresentation.Tick(2);

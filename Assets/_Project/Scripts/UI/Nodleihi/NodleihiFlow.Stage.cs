@@ -601,15 +601,30 @@ namespace Noddsay.Nodleihi
             if(smileShutter)smileShutter.Stop();
             if (river && river.IsLoaded) river.SetSplit(false);
             int winner = Match.winnerTeam;
-            string mapName = string.IsNullOrEmpty(Match.mapName) ? "강" : Match.mapName;
-            Set(NodleihiPage.Result, "Winner/Team", winner < 0 ? "기록 없음" : (winner + 1) + "팀");
+            Set(NodleihiPage.Result, "Winner/Team", winner < 0 ? "기록 없음" : Match.GetTeamName(winner));
             Set(NodleihiPage.Result, "Winner/Time", winner < 0 ? "완주한 팀이 없어요" : "완주 " + NodleihiSession.TimeText(Match.finishTimes[winner]));
-            for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {t + 1}팀     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }
+            for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {Match.GetTeamName(t)}     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }
             string chemistry = winner < 0 ? "함께 노를 저어 기록을 만들어보세요"
-                : (winner + 1) + "팀 함께 젓기 " + Mathf.RoundToInt(Match.syncRates[winner] * 100) + "% · " + (Match.syncRates[winner] >= .8f ? "눈빛만 봐도 통하는 사이!" : Match.syncRates[winner] >= .55f ? "조금만 더 맞추면 완벽해요!" : "다음 판엔 박자를 더 맞춰봐요!");
+                : Match.GetTeamName(winner) + " 함께 젓기 " + Mathf.RoundToInt(Match.syncRates[winner] * 100) + "% · " + (Match.syncRates[winner] >= .8f ? "눈빛만 봐도 통하는 사이!" : Match.syncRates[winner] >= .55f ? "조금만 더 맞추면 완벽해요!" : "다음 판엔 박자를 더 맞춰봐요!");
             Set(NodleihiPage.Result, "Chemistry/Text", IsOffline ? chemistry : chemistry + "\n업적을 저장하는 중…");
-            Set(NodleihiPage.Result, "VictoryBadge/Label", winner < 0 ? "다음 도전을 기다려요" : (winner + 1) + "팀 우승");
+            Set(NodleihiPage.Result, "VictoryBadge/Label", winner < 0 ? "다음 도전을 기다려요" : Match.GetTeamName(winner) + " · 우승!");
+            foreach (string path in new[] { "Winner/Team", "Ranks/Row0", "Ranks/Row1", "VictoryBadge/Label", "Chemistry/Text" })
+            {
+                var text = Label(NodleihiPage.Result, path);
+                if (text && !text.enableAutoSizing)
+                {
+                    text.fontSizeMax = text.fontSize; text.fontSizeMin = path == "Winner/Team" ? 10 : 14; text.enableAutoSizing = true;
+                }
+            }
             Set(NodleihiPage.Result, "Home/Label", "선택으로");
+            for (int team = 0; team < MatchSession.TeamCount; team++)
+            {
+                var label = Label(NodleihiPage.Result, "TeamPhoto" + team + "/TeamLabel");
+                if (!label) continue;
+                label.text = Match.GetTeamName(team);
+                label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 134);
+                label.fontSizeMax = 24; label.fontSizeMin = 10; label.enableAutoSizing = true;
+            }
             var celebration = pages[(int)NodleihiPage.Result].GetComponent<NodleihiVictoryStage>();
             if (celebration)
             {

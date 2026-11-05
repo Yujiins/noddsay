@@ -25,6 +25,8 @@ namespace Noddsay.Nodleihi.MapSelection
         private RenderTexture source, first, second;
         private Material blurMaterial, compositeMaterial, originalMaterial;
         private bool capturedMaterial;
+        // Page entry brings back the local navigation blur along with its controls.
+        [System.NonSerialized] public float reveal = 1;
         public RenderTexture BlurredTexture => first;
 
         public void Configure(RawImage image, Shader blur, Shader composite)
@@ -73,8 +75,9 @@ namespace Noddsay.Nodleihi.MapSelection
                 compositeMaterial.SetTexture("_BlurredTex", first);
                 compositeMaterial.SetFloat("_FullBlurUntil", fullBlurUntil);
                 compositeMaterial.SetFloat("_BlurEndsAt", Mathf.Max(fullBlurUntil + .01f, blurEndsAt));
-                compositeMaterial.SetFloat("_BlurStrength", strength);
-                compositeMaterial.SetColor("_NavigationWash", navigationWash);
+                compositeMaterial.SetFloat("_BlurStrength", strength * reveal);
+                var wash = navigationWash; wash.a *= reveal;
+                compositeMaterial.SetColor("_NavigationWash", wash);
             }
             finally { RenderTexture.active = previous; }
         }

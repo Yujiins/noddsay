@@ -185,10 +185,17 @@ namespace Noddsay.Nodleihi.Editor
                         Require(flow.IsOffline, "account-free match uses local content");
                         Require(!flow.Find<Button>(NodleihiPage.Character, "Map").interactable, "map locked before picks");
                         int[] choices = { 1, 0, 3, 5 };
-                        foreach (int c in choices) { Click(NodleihiPage.Character, "Card" + c); Click(NodleihiPage.Character, "Confirm"); }
+                        foreach (int c in choices) Click(NodleihiPage.Character, "Card" + c);
                         Require(flow.Session.Count == 4 && flow.Session.picks.SequenceEqual(choices), "four unique players confirmed in MatchSession");
+                        Click(NodleihiPage.Character, "Card" + choices[0]);
+                        Require(flow.Session.Count == 3 && flow.Match.characterIds[0] == null && !flow.Find<Button>(NodleihiPage.Character,"Map").interactable, "clicking a selected thumbnail clears its player and locks map navigation");
+                        Click(NodleihiPage.Character, "Card" + choices[0]);
+                        Require(flow.Session.picks.SequenceEqual(choices), "one click fills the cleared player again");
                         Require(flow.Match.characterIds.All(id => !string.IsNullOrEmpty(id)) && flow.Match.characterIds[0] == flow.characters[1].characterId, "character ids come from the explicit definitions");
-                        Click(NodleihiPage.Character, "Map"); Require(flow.Current == NodleihiPage.Map, "map page");
+                        Click(NodleihiPage.Character, "Map");
+                        Require(flow.IsCharacterMapTransitioning, "character-to-map reveal starts");
+                        flow.TickCharacterMapTransition(2);
+                        Require(flow.Current == NodleihiPage.Map, "map page");
                         Click(NodleihiPage.Map, "River");
                         var mapPresentation = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
                         if (mapPresentation) mapPresentation.Tick(2);

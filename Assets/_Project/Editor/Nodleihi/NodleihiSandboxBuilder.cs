@@ -73,6 +73,7 @@ namespace Noddsay.Nodleihi.Editor
             flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
             flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
+            CharacterSelectionPalette.Configure(flow.pages[(int)NodleihiPage.Character]);
             FrontendSettingsInstaller.Configure(flow);
             RacePhotoInstaller.Configure(flow);
             NodleihiResultInstaller.ConfigureSmileShutter(flow);
@@ -147,7 +148,7 @@ namespace Noddsay.Nodleihi.Editor
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             importer.SaveAndReimport();
             var sheet = AssetDatabase.LoadAssetAtPath<Texture2D>(sheetPath);
-            string[] names = { "투구 영웅", "외눈박이", "파란 정령", "인어", "보라머리", "바다왕", "멧돼지", "날개 소년" };
+            string[] names = { "아론", "오키", "폴리", "트리티", "페피", "포돈", "피기", "헤미" };
             for (int i = 0; i < 8; i++)
             {
                 string path = "Assets/_Project/Settings/Characters/Nodleihi/Character" + (i + 1).ToString("00") + ".asset";
