@@ -16,10 +16,13 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/HeldRowRepeater.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/RaceOutcome.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/CrocodileChallenge.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Items/TimedStunSources.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Items/LightningDefense.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraMotionCore.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MotionBrain.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MoveRules.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/PairRules.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/SeatGate.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/PoseTypes.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/RowingJudge.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MiniJson.cs" />

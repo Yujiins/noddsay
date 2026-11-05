@@ -48,6 +48,11 @@ namespace Noddsay.Nodleihi.Editor
         private static int crocClapsSeen, crocHoldsSeen, crocEscapesSeen, crocCrossInterference, crocHoldMismatches, crocHudMisses;
         private static float crocMaxHeldDrift;
         private static CrocodileEncounter trackedCrocodile;
+        private static RaceItemEffects trackedItems;
+        private static int itemUsesSeen, itemCountersSeen, itemStrikesSeen, itemConsumeMismatches, wingsMovingFrames, itemLightningSeen;
+        private static int itemHintFrames, itemIconFrames, itemIconMisses, useGuideLeaks;
+        private static readonly float[] nextItemUse = new float[2];
+        private static readonly int[] countBeforeUse = new int[2];
         private static readonly CrocodileTeamState[] crocPrevState = new CrocodileTeamState[2];
         private static readonly float[] crocHeldAt = new float[2], nextClap = new float[2];
         private static readonly int[] crocHeldFrames = new int[2];
@@ -61,6 +66,10 @@ namespace Noddsay.Nodleihi.Editor
 
         [MenuItem("noddsay/Product/Run Frontend Preparation Smoke (Bootstrap)")]
         public static void RunPreparation() => Run(true);
+
+        /// <summary>Batch entry (-executeMethod): the full smoke, then the editor exits with 0 (pass) or 1.</summary>
+        public static void RunBatch() { SessionState.SetBool(ExitKey, true); Run(false); }
+        private const string ExitKey = Key + ".ExitEditor";
 
         private static void Run(bool onlyPreparation)
         {
@@ -88,6 +97,8 @@ namespace Noddsay.Nodleihi.Editor
             nextProgressAt = 0;
             passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
             crocClapsSeen = crocHoldsSeen = crocEscapesSeen = crocCrossInterference = crocHoldMismatches = crocHudMisses = 0; crocMaxHeldDrift = 0f; trackedCrocodile = null;
+            itemUsesSeen = itemCountersSeen = itemStrikesSeen = itemConsumeMismatches = wingsMovingFrames = itemLightningSeen = 0; TrackItems(null);
+            itemHintFrames = itemIconFrames = itemIconMisses = useGuideLeaks = 0;
             expectedHomeAmbient = RenderSettings.ambientSkyColor;
             stageLightingCaptured = false;
             SceneManager.activeSceneChanged -= CaptureStageLighting;
@@ -239,6 +250,8 @@ namespace Noddsay.Nodleihi.Editor
                                 Require(flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_" + slot).gameObject.activeSelf == !flow.revealHudAfterFirstStroke, "item slot follows the pre-stroke policy: " + team + "/" + slot);
                         for (int t = 0; t < 2; t++) startProgress[t] = Stage.Boat(t).Progress;
                         raceStartedAt = Time.time; nextStroke = Time.time; strokeIndex = 0; lossChecked = false; cycles = 0;
+                        Require(Stage.Items != null, "stage root references the item effects");
+                        TrackItems(Stage.Items); nextItemUse[0] = nextItemUse[1] = Time.time + 2f;
                         Next(); break;
                     case 8:
                         if (flow.Current == NodleihiPage.Result) { Next(); break; }
@@ -301,6 +314,14 @@ namespace Noddsay.Nodleihi.Editor
                             Check(Object.FindObjectsByType<CrocodileEncounter>(FindObjectsSortMode.None).Length == 1 && Object.FindObjectsByType<CrocodilePresenter>(FindObjectsSortMode.None).Length == 1, "one shared crocodile model in the stage");
                             Check(!Stage.Boat(0).IsCrocodileHeld && !Stage.Boat(1).IsCrocodileHeld && croc.State(0) != CrocodileTeamState.Held && croc.State(1) != CrocodileTeamState.Held, "no raft is held once the race is over");
                         }
+                        Check(itemUsesSeen > 0, "items were spent through the HUD slots and applied by the stage (" + itemUsesSeen + " uses, " + itemStrikesSeen + " hits)");
+                        Check(itemConsumeMismatches == 0, "every accepted use removed exactly one item from that team's inventory");
+                        Check(itemHintFrames > 0, "a pickup shows the use-motion (EAGLE) hint (" + itemHintFrames + " frames)");
+                        Check(useGuideLeaks == 0, "later use-motion requests are recognised without showing the guide (" + useGuideLeaks + " leaks)");
+                        Check(itemIconFrames > 0 && itemIconMisses == 0, "held items show their icons in the HUD slots (" + itemIconFrames + " frames, " + itemIconMisses + " misses)");
+                        Check(itemLightningSeen == 0 || itemCountersSeen > 0, "lightning hits were defended through the router (" + itemCountersSeen + " of " + itemLightningSeen + ")");
+                        Check(Stage.Items != null && !Stage.Items.IsLightningStruck(0) && !Stage.Items.IsLightningStruck(1), "no team stays struck once the race is over");
+                        Check(!Stage.Boat(0).IsWingsGranted && !Stage.Boat(1).IsWingsGranted && !Stage.Boat(0).IsDazed && !Stage.Boat(1).IsDazed, "wings and item stuns are cleared at the finish");
                         var stageObj = Object.FindObjectsByType<NodleihiVictoryStage>(FindObjectsSortMode.None).FirstOrDefault(v => v.isActiveAndEnabled);
                         Check(race.Winner < 0 || (stageObj && stageObj.WinnerTeam == race.Winner && stageObj.DancerCount == 2), "victory presentation shows the winning pair");
                         Require(Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Count(a => a.isActiveAndEnabled) == 1, "still one AudioListener at the result");
@@ -343,7 +364,9 @@ namespace Noddsay.Nodleihi.Editor
                 if (boat.HasFinished) continue;
                 var inventory = Stage.Inventory(team);
                 if (inventory != null && inventory.LastAwardedAt > raceStartedAt && inventory.LastAwardedAt > lastLog) pickupsSeen++;
+                ProbeItemHud(team, inventory);
                 if (Stage.Crocodile != null && DriveCrocodile(Stage.Crocodile, team, boat)) continue; // in the jaws: claps answer the requests, rowing must be ignored
+                if (DriveItems(team, boat, inventory)) continue; // struck by lightning: the defence answers the team request, rowing is refused
                 if (passage != null && passage.IsPassing(team))
                 {
                     for (int seat = 0; seat < 2; seat++)
@@ -405,11 +428,71 @@ namespace Noddsay.Nodleihi.Editor
             return true;
         }
 
+        /// <summary>Item HUD probe: the pickup hint of the guide overlay, silent use requests, and the slot icon of a held item.</summary>
+        private static void ProbeItemHud(int team, ItemInventory inventory)
+        {
+            if (inventory == null || flow.Current != NodleihiPage.Race) return;
+            var guide = flow.raceMotionGuide && team < flow.raceMotionGuide.teams.Length ? flow.raceMotionGuide.teams[team] : null;
+            bool eagle = guide && guide.HasPrompt && guide.Motion == MotionCode.Eagle;
+            float sinceAward = Time.time - inventory.LastAwardedAt;
+            var items = Stage.Items;
+            bool hint = flow.raceMotionGuide && flow.raceMotionGuide.IsShowingItemHint(team);
+            if (eagle && hint && inventory.LastAwardedAt > raceStartedAt) itemHintFrames++;
+            if (eagle && !hint && items != null && items.UseRequest(team) > 0) useGuideLeaks++;
+            if (inventory.Count == 0) return;
+            var icon = flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_0").transform.Find("Icon");
+            var image = icon ? icon.GetComponent<UnityEngine.UI.Image>() : null;
+            if (image && image.enabled && image.sprite != null) itemIconFrames++;
+            else if (sinceAward >= .2f) itemIconMisses++; // the HUD may refresh a frame after the award
+        }
+
+        /// <summary>Item autopilot: spends a held item through the real HUD slot, answers a lightning defence with the one team motion that hit asked for.</summary>
+        private static bool DriveItems(int team, KeyboardRowingBoat boat, ItemInventory inventory)
+        {
+            var items = Stage.Items;
+            if (items == null) return false;
+            if (boat.IsWingsActive && boat.Speed > 3f) wingsMovingFrames++;
+            if (items.IsLightningStruck(team))
+            {
+                if (items.LightningRequest(team) > 0 && Time.time >= nextItemUse[team])
+                {
+                    var code = items.LightningDefenceCode(team); // only the one motion this hit asked for defends
+                    Fake.Input.DetectGesture(team * 2 + 1, code); Fake.Input.DetectGesture(team * 2 + 2, code);
+                    nextItemUse[team] = Time.time + .45f;
+                }
+                Fake.Input.Stroke(team * 2 + 1, StrokeDirection.Forward); // must be refused while stunned
+                return true;
+            }
+            if (inventory == null || inventory.Count == 0 || inventory.IsRouletteRolling || Time.time < nextItemUse[team] || flow.Current != NodleihiPage.Race) return false;
+            var slot = flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_0");
+            if (!slot.gameObject.activeInHierarchy || !slot.interactable) return false;
+            countBeforeUse[team] = inventory.Count;
+            slot.onClick.Invoke();
+            nextItemUse[team] = Time.time + 1.5f;
+            return false;
+        }
+
+        private static void TrackItems(RaceItemEffects items)
+        {
+            if (trackedItems != null) { trackedItems.Used -= OnItemUsed; trackedItems.Struck -= OnItemStruck; trackedItems.Countered -= OnItemCountered; }
+            trackedItems = items;
+            if (trackedItems != null) { trackedItems.Used += OnItemUsed; trackedItems.Struck += OnItemStruck; trackedItems.Countered += OnItemCountered; }
+        }
+        private static void OnItemUsed(int team, RaceItemType item)
+        {
+            itemUsesSeen++;
+            var inventory = Stage ? Stage.Inventory(team) : null;
+            if (inventory == null || inventory.Count != countBeforeUse[team] - 1) itemConsumeMismatches++;
+        }
+        private static void OnItemStruck(int team, RaceItemType item) { itemStrikesSeen++; if (item == RaceItemType.LightningArrow) itemLightningSeen++; }
+        private static void OnItemCountered(int team) => itemCountersSeen++;
+
         private static string Progress(double now) => "state=" + state + " round=" + (round + 1)
             + " gameSeconds=" + (state == 8 ? Time.time - raceStartedAt : 0f).ToString("F1")
             + " editorSeconds=" + (now - stateAt).ToString("F1")
             + (flow && Stage ? " progress=" + Stage.Boat(0).Progress.ToString("F2") + "/" + Stage.Boat(1).Progress.ToString("F2") : "")
-            + (flow && Stage && Stage.Crocodile ? " croc=" + Stage.Crocodile.State(0) + "/" + Stage.Crocodile.State(1) + " claps=" + crocClapsSeen : "");
+            + (flow && Stage && Stage.Crocodile ? " croc=" + Stage.Crocodile.State(0) + "/" + Stage.Crocodile.State(1) + " claps=" + crocClapsSeen : "")
+            + " items=" + itemUsesSeen + "/" + itemStrikesSeen + "/" + itemCountersSeen;
 
         private static void Finish(string error)
         {
@@ -423,7 +506,11 @@ namespace Noddsay.Nodleihi.Editor
             if (error != null) sb.AppendLine("ERROR " + error);
             File.WriteAllText(ActiveReport, sb.ToString());
             if (error == null && failed.Count == 0) Debug.Log("[FlowSmoke] passed: " + passed.Count + " checks over " + round + " rounds"); else Debug.LogError("[FlowSmoke] failed: " + (error ?? failed.Count + " checks"));
-            EditorApplication.isPlaying = false;
+            TrackItems(null);
+            bool exit = SessionState.GetBool(ExitKey, false);
+            SessionState.EraseBool(ExitKey);
+            if (exit) EditorApplication.Exit(error == null && failed.Count == 0 ? 0 : 1);
+            else EditorApplication.isPlaying = false;
         }
     }
 }

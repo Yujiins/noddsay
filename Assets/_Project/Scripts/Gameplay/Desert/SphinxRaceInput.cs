@@ -14,6 +14,9 @@ namespace Noddsay.Desert
         private void OnEnable()
         {
             quiz = GetComponent<SphinxQuizEncounter>();
+            var keyboard = GetComponent<SphinxQuizKeyboardInput>();
+            if (!keyboard) keyboard = gameObject.AddComponent<SphinxQuizKeyboardInput>();
+            keyboard.enabled = true;
             quiz.AnswersRequested += Open;
             quiz.AnswersClosed += Close;
             if (router) router.GestureReceived += Answer;

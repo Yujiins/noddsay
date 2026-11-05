@@ -44,6 +44,8 @@ namespace Noddsay.Gameplay
         private readonly Transform[] feet = new Transform[2], toes = new Transform[2];
 
         public KeyboardRowingBoat.OarSide Side => side;
+        /// <summary>Head bone of the seated figure (null until a humanoid is bound); effects over the rower anchor here.</summary>
+        public Transform HeadBone => head;
         public bool HasPaddleGrip => paddleGrip != null && paddleGrip.IsValid;
         public float LeftHandGripError => HasPaddleGrip ? paddleGrip.LeftError : float.PositiveInfinity;
         public float RightHandGripError => HasPaddleGrip ? paddleGrip.RightError : float.PositiveInfinity;

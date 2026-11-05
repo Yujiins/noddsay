@@ -30,7 +30,7 @@ internal static class Program
     private static MotionRequest Request(int id, int slot = 1, Team team = Team.A, int ms = 3000) => new MotionRequest { requestId = id, playerSlot = slot, team = team, windowMs = ms, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } };
     private static int Main()
     {
-        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); CameraCrocodileChecks.Run(Check); }
+        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;
@@ -64,6 +64,49 @@ internal static class Program
         Check(c.State(5) == CrocodileTeamState.Idle && !c.Hold(-1) && !c.Hold(2) && c.Request(0, 7) == 0 && c.Accept(1, MotionCode.CrocClap, 9) == -1, "invalid teams, seats and slots are ignored");
         c.Required = 2; c.Hold(0); c.SetRequest(0, 0, 31); c.SetRequest(0, 1, 32);
         Check(c.Accept(31, MotionCode.CrocClap, 1) == 0 && c.Accept(32, MotionCode.CrocClap, 2) == 0 && c.IsComplete(0), "the required count is a tunable, not a constant");
+    }
+    private static void Stuns()
+    {
+        var s = new TimedStunSources(2);
+        const int siren = 0, arrow = 1;
+        Check(s.Count == 2 && s.Remaining(0) == 0 && !s.IsActive(siren, 0) && new TimedStunSources(0).Count == 1, "fresh stun sources: nothing runs, at least one source");
+        Check(s.Apply(siren, 3f) && s.IsActive(siren, 2.9f) && !s.IsActive(siren, 3f) && Math.Abs(s.Remaining(1f) - 2f) < 1e-5f, "a siren stun runs until its end time");
+        Check(!s.Apply(siren, 2f) && Math.Abs(s.RemainingOf(siren, 0) - 3f) < 1e-5f, "a shorter hit of the same source never cuts the longer one short");
+        Check(s.Apply(siren, 4f) && Math.Abs(s.RemainingOf(siren, 0) - 4f) < 1e-5f, "a longer hit extends the source");
+        Check(s.Apply(arrow, 10f) && Math.Abs(s.Remaining(0) - 10f) < 1e-5f && s.IsActive(siren, 3.5f) && s.IsActive(arrow, 9f), "a second source runs beside the first; the boat is stunned until the last one ends");
+        s.Clear(arrow);
+        Check(!s.IsActive(arrow, 0) && s.IsActive(siren, 3.5f) && Math.Abs(s.Remaining(0) - 4f) < 1e-5f, "clearing the arrow leaves the siren stun exactly as it was");
+        Check(!s.Apply(5, 1f) && !s.Apply(-1, 1f) && !s.IsActive(5, 0) && s.RemainingOf(7, 0) == 0 && !s.Apply(siren, float.NaN), "invalid sources and NaN are ignored");
+        Check(s.Apply(arrow, float.PositiveInfinity) && s.IsActive(arrow, 1e9f) && float.IsPositiveInfinity(s.Remaining(0)), "an open-ended hit (until released) is accepted");
+        s.ClearAll();
+        Check(s.Remaining(0) == 0 && !s.IsActive(siren, 0) && !s.IsActive(arrow, 0), "clear all ends every source");
+    }
+    private static void Lightning()
+    {
+        var allowed = new[] { MotionCode.Hula, MotionCode.Surprise, MotionCode.Patmat, MotionCode.Fusion, MotionCode.Tada };
+        var d = new LightningDefense();
+        Check(!d.IsStruck(0) && !d.IsStruck(1) && !d.AnyStruck && d.Request(0) == 0 && !d.NeedsRequest(0), "fresh defence: nobody struck, nothing requested");
+        Check(d.Strike(1) && !d.Strike(1) && d.IsStruck(1) && !d.IsStruck(0) && d.AnyStruck && d.NeedsRequest(1) && !d.NeedsRequest(0), "one arrow at a time strikes exactly one team");
+        d.SetRequest(0, 5);
+        Check(d.Request(0) == 0, "a team that is not struck never carries a request");
+        d.SetRequest(1, 21);
+        Check(d.Request(1) == 21 && !d.NeedsRequest(1), "the pending team request is remembered");
+        Check(d.Accept(21, MotionCode.Hula, 0, Team.A, allowed) == -1 && d.Request(1) == 21, "the other team cannot answer the request");
+        Check(d.Accept(21, MotionCode.Hula, 3, Team.B, allowed) == -1 && d.Request(1) == 21, "a single-seat result is not the team result");
+        Check(d.Accept(21, MotionCode.Bow, 0, Team.B, allowed) == -1 && d.Request(1) == 21, "a motion outside the allowed defences does not count");
+        Check(d.Accept(22, MotionCode.Hula, 0, Team.B, allowed) == -1 && d.Accept(0, MotionCode.Hula, 0, Team.B, allowed) == -1, "unknown or empty request ids never count");
+        Check(d.Accept(21, MotionCode.Hula, 0, Team.B, null) == -1 && d.Request(1) == 21, "no allowed list means nothing is accepted");
+        Check(d.Accept(21, MotionCode.Fusion, 0, Team.B, allowed) == 1 && d.Request(1) == 0 && d.IsStruck(1), "any allowed team motion answers the request once; the caller releases the team");
+        Check(d.Accept(21, MotionCode.Fusion, 0, Team.B, allowed) == -1, "a duplicate result for a consumed request is ignored");
+        Check(d.Release(1) && !d.IsStruck(1) && !d.Release(1), "release frees the team exactly once");
+        d.Strike(0); d.SetRequest(0, 31);
+        Check(d.Expire(31, out int team) && team == 0 && d.NeedsRequest(0) && !d.Expire(31, out _), "an expired request frees the slot for a new request exactly once");
+        d.SetRequest(0, 32);
+        Check(d.Accept(32, MotionCode.Tada, 0, Team.A, allowed) == 0 && d.Accept(32, MotionCode.Tada, 0, Team.A, allowed) == -1, "the new request is answered once");
+        d.Strike(1); d.SetRequest(1, 40);
+        d.ResetAll();
+        Check(!d.AnyStruck && d.Request(0) == 0 && d.Request(1) == 0 && !d.Expire(40, out _), "reset clears every hit and request");
+        Check(!d.Strike(-1) && !d.Strike(2) && !d.IsStruck(5) && !d.Release(3), "invalid teams are ignored");
     }
     private static void DevGestureRouting()
     {

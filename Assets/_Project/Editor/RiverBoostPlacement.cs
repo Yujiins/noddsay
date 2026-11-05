@@ -26,6 +26,8 @@ namespace Noddsay.Editor
             public int Count;
             public float Distance, Offset;
             public bool Red;
+            // Lane directions of this source, left to right (a row's pattern or one tile's letter).
+            public string Pattern;
         }
 
         public static void Normalize()
@@ -41,7 +43,7 @@ namespace Noddsay.Editor
                 var profile = row.Settings != null ? row.Settings : settings;
                 profile.Validate();
                 candidates.Add(new Candidate { Source = row.transform, Row = row, Settings = profile, Position = row.transform.position, Count = row.Lanes.Length,
-                    Distance = p.Distance, Offset = p.SignedOffset, Red = row.StartsWithRed });
+                    Distance = p.Distance, Offset = p.SignedOffset, Red = row.StartsWithRed, Pattern = row.Pattern });
             }
             foreach (var pad in Object.FindObjectsByType<RiverBoostPad>())
             {
@@ -50,7 +52,7 @@ namespace Noddsay.Editor
                 var profile = pad.Settings != null ? pad.Settings : settings;
                 profile.Validate();
                 candidates.Add(new Candidate { Source = pad.transform, Settings = profile, Position = pad.transform.position, Count = 1,
-                    Distance = p.Distance, Offset = p.SignedOffset, Red = pad.IsReverse });
+                    Distance = p.Distance, Offset = p.SignedOffset, Red = pad.IsReverse, Pattern = pad.IsReverse ? "R" : "Y" });
             }
             var groups = new List<List<Candidate>>();
             foreach (var candidate in candidates.OrderBy(c => c.Distance))
@@ -103,6 +105,8 @@ namespace Noddsay.Editor
                 Undo.SetTransformParent(row.transform, parent, "Group boost areas");
                 Undo.RecordObject(row, "Configure boost area");
                 row.Configure(first.Red, profile);
+                // Keep every authored lane direction (merged sources in lateral order) so re-arranging never restores the alternating layout.
+                row.SetLanePattern(group.Count == 1 ? group[0].Pattern : string.Concat(group.OrderBy(c => c.Offset).Select(c => c.Pattern)));
                 var tile = AssetDatabase.LoadAssetAtPath<GameObject>(RiverBoostSetup.PrefabPath);
                 while (row.Lanes.Length < count)
                 {
@@ -145,6 +149,15 @@ namespace Noddsay.Editor
             }
             while (row.Lanes.Length > count) Undo.DestroyObjectImmediate(row.Lanes.Last().gameObject);
             Arrange(row, true);
+        }
+
+        /// <summary>Sets a row's lane directions (one Y/R letter per lane), adds or removes lanes to match, and fits it to the river again.</summary>
+        public static void ApplyLanePattern(RiverBoostRow row, string pattern)
+        {
+            if (string.IsNullOrEmpty(pattern)) throw new ArgumentException("A lane pattern needs at least one lane.", nameof(pattern));
+            Undo.RecordObject(row, "Set boost lane pattern");
+            row.SetLanePattern(pattern);
+            SetLaneCount(row, pattern.Length);
         }
 
         private static float ResolvePlacement(int count, ref float distance, float desired, RiverBoostSettings settings)
@@ -271,10 +284,12 @@ namespace Noddsay.Editor
                 row.Settings.Validate();
                 float minimum = float.PositiveInfinity, maximum = float.NegativeInfinity, bank = float.PositiveInfinity;
                 var pads = row.Lanes;
+                if (row.LanePattern.Length != 0 && row.LanePattern.Length != pads.Length)
+                    throw new InvalidOperationException(row.name + ": lane pattern " + row.LanePattern + " does not match " + pads.Length + " lanes.");
                 for (int lane = 0; lane < pads.Length; lane++)
                 {
                     var pad = pads[lane];
-                    bool reverse = (lane % 2 == 0) == row.StartsWithRed;
+                    bool reverse = row.IsReverseLane(lane);
                     if (pad.IsReverse != reverse || pad.name != RiverBoostRow.LaneName(lane, reverse))
                         throw new InvalidOperationException(row.name + ": inconsistent lane name or direction.");
                     float x = (lane - (pads.Length - 1) * .5f) * (row.TileSize + row.Gap);
