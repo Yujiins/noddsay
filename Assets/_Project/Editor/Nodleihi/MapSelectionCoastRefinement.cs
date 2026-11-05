@@ -17,6 +17,28 @@ namespace Noddsay.Nodleihi.Editor
         private const float DistanceRange = 14;
         private static readonly Vector4 Bounds = new Vector4(-70, -55, 160, 180);
 
+        /// <summary>Refresh water after moving scenery, without regenerating any terrain or materials.</summary>
+        public static void RefreshDistances(MapDioramaRig rig)
+        {
+            if (!rig) throw new ArgumentNullException(nameof(rig));
+            if (Application.isPlaying) throw new InvalidOperationException("Stop Play before authoring coastlines.");
+            var terrain = rig.GetComponentsInChildren<MeshFilter>(true)
+                .Where(f => f.sharedMesh && IsGround(f.name) && ActiveUnderRoot(f.transform,rig.transform)).ToArray();
+            Texture2D coast = BakeCoast(rig.transform,terrain);
+            var ocean = rig.transform.Find("Horizon ocean");
+            if (!ocean) throw new InvalidOperationException("Horizon ocean is missing.");
+            var material = ocean.GetComponent<Renderer>().sharedMaterial;
+            material.SetTexture("_CoastMap",coast);
+            EditorUtility.SetDirty(material);
+        }
+
+        private static bool ActiveUnderRoot(Transform node,Transform root)
+        {
+            for (var item=node; item && item!=root; item=item.parent)
+                if (!item.gameObject.activeSelf) return false;
+            return true;
+        }
+
         public static void Apply(MapDioramaRig rig)
         {
             if (!rig) throw new ArgumentNullException(nameof(rig));

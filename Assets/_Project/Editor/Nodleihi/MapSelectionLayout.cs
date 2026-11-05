@@ -196,7 +196,7 @@ namespace Noddsay.Nodleihi.Editor
                 camera.aspect = aspect;
                 camera.transform.SetPositionAndRotation(rig.overview.position, rig.overview.rotation);
                 var seaPlane = new Plane(rig.transform.up, rig.transform.TransformPoint(Vector3.zero));
-                PlaceSupport(rig, group, camera, seaPlane, "Near shore • cropped by overview", new Vector2(.84f, .16f));
+                PlaceSupport(rig, group, camera, seaPlane, "Near shore • cropped by overview", new Vector2(.62f, .70f));
                 PlaceSupport(rig, group, camera, seaPlane, "Palm sandbar", new Vector2(.48f, .20f));
                 PlaceSupport(rig, group, camera, seaPlane, "Eastern sandstone shoal", new Vector2(.92f, .34f));
                 PlaceSupport(rig, group, camera, seaPlane, "Western headland", new Vector2(.40f, .65f));

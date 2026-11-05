@@ -48,8 +48,8 @@ namespace Noddsay.Nodleihi.Editor
             Prop(templates, "CGM_ENV_GRD_rock4", right, new Vector3(1.4f, .25f, -.1f), 1.5f, 130);
             Prop(templates, "SM_Env_Rock_04", right, new Vector3(-2.0f, .05f, -1.0f), .75f, 120);
 
-            // A cropped coast anchors the bottom-right corner without placing scenery in front of a landmark.
-            Transform foreground = Islet(surround, "Near shore • cropped by overview", new Vector2(17, -26), new Vector2(10.8f, 5.0f), 1.4f, 1.1f, green, shallows);
+            // Keep this supporting coastline in the distant sea behind the two destinations.
+            Transform foreground = Islet(surround, "Near shore • cropped by overview", new Vector2(5, 83), new Vector2(10.8f, 5.0f), 1.4f, 1.1f, green, shallows);
             Prop(templates, "SM_Env_Rock_03", foreground, new Vector3(-5.8f, .15f, 1.1f), 1.3f, 35);
             Prop(templates, "SM_Env_Tree_Palm_04", foreground, new Vector3(-2.8f, .95f, -.7f), 5.0f, -60);
             Prop(templates, "SM_Env_Bush_Tropical_02", foreground, new Vector3(-4.6f, .65f, -.2f), 1.6f, 20);
