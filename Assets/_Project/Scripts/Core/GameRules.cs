@@ -31,7 +31,7 @@ namespace Noddsay.Core
         [Tooltip("A team still rowing but not moving for this long is asked for the escape X.")]
         [SerializeField, Min(0.5f)] private float stuckSecondsBeforeEscapePrompt = 2.5f;
         [Tooltip("Window of the escape request; rowing of that team is suppressed only during this window.")]
-        [SerializeField, Min(1f)] private float escapePromptWindowSeconds = 4f;
+        [SerializeField, Min(1f)] private float escapePromptWindowSeconds = 6f;
 
         [Header("Synchronized rowing combo")]
         [SerializeField, Min(1)] private int comboCapacity = 10;
