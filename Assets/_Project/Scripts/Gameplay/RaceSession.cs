@@ -321,7 +321,7 @@ namespace Noddsay.Gameplay
         {
             var body = boat.Body;
             if (held && !body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
-            body.isKinematic = held;
+            body.isKinematic = held || boat.CourseMotor != null;
             boat.enabled = !held;
         }
     }
