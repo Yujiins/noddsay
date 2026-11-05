@@ -95,7 +95,7 @@ namespace Noddsay.Nodleihi.Editor
                         Click(NodleihiPage.Character, "Map");
                         Assert(flow.Current == NodleihiPage.Map && flow.frontendSettings.launcher.gameObject.activeSelf, "settings survives map navigation");
                         var map = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
-                        if (map) map.cards[0].onClick.Invoke();
+                        if (map) { map.cards[0].onClick.Invoke(); map.Tick(2); }
                         else Click(NodleihiPage.Map, "River");
                         Next(); break;
                     case 4:

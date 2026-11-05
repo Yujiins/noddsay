@@ -23,9 +23,13 @@ namespace Noddsay.Motion
         // 웹캠이 느리면 해상도를 낮춘다: Logitech C920은 Unity에서 1280×720을 압축 안 된 형식으로 받아 10 fps뿐이고 800×448부터 30 fps(2026-11-04 측정).
         // 첫 장면부터 3초 동안 15 fps가 안 나오면 다음 단계로 다시 연다(켤 때마다 다시 잰다, 저장하지 않음). 노트북 내장 카메라는 1280×720 30 fps.
         // (느린 형식은 10 fps, 정상은 27~31 fps. 켜진 직후 노출을 맞추는 동안 잠깐 느려서 20 fps로 보면 800×448에서도 내려갔다.)
-        // 장면 수는 게임 Update에서 세므로 게임이 느린 동안(초당 25번 미만, 에디터 멈칫 · 화면 저장 등)은 재지 않고 다시 센다.
+        // 장면 수는 게임 Update에서 세므로(게임 장면 하나에 새 카메라 장면은 하나까지만 보임) 15 fps가 안 나왔어도 다음 때는 결론을 내지 않고 다시 센다:
+        //   게임이 0.25초 넘게 멈칫한 장면이 있었다(에디터 멈칫 · 화면 저장 등, 그동안 들어온 장면을 못 셈).
+        //   게임 장면 5번 중 4번 넘게 새 카메라 장면이 있었다(게임이 카메라보다 느려 장면을 다 못 셌을 수 있음).
+        // 예전에는 게임이 초당 25번 미만이면 무조건 다시 셌는데, 1280×720 인식 때문에 게임이 초당 17번으로 느려진 C920(10 fps)을
+        // 끝까지 못 낮췄다(2026-11-05 4인 경기). 그때 카메라 장면은 게임 장면의 57%, 0.25초 넘는 틈이 있었던 3초 구간은 14%.
         static readonly Vector2Int[] k_Fallback = { new(800, 448), new(640, 360) };
-        const float k_MinCameraFps = 15f, k_FpsCheckSeconds = 3f, k_MinGameFps = 25f;
+        const float k_MinCameraFps = 15f, k_FpsCheckSeconds = 3f, k_MaxStallSeconds = 0.25f, k_MaxCamShare = 0.8f;
 
         CameraMotionCore m_Core;
         PoseTracker4 m_Tracker;
@@ -37,7 +41,7 @@ namespace Noddsay.Motion
         float m_LogFlushAt;
         readonly double[] m_Redetect = new double[4];
         const double k_RedetectMs = 1000; // 뒷사람 · 앉은 사람으로 걸러진 칸은 1초마다 사람을 다시 찾는다(추적기는 한 번 잡은 사람을 놓칠 때까지 따라가서)
-        float m_OpenedAt;
+        float m_OpenedAt, m_LongestFrame;
         bool m_SpeedChecked;
 
         CameraMotionCore Core => m_Core ??= new CameraMotionCore(RowingModel.FromJson(rowingModel.text), Now);
@@ -147,6 +151,7 @@ namespace Noddsay.Motion
             m_Cam.Play();
             m_OpenedAt = Time.unscaledTime;
             m_CamFrames = m_GameFrames = 0;
+            m_LongestFrame = 0;
             m_SpeedChecked = false;
         }
 
@@ -156,14 +161,15 @@ namespace Noddsay.Motion
             if (m_SpeedChecked) return;
             var elapsed = Time.unscaledTime - m_OpenedAt;
             if (elapsed < k_FpsCheckSeconds) return;
-            if (m_GameFrames / elapsed < k_MinGameFps)
+            var fps = m_CamFrames / elapsed;
+            if (fps < k_MinCameraFps && (m_LongestFrame > k_MaxStallSeconds || m_CamFrames > m_GameFrames * k_MaxCamShare))
             {
-                m_OpenedAt = Time.unscaledTime; // 게임이 느려 웹캠 장면을 다 못 셌다: 처음부터 다시 잰다
+                m_OpenedAt = Time.unscaledTime; // 게임 때문에 웹캠 장면을 다 못 셌을 수 있다: 처음부터 다시 잰다
                 m_CamFrames = m_GameFrames = 0;
+                m_LongestFrame = 0;
                 return;
             }
             m_SpeedChecked = true;
-            var fps = m_CamFrames / elapsed;
             if (fps >= k_MinCameraFps || m_Level >= k_Fallback.Length) return;
             UnityEngine.Debug.Log($"CameraMotionSource: {m_Cam.deviceName} {m_Cam.width}×{m_Cam.height} {fps:0} fps라 {k_Fallback[m_Level].x}×{k_Fallback[m_Level].y}로 다시 열어요");
             m_Level++;
@@ -182,9 +188,13 @@ namespace Noddsay.Motion
         void Update()
         {
             if (m_Tracker == null || m_Cam == null) return;
-            if (m_CamFrames > 0) m_GameFrames++;
+            if (m_CamFrames > 0)
+            {
+                m_GameFrames++;
+                m_LongestFrame = Mathf.Max(m_LongestFrame, Time.unscaledDeltaTime);
+            }
             if (!m_Cam.isPlaying || !m_Cam.didUpdateThisFrame || m_Cam.width < 100) return;
-            if (m_CamFrames++ == 0) { m_OpenedAt = Time.unscaledTime; m_GameFrames = 0; } // 첫 장면부터 잰다(웹캠이 켜지는 시간은 빼고)
+            if (m_CamFrames++ == 0) { m_OpenedAt = Time.unscaledTime; m_GameFrames = 0; m_LongestFrame = 0; } // 첫 장면부터 잰다(웹캠이 켜지는 시간은 빼고)
             CheckCameraSpeed();
             if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
             var t = Now(); // 이 장면을 받은 시각

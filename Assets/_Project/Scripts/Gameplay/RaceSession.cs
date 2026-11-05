@@ -71,6 +71,8 @@ namespace Noddsay.Gameplay
 
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
+        /// <summary>The shared rules asset of this race (null in a bare stage).</summary>
+        public GameRules Rules => rules;
         public bool IsRacing => State == RaceState.Racing;
         /// <summary>Latched after either boat accepts its first stroke in this race; preparation and recognition do not count.</summary>
         public bool HasAppliedStroke { get; private set; }
@@ -294,7 +296,7 @@ namespace Noddsay.Gameplay
             if (escapeRequests[team] > 0) return; // waiting for the gesture or the window to expire
             if (!wedged || Time.time - stuckSince[team] < promptAfter || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
             int id = router.AllocateRequestId();
-            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 4f) * 1000f);
+            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 6f) * 1000f);
             bool accepted = router.Request(new MotionRequest { requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { MotionCode.EscapeX }, windowMs = window });
             if (accepted) { escapeRequests[team] = id; Notice?.Invoke(team, "배가 걸렸어요 · 둘이 함께 X!"); }
             else escapeRetryAt[team] = Time.time + 1f;
@@ -333,7 +335,7 @@ namespace Noddsay.Gameplay
         {
             var body = boat.Body;
             if (held && !body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
-            body.isKinematic = held;
+            body.isKinematic = held || boat.CourseMotor != null;
             boat.enabled = !held;
         }
     }

@@ -99,13 +99,20 @@ namespace Noddsay.Editor
             }
             var root = rootGo.GetComponent<RaceStageRoot>() ?? Undo.AddComponent<RaceStageRoot>(rootGo);
             var race = rootGo.GetComponent<RaceSession>() ?? Undo.AddComponent<RaceSession>(rootGo);
+            var items = rootGo.GetComponent<RaceItemEffects>() ?? Undo.AddComponent<RaceItemEffects>(rootGo);
             var crocodile = roots.SelectMany(o => o.GetComponentsInChildren<CrocodileEncounter>(true)).FirstOrDefault();
             root.Configure(boats, follows, router, driver[0], rig.GetComponent<VisionLowLogPassage>(), rig.GetComponent<VisionCameraFeed>(), view,
-                rig.GetComponent<VisionInputHud>(), rig.GetComponent<FakeMotionSource>(), rig.GetComponent<CameraMotionSource>(), race, crocodile);
+                rig.GetComponent<VisionInputHud>(), rig.GetComponent<FakeMotionSource>(), rig.GetComponent<CameraMotionSource>(), race, crocodile, items);
+            var rules = AssetDatabase.LoadAssetAtPath<GameRules>(RulesPath);
             var so = new SerializedObject(race);
             so.FindProperty("stage").objectReferenceValue = root;
-            so.FindProperty("rules").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GameRules>(RulesPath);
+            so.FindProperty("rules").objectReferenceValue = rules;
             so.ApplyModifiedPropertiesWithoutUndo();
+            var iso = new SerializedObject(items);
+            iso.FindProperty("stage").objectReferenceValue = root;
+            iso.FindProperty("rules").objectReferenceValue = rules;
+            iso.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(items);
             if (crocodile != null)
             {
                 var cso = new SerializedObject(crocodile);
@@ -117,7 +124,7 @@ namespace Noddsay.Editor
             EditorSceneManager.MarkSceneDirty(scene);
             string camera = rig.GetComponent<CameraMotionSource>() ? "camera module present" : "no camera module component";
             string croc = crocodile ? "crocodile@" + crocodile.RouteDistance.ToString("0.0") + "m" : "no crocodile";
-            return "STAGE_ROOT_READY " + scene.path + ": boats=" + boats[0].name + " | " + boats[1].name + "; cameras=" + cameras[0].name + " | " + cameras[1].name + "; " + camera + "; " + croc + "; complete=" + root.IsComplete;
+            return "STAGE_ROOT_READY " + scene.path + ": boats=" + boats[0].name + " | " + boats[1].name + "; cameras=" + cameras[0].name + " | " + cameras[1].name + "; " + camera + "; " + croc + "; items=" + (root.Items != null) + "; complete=" + root.IsComplete;
         }
 
         /// <summary>

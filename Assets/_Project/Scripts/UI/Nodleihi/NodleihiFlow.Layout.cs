@@ -16,6 +16,8 @@ namespace Noddsay.Nodleihi
         public TMP_FontAsset bodyFont, titleFont;
         public Sprite menuBackground, titleBackground, gameLogo, teamLogo;
         public Sprite soundOnIcon, soundOffIcon, settingsIcon;
+        [Tooltip("Race HUD item slot icons (Art/UI/Items).")]
+        public Sprite wingsItemIcon, sirenItemIcon, lightningArrowItemIcon;
         public NodleihiCharacter[] characters;
         public GameObject sharedVictoryTrophy;
         [Tooltip("Race raft prefab whose hull and paddles the title/result presentations copy (no physics). The stage scene owns the real rafts.")]
@@ -429,7 +431,7 @@ namespace Noddsay.Nodleihi
             Button(p, "Home", "선택으로", 930, 642, 300, 58);
         }
 
-        private void BuildTeamPolaroid(RectTransform parent,int team,float x,float y)
+        private void BuildTeamPolaroid(Transform parent,int team,float x,float y)
         {
             Panel(parent,"Photo shadow "+team,x+4,y+6,266,330,new Color(.05f,.14f,.18f,.18f),3);
             var paper=Panel(parent,"TeamPhoto"+team,x,y,266,330,Hex("FFFEF8"),2).rectTransform;
