@@ -30,13 +30,15 @@ class SignupEmailVerification {
     private final TransactionTemplate tx;
     private final AuthInput input;
     private final SignupMailer mail;
+    private final EmailDailyQuota quota;
     private final Clock clock;
     private final byte[] secret;
 
-    SignupEmailVerification(JdbcTemplate db, PlatformTransactionManager manager, AuthInput input, SignupMailer mail,
+    SignupEmailVerification(JdbcTemplate db, PlatformTransactionManager manager, AuthInput input, SignupMailer mail, EmailDailyQuota quota,
             Clock clock, @Value("${app.auth.signup.code-key:}") String secret) {
         this.db = db; this.tx = new TransactionTemplate(manager); this.input = input;
         this.mail = mail; this.clock = clock; this.secret = secret.getBytes(StandardCharsets.UTF_8);
+        this.quota = quota;
     }
 
     record Proof(String signupToken, Instant expiresAt) {
@@ -45,6 +47,7 @@ class SignupEmailVerification {
 
     void send(String address) {
         String email = input.email(address);
+        mail.requireConfigured();
         // Reserve the attempt before SMTP I/O so concurrent sends cannot race and a slow SMTP
         // server never holds a pooled DB connection. Failed sends still count towards the limit.
         var delivery = tx.execute(status -> {
@@ -59,7 +62,10 @@ class SignupEmailVerification {
                     INSERT INTO noddsay.signup_email_verifications(email,last_sent_at,window_start,send_count,code_mac)
                     VALUES (?,?,?,1,?) ON CONFLICT (email) DO NOTHING
                     """, email, Timestamp.from(now), Timestamp.from(now), candidate.mac);
-            if (inserted == 1) return candidate;
+            if (inserted == 1) {
+                quota.reserve();
+                return candidate;
+            }
             var row = db.queryForObject("""
                     SELECT last_sent_at,window_start,send_count,code_mac FROM noddsay.signup_email_verifications
                     WHERE email=? FOR UPDATE
@@ -69,6 +75,7 @@ class SignupEmailVerification {
             Instant windowEnd = row.start.plus(SEND_WINDOW);
             if (!newWindow && row.count >= MAX_SENDS && windowEnd.isAfter(retry)) retry = windowEnd;
             if (now.isBefore(retry)) throw limited(Duration.between(now, retry));
+            quota.reserve();
             while (candidate.mac.equals(row.mac)) candidate = newCode(email);
             db.update("""
                     UPDATE noddsay.signup_email_verifications SET last_sent_at=?,window_start=?,send_count=?,

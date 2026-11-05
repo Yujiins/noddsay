@@ -18,9 +18,13 @@ class SignupMailer {
         this.senders = senders; this.host = host; this.from = from;
     }
 
+    void requireConfigured() {
+        if (senders.getIfAvailable() == null || host.isBlank() || from.isBlank()) throw unavailable();
+    }
+
     void send(String email, String code) {
-        var sender = senders.getIfAvailable();
-        if (sender == null || host.isBlank() || from.isBlank()) throw unavailable();
+        requireConfigured();
+        var sender = senders.getObject();
         var message = new SimpleMailMessage();
         message.setFrom(from); message.setTo(email);
         message.setSubject("노디세이 회원가입 인증번호");
