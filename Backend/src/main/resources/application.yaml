@@ -58,6 +58,9 @@ app:
       from: ${SMTP_FROM:}
       code-key: ${SIGNUP_CODE_KEY:}
     web:
+      read-requests-per-minute: ${WEB_READ_REQUESTS_PER_MINUTE:120}
+      read-ip-requests-per-minute: ${WEB_READ_IP_REQUESTS_PER_MINUTE:3000}
+      unverified-requests-per-minute: ${WEB_UNVERIFIED_REQUESTS_PER_MINUTE:120}
       origin: ${WEB_ORIGIN:https://noddsay.example.com}
       secure-cookie: ${WEB_SECURE_COOKIE:true}
       google-client-id: ${GOOGLE_WEB_CLIENT_ID:}
@@ -67,7 +70,9 @@ app:
       client-secret: ${GOOGLE_CLIENT_SECRET:}
     access-ttl: ${AUTH_ACCESS_TTL:PT15M}
     refresh-ttl: ${AUTH_REFRESH_TTL:P7D}
-    requests-per-minute: ${AUTH_REQUESTS_PER_MINUTE:60}
+    requests-per-minute: ${AUTH_REQUESTS_PER_MINUTE:600}
+    subject-requests-per-minute: ${AUTH_SUBJECT_REQUESTS_PER_MINUTE:60}
+    login-failures-per-minute: ${AUTH_LOGIN_FAILURES_PER_MINUTE:10}
 
 server:
   forward-headers-strategy: native

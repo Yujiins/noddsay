@@ -49,9 +49,17 @@ class PasswordResetRateLimitIntegrationIT {
             assertThat(limited.statusCode()).isEqualTo(429);
             assertThat(mapper.readTree(limited.body()).get("code").asText()).isEqualTo("RATE_LIMITED");
             assertThat(limited.headers().firstValue("Retry-After")).contains("50");
-            // A different auth route shares the exhausted IP budget, while another IP still works.
+            // An exhausted verified session cannot bypass its individual budget by changing IP.
             assertThat(call("/auth/login",Map.of(),null,null,"203.0.113.216").statusCode()).isEqualTo(429);
-            assertThat(call("/web/auth/password-resets",Map.of("email",missing),cookie,csrf,"203.0.113.217").statusCode()).isEqualTo(404);
+            assertThat(call("/web/auth/password-resets",Map.of("email",missing),cookie,csrf,"203.0.113.217").statusCode()).isEqualTo(429);
+            var other=call("/web/auth/session",null,null,null,"203.0.113.217");
+            String otherCookie=other.headers().firstValue("Set-Cookie").orElseThrow().split(";",2)[0];
+            String otherCsrf=mapper.readTree(other.body()).get("csrfToken").asText();
+            try {
+                assertThat(call("/web/auth/password-resets",Map.of("email",missing),otherCookie,otherCsrf,"203.0.113.217").statusCode()).isEqualTo(404);
+            } finally {
+                db.update("DELETE FROM noddsay.web_sessions WHERE token_hash=?",AuthTokens.hash(otherCookie.split("=",2)[1]));
+            }
             clock.now=clock.now.plusSeconds(50);
             assertThat(call("/web/auth/password-resets",Map.of("email",missing),cookie,csrf,"203.0.113.216").statusCode()).isEqualTo(404);
             assertThat(db.queryForObject("SELECT count(*) FROM noddsay.password_reset_requests WHERE email IN (?,?,?)",Integer.class,missing,google,disabled)).isZero();

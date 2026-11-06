@@ -17,6 +17,7 @@ public class AuthService {
     private final AuthRepository repository;
     private final AuthInput input;
     private final SignupEmailVerification signup;
+    private final LoginFailureLimiter loginFailures;
     private final PasswordEncoder passwords;
     private final TransactionTemplate transactions;
     private final Clock clock;
@@ -25,7 +26,7 @@ public class AuthService {
     private final String dummyHash;
 
     public AuthService(AuthRepository repository, AuthInput input, PasswordEncoder passwords,
-            PlatformTransactionManager transactionManager, Clock clock, SignupEmailVerification signup,
+            PlatformTransactionManager transactionManager, Clock clock, SignupEmailVerification signup, LoginFailureLimiter loginFailures,
             @Value("${app.auth.access-ttl:PT15M}") Duration accessTtl,
             @Value("${app.auth.refresh-ttl:P7D}") Duration refreshTtl) {
         if (accessTtl.isNegative() || accessTtl.isZero() || refreshTtl.compareTo(accessTtl) < 0) {
@@ -34,6 +35,7 @@ public class AuthService {
         this.repository = repository;
         this.input = input;
         this.signup = signup;
+        this.loginFailures = loginFailures;
         this.passwords = passwords;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -61,6 +63,16 @@ public class AuthService {
     public AuthDtos.AuthSession login(AuthDtos.LoginRequest request) {
         String email = input.email(request.email());
         String password = AuthInput.password(request.password());
+        try (var attempt = loginFailures.begin(email)) {
+            try { return loginValidated(email, password); }
+            catch (ApiException error) {
+                if ("INVALID_CREDENTIALS".equals(error.code())) attempt.failed();
+                throw error;
+            }
+        }
+    }
+
+    private AuthDtos.AuthSession loginValidated(String email, String password) {
         var account = repository.accountByEmail(email);
         // Run the same expensive password check even when the email does not exist.
         boolean matches = passwords.matches(password, account.map(AuthRepository.Account::passwordHash).orElse(dummyHash));
