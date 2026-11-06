@@ -262,7 +262,7 @@ namespace Noddsay.Nodleihi.Editor
             feedback.disabledForeground = NodleihiUi.Hex("7D8992");
             feedback.disabledFace = Color.white;
         }
-        private static Material MutedButtonMaterial()
+        internal static Material MutedButtonMaterial()
         {
             const string path="Assets/_Project/Art/UI/Nodleihi/CharacterSelection/MutedButton.mat";
             var material=AssetDatabase.LoadAssetAtPath<Material>(path);
