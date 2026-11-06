@@ -30,6 +30,8 @@ namespace Noddsay.Motion
         public event Action<VisionPlayerState, RowState> RowStateChanged;
         public event Action<VisionPlayerState> TrackingChanged;
         public event Action<GestureEvent> GestureReceived;
+        /// <summary>Both rowers of a team showed the escape X without a request (sources implementing ITeamEscapeSource).</summary>
+        public event Action<Team> TeamEscapeReceived;
         public event Action<int> RequestExpired;
         public event Action SourceChanged;
         /// <summary>
@@ -65,6 +67,7 @@ namespace Noddsay.Motion
                 Source.RowStateChanged -= OnRow;
                 Source.TrackingChanged -= OnTracking;
                 Source.GestureDetected -= OnGesture;
+                if (Source is ITeamEscapeSource oldEscape) oldEscape.TeamEscapeDetected -= OnTeamEscape;
                 CancelAll();
                 Source.SetRound(RoundState.End);
             }
@@ -76,6 +79,7 @@ namespace Noddsay.Motion
                 Source.RowStateChanged += OnRow;
                 Source.TrackingChanged += OnTracking;
                 Source.GestureDetected += OnGesture;
+                if (Source is ITeamEscapeSource newEscape) newEscape.TeamEscapeDetected += OnTeamEscape;
                 Source.SetRound(Round);
                 PollTracking();
             }
@@ -195,6 +199,10 @@ namespace Noddsay.Motion
             if (e.playerSlot != r.playerSlot || (r.playerSlot == 0 && e.team != r.team) || Array.IndexOf(r.motionCodes, e.motionCode) < 0) return;
             Cancel(e.requestId);
             GestureReceived?.Invoke(e);
+        }
+        private void OnTeamEscape(Team team)
+        {
+            if (Round == RoundState.Start && Enum.IsDefined(typeof(Team), team)) TeamEscapeReceived?.Invoke(team);
         }
         public void ReportApplied(int player, AppliedInput input, bool held) { if (player >= 0 && player < 4) Players[player].SetApplied(input, held, clock()); }
         public AppliedInput DisplayedInput(VisionPlayerState p) => p.DisplayedInput(clock(), StrokeDisplaySeconds);

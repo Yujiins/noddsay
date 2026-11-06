@@ -6,7 +6,7 @@ namespace Noddsay.Motion
 {
     /// <summary>Keyboard event source, not camera recognition. Replace the router reference with CameraMotionSource later.</summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-100)]
-    public sealed class FakeMotionSource : MonoBehaviour, IMotionSource
+    public sealed class FakeMotionSource : MonoBehaviour, IMotionSource, ITeamEscapeSource
     {
         [SerializeField] private bool trackAllOnEnable = true;
         [SerializeField] private MotionKeyboardBindings keyboardBindings;
@@ -25,6 +25,7 @@ namespace Noddsay.Motion
         public event Action<RowStateEvent> RowStateChanged { add => Input.RowStateChanged += value; remove => Input.RowStateChanged -= value; }
         public event Action<GestureEvent> GestureDetected { add => Input.GestureDetected += value; remove => Input.GestureDetected -= value; }
         public event Action<TrackingEvent> TrackingChanged { add => Input.TrackingChanged += value; remove => Input.TrackingChanged -= value; }
+        public event Action<Team> TeamEscapeDetected { add => Input.TeamEscapeDetected += value; remove => Input.TeamEscapeDetected -= value; }
         public MotionStatus Status => Input.Status;
         public TrackingState GetTracking(int slot) => Input.GetTracking(slot);
         public void Request(MotionRequest request) => Input.Request(request);

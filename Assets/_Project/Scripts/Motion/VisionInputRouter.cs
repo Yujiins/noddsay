@@ -30,6 +30,8 @@ namespace Noddsay.Motion
         public event Action<VisionPlayerState> TrackingChanged { add => Core.TrackingChanged += value; remove => Core.TrackingChanged -= value; }
         public event Action<GestureEvent> GestureReceived { add => Core.GestureReceived += value; remove => Core.GestureReceived -= value; }
         public event Action<int> RequestExpired { add => Core.RequestExpired += value; remove => Core.RequestExpired -= value; }
+        /// <summary>Both rowers of a team showed the escape X; no request needed (S15P31A206-220).</summary>
+        public event Action<Team> TeamEscapeReceived { add => Core.TeamEscapeReceived += value; remove => Core.TeamEscapeReceived -= value; }
         /// <summary>Pending motion prompts changed; the UI reads a snapshot without owning inference requests.</summary>
         public event Action RequestsChanged { add => Core.RequestsChanged += value; remove => Core.RequestsChanged -= value; }
         private void OnEnable() => Core.SetRound(initialRoundState);
