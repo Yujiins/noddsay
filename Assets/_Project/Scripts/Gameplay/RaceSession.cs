@@ -237,6 +237,7 @@ namespace Noddsay.Gameplay
                 if (finishTimes[team] < 0f && boat.HasFinished)
                 {
                     finishTimes[team] = elapsed;
+                    GameAudio.Play("Finish");
                     CancelEscapePrompt(team);
                     Notice?.Invoke(team, "도착!");
                 }

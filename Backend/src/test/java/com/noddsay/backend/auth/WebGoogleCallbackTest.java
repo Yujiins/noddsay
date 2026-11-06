@@ -13,9 +13,10 @@ import static org.mockito.Mockito.*;
 class WebGoogleCallbackTest {
     private final WebAuthPolicy policy = new WebAuthPolicy("https://game.example", true);
 
-    @Test void rateLimitedCallbackRedirectsButSessionApiStillReturnsJson() throws Exception {
+    @Test void rateLimitedCallbackRedirectsButSessionReadDoesNotUseAuthBudget() throws Exception {
         var limiter = new AuthRateLimiter(Clock.fixed(Instant.parse("2026-11-04T01:00:10Z"), ZoneOffset.UTC), 1);
-        var filter = new WebAuthFilter(mock(WebSessionService.class), policy, new ApiErrorWriter(new JsonMapper()), limiter);
+        var filter = new WebAuthFilter(mock(WebSessionService.class), policy, new ApiErrorWriter(new JsonMapper()), limiter,
+                new WebRequestLimits(Clock.systemUTC(), 60, 120, 3000, 120));
         assertThat(limiter.allow("127.0.0.1")).isTrue();
         var callback = request("google/callback");
         callback.setQueryString("state=private-state&code=private-code&returnUrl=https://evil.example");
@@ -30,10 +31,12 @@ class WebGoogleCallbackTest {
         assertThat(chain.getRequest()).isNull();
 
         var session = new MockHttpServletResponse();
-        filter.doFilter(request("session"), session, new MockFilterChain());
-        assertThat(session.getStatus()).isEqualTo(429);
+        var sessionChain = new MockFilterChain();
+        filter.doFilter(request("session"), session, sessionChain);
+        assertThat(session.getStatus()).isEqualTo(200);
+        assertThat(sessionChain.getRequest()).isNotNull();
         assertThat(session.getHeader("Location")).isNull();
-        assertThat(session.getContentAsString()).contains("RATE_LIMITED");
+        assertThat(session.getHeader("Retry-After")).isNull();
     }
 
     @Test void databaseAndTransactionFailureRedirectWithoutLeakingDetails() {

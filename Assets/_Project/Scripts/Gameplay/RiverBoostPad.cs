@@ -63,7 +63,8 @@ namespace Noddsay.Gameplay
             if (!ContainsHull(body.position)) { occupants.Remove(boat); return; }
             float water = TropicalRiverCourse.Project(body.position).SurfaceHeight;
             if (Mathf.Abs(body.position.y - water) > .75f) return;
-            if (!occupants.Contains(boat) && boat.TryStartRiverBoost(IsReverse, TargetSpeed, Duration, HeadingFollowRate)) occupants.Add(boat);
+            if (!occupants.Contains(boat) && boat.TryStartRiverBoost(IsReverse, TargetSpeed, Duration, HeadingFollowRate))
+            { occupants.Add(boat); GameAudio.Play("Boost"); }
         }
 
         private bool ContainsHull(Vector3 position)

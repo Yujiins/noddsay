@@ -24,7 +24,7 @@ namespace Noddsay.Nodleihi
         [Min(.1f)] public float zoomDuration = 1.15f;
         [Min(.1f)] public float dissolveDuration = .35f;
         // Authored logo bounds, measured in the two 1280 x 720 movies (top-left coordinates).
-        public Rect openingLogo = new Rect(1092, 550, 172, 89);
+        public Rect openingLogo = new Rect(1067, 541, 182, 94);
         public Rect titleLogo = new Rect(410, 30, 475, 238);
         public bool IsPlaying { get; private set; }
         public bool HasPlayed { get; private set; }
@@ -38,6 +38,7 @@ namespace Noddsay.Nodleihi
         private bool ended, failed, skipped, wasInteractable, wasBlocking, titleWasEnabled;
         private Image shade;
         private GameObject previousSelection;
+        private static readonly Vector2 LogoReferenceSize = new Vector2(1280, 720);
         private static readonly int Progress = Shader.PropertyToID("_Progress");
 
         public void Play()
@@ -60,7 +61,10 @@ namespace Noddsay.Nodleihi
             videoMaterial = new Material(zoomMaterial);
             videoMaterial.SetFloat("_Mode", 1);
             videoMaterial.SetFloat("_EraseLogo", 0);
-            videoMaterial.SetVector("_LogoRect", new Vector4(1080f / 1280, 68f / 720, 1276f / 1280, 185f / 720));
+            // Pad the measured outline for the shader feather, then flip Y into video UVs.
+            var eraseMin = new Vector2(openingLogo.xMin - 12, LogoReferenceSize.y - openingLogo.yMax - 13) / LogoReferenceSize;
+            var eraseMax = new Vector2(openingLogo.xMax + 12, LogoReferenceSize.y - openingLogo.yMin + 15) / LogoReferenceSize;
+            videoMaterial.SetVector("_LogoRect", new Vector4(eraseMin.x, eraseMin.y, eraseMax.x, eraseMax.y));
             surface.material = videoMaterial; surface.texture = poster; surface.enabled = true;
             shade = overlay.GetComponent<Image>(); shade.enabled = true;
             whiteReveal.material = material; whiteReveal.color = Color.white;
@@ -147,7 +151,7 @@ namespace Noddsay.Nodleihi
         private void SetLogo(Rect bounds)
         {
             var parent = (RectTransform)movingLogo.transform.parent;
-            Vector2 scale = parent.rect.size / new Vector2(1280, 720);
+            Vector2 scale = parent.rect.size / LogoReferenceSize;
             movingLogo.rectTransform.anchoredPosition = new Vector2(bounds.center.x * scale.x, -bounds.center.y * scale.y);
             movingLogo.rectTransform.sizeDelta = bounds.size * scale;
         }

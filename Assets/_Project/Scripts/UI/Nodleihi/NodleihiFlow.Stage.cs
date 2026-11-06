@@ -364,8 +364,11 @@ namespace Noddsay.Nodleihi
         }
         private void CancelCountdown()
         {
+            bool cancelledMidway = countdownRoutine != null;
             if (countdownRoutine != null) StopCoroutine(countdownRoutine);
             countdownRoutine = null; countdown = false;
+            // A completed countdown clears its routine before BeginRace, so Navigate(Race) lands here and keeps the start beep.
+            if (cancelledMidway || !RaceRunning) GameAudio.Stop("Countdown");
             if (raceStartSignal) raceStartSignal.Hide();
             if (pages != null && pages.Length > (int)NodleihiPage.Camera && pages[(int)NodleihiPage.Camera])
                 Set(NodleihiPage.Camera, "Countdown", "");
@@ -380,6 +383,8 @@ namespace Noddsay.Nodleihi
                 if (!CanStartRace) { CancelCountdown(); Notify("출발 준비 상태가 바뀌어 카운트다운을 멈췄어요."); yield break; }
                 Set(NodleihiPage.Camera, "Countdown", remaining.ToString());
                 if (raceStartSignal) raceStartSignal.ShowStep(remaining);
+                // One clip for the whole start: its beeps fall on the three lights (1 s apart) and the start.
+                if (remaining == 3) GameAudio.Play("Countdown");
                 yield return new WaitForSecondsRealtime(step);
             }
             if (!IsCurrent(version)) yield break;
@@ -555,6 +560,7 @@ namespace Noddsay.Nodleihi
             if(smileShutter)smileShutter.Stop();
             if (river && river.IsLoaded) river.SetSplit(false);
             int winner = Match.winnerTeam;
+            if (winner >= 0) GameAudio.Play("Victory");
             Set(NodleihiPage.Result, "Winner/Team", winner < 0 ? "기록 없음" : Match.GetTeamName(winner));
             Set(NodleihiPage.Result, "Winner/Time", winner < 0 ? "완주한 팀이 없어요" : "완주 " + NodleihiSession.TimeText(Match.finishTimes[winner]));
             for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {Match.GetTeamName(t)}     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }

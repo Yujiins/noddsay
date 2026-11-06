@@ -41,6 +41,12 @@ const response = await fetch('/api/v1/web/auth/login', {
 if (response.ok) session = await response.json();
 ```
 
+## 공유 IP의 요청 제한 — S15P31A206-217
+
+`/web/auth/session`과 `/web/game-launches/{id}`의 GET은 인증 POST 한도를 소모하지 않는다. 웹 POST·Google 콜백은 검증된 계정/익명 세션별 60회/분, 일반 조회는 120회/분이며 별도 IP 상한(인증 600·조회 3,000)도 적용한다. 같은 계정의 여러 브라우저는 개인 한도를 공유하지만 게임 실행 요청의 브라우저 소유권은 유지된다. 유효한 세션 없는 GET에는 IP당 120회/분을 적용한다.
+
+쿠키를 재사용하고 실행 완료·취소·만료 시 폴링을 멈춘다. 429 `RATE_LIMITED`는 `Retry-After`만큼 대기하며, 새 세션 생성/로그인 재시도로 우회하지 않는다. Google 콜백은 기존 303 오류 안내를 유지한다. 운영 설정·정책·50명 동시 검증은 [공유 IP 요청 제한](request-limits.md)을 따른다.
+
 ## Google 콜백 오류 — S15P31A206-204
 
 브라우저가 방문하는 `GET /api/v1/web/auth/google/callback`에만 실패 리다이렉트를 적용한다. Google 시작·가입·연결과 이메일 로그인 등 일반 API는 기존 JSON 상태 코드·ApiError 계약을 유지한다. 시작 단계의 `GOOGLE_WEB_NOT_CONFIGURED`도 JSON 503이다.

@@ -23,7 +23,8 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors, AuthService auth,
-            AuthRateLimiter limiter, WebSessionService webSessions, WebAuthPolicy webPolicy) throws Exception {
+            AuthRateLimiter limiter, WebSessionService webSessions, WebAuthPolicy webPolicy,
+            com.noddsay.backend.auth.WebRequestLimits webLimits) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -34,7 +35,7 @@ public class SecurityConfiguration {
                 .addFilterBefore(new BearerAuthenticationFilter(auth, errors), AnonymousAuthenticationFilter.class)
                 .addFilterBefore(new com.noddsay.backend.game.RetiredGameApiFilter(errors), BearerAuthenticationFilter.class)
                 .addFilterBefore(new AuthRequestFilter(limiter, errors), BearerAuthenticationFilter.class)
-                .addFilterAfter(new WebAuthFilter(webSessions, webPolicy, errors, limiter), AuthRequestFilter.class)
+                .addFilterAfter(new WebAuthFilter(webSessions, webPolicy, errors, limiter, webLimits), AuthRequestFilter.class)
                 .addFilterAfter(new com.noddsay.backend.game.GameRequestFilter(errors), BearerAuthenticationFilter.class)
                 .authorizeHttpRequests(access -> access
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
