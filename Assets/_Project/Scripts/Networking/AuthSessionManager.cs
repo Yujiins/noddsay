@@ -126,6 +126,16 @@ namespace Noddsay.Networking
         public Task<T> SendContentAsync<T>(string method, string path, Func<System.Net.Http.HttpContent> content, CancellationToken cancellation = default)
             => SendAuthorizedAsync((access, ct) => api.SendContentAsync<T>(method, path, content, access, cancellation: ct), cancellation);
 
+        // Capture the owner and bearer atomically: a queued play must never use another account's token.
+        public Task<T> SendForUserAsync<T>(string userId,string method,string path,object body,CancellationToken cancellation=default)
+        {
+            lock(sync)
+            {
+                if(current?.user?.userId!=userId) throw Required();
+                return SendAsync<T>(method,path,body,cancellation:cancellation);
+            }
+        }
+
         private string CurrentAccess(out long version)
         {
             lock (sync) { version = identityVersion; return current?.accessToken; }

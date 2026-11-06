@@ -71,6 +71,7 @@ namespace Noddsay.Gameplay
 
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
+        public GameplayLogRecorder Telemetry { get; private set; }
         /// <summary>The shared rules asset of this race (null in a bare stage).</summary>
         public GameRules Rules => rules;
         public bool IsRacing => State == RaceState.Racing;
@@ -98,6 +99,7 @@ namespace Noddsay.Gameplay
         private void Awake()
         {
             if (stage == null) stage = GetComponent<RaceStageRoot>();
+            Telemetry = GetComponent<GameplayLogRecorder>() ?? gameObject.AddComponent<GameplayLogRecorder>();
             ApplyEmergencyRules();
         }
 
@@ -184,6 +186,7 @@ namespace Noddsay.Gameplay
             startedAt = Time.time;
             HasAppliedStroke = false;
             State = RaceState.Racing;
+            Telemetry.Begin(this);
             if (stage.CameraSource) stage.CameraSource.BeginRace(); // 카메라: 웃음 하이라이트 담기 · 인식 요약 시작(카메라 입력일 때만)
             return true;
         }
@@ -192,6 +195,7 @@ namespace Noddsay.Gameplay
         public void Abort()
         {
             if (State == RaceState.Idle) return;
+            if (State == RaceState.Racing) Telemetry.Finish("ABORTED");
             if (stage.CameraSource) stage.CameraSource.AbortRace(); // 카메라: 하이라이트 버림 · 인식 요약은 그만둔 경기로
             frozenElapsed = State == RaceState.Racing ? Time.time - startedAt : 0f;
             Hold();
@@ -249,6 +253,7 @@ namespace Noddsay.Gameplay
         {
             frozenElapsed = elapsed;
             State = RaceState.Finished;
+            Telemetry.Finish(finishTimes[0]>=0f && finishTimes[1]>=0f ? "COMPLETED" : TimeLimitSeconds>0f && elapsed>=TimeLimitSeconds ? "TIME_LIMIT" : "GRACE_TIMEOUT");
             CancelEscapePrompts();
             if (stage.Driver != null) stage.Driver.StrokesEnabled = false;
             for (int team = 0; team < VisionPlayerState.TeamCount; team++)

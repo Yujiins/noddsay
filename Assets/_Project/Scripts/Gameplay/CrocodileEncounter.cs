@@ -163,6 +163,7 @@ namespace Noddsay.Gameplay
         {
             if (!challenge.Hold(team)) return;
             boat.SetCrocodileHeld(true);
+            GameplayLogRecorder.Touch(boat,transform,"OBSTACLE","crocodile");
             SetPassThrough(team, false);
             holds[team]++;
             for (int seat = 0; seat < CrocodileChallenge.SeatsPerTeam; seat++) retryAt[team, seat] = 0f;
