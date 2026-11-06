@@ -73,7 +73,7 @@ int VideoTeam(int page) => HasVideo(0) ? page : 1;    // 1팀 영상이 없으�
 - **메모리**: 경기 중 최근 8초 + 팀마다 후보 6개, 약 60MB 이하.
 - **부담**: 웃음 점수 한 번 약 2ms(장면마다 한 명씩 돌아가며), 장면 담기는 GPU 비동기 읽기 + 별도 스레드 JPG 압축.
 - **Windows 전용 저장**: MP4 저장은 Windows 내장 Media Foundation을 쓴다(이 게임은 Windows PC용). 다른 OS에서는 `done(null)`.
-- `RaceSession`은 카메라 쪽에서 한 줄씩 더했다(출발 → `BeginHighlight`, 끝 → `EndHighlight`, 그만둠 → `CancelHighlight`). 라운드 신호(`SetRound`)는 준비 중에도 `Start`라 경기 구간을 따로 알린다.
+- `RaceSession`은 카메라 쪽에서 한 줄씩 더했다(출발 → `BeginRace`, 끝 → `EndRace`, 그만둠 → `AbortRace` — 하이라이트와 카메라 진단 요약을 같이 처리). 라운드 신호(`SetRound`)는 준비 중에도 `Start`라 경기 구간을 따로 알린다.
 
 ## 5. 확인한 것 · 남은 것
 
