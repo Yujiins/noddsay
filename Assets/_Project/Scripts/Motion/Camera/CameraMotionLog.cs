@@ -1,7 +1,7 @@
 // 카메라 인식 기록. 같은 줄 형식으로 두 가지를 쓴다(관절 좌표나 영상은 남기지 않고 판정에 쓴 값만).
 //   개발용(에디터 · 개발 빌드): 카메라 모듈이 켜질 때마다 파일 하나를 열어 꺼질 때까지.
 //          에디터: 프로젝트 Logs/camera/camera-날짜-시각.csv (Logs는 git 제외), 빌드: Application.persistentDataPath/camera-logs/.
-//   경기용(진단 수집을 켰을 때만, 출시 빌드 포함): 경기 출발 ~ 끝 한 파일. 첫 줄 #meta {"schema":1,"eventId":…}(서버 camera-logs schema 1),
+//   경기용(로그인한 계정이 있으면 늘, 출시 빌드 포함): 경기 출발 ~ 끝 한 파일. 첫 줄 #meta {"schema":1,"eventId":…}(서버 camera-logs schema 1),
 //          둘째 줄 헤더, t = 경기 출발부터 초. 끝나면 CameraLogUploader가 gzip으로 서버에 보낸다(docs/api/camera-logs.md).
 // 시각은 Stopwatch로 잰다(에디터에서 플레이를 끌 때 Time.realtimeSinceStartup이 되돌아가 마지막 줄이 음수로 찍히던 문제).
 // 줄 종류(두 번째 칸):

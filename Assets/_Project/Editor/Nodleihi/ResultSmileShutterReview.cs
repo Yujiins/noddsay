@@ -106,7 +106,7 @@ namespace Noddsay.Nodleihi.Editor
                     case 3:
                         if (!export.IsCompleted) return;
                         CheckExport(".mp4");
-                        Check(Path.GetDirectoryName(export.Result) == HighlightSaver.FolderPath, "MP4 saved by AI API to Videos/noddsay");
+                        Check(Path.GetDirectoryName(export.Result) == HighlightSaver.FolderPath, "MP4 saved by AI API to the Downloads folder");
                         Check(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(export.Result), 4, 4) == "ftyp", "saved highlight is an MP4 container");
                         SetHighlights(new Highlight[2]); flow.Match.winnerTeam = 1;
                         flow.Navigate(NodleihiPage.Result);
