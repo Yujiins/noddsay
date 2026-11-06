@@ -14,6 +14,18 @@ namespace Noddsay.Nodleihi.UI
         private bool maximum;
         private float glowVisibility;
         public float GlowVisibility => glowVisibility;
+        /// <summary>Stable body and shadow bounds; the animated MAX halo is decorative.</summary>
+        public Rect LayoutBounds
+        {
+            get
+            {
+                var rect = rectTransform.rect;
+                if (shape != Shape.ComboRing) return rect;
+                float outer = Mathf.Min(rect.width, rect.height) * .46f;
+                return Rect.MinMaxRect(rect.center.x - outer - 3, rect.center.y - outer - 6,
+                    rect.center.x + outer + 3, rect.center.y + outer + 2);
+            }
+        }
         public void Present(int count, int total, bool max)
         {
             total = Mathf.Max(1, total);

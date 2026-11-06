@@ -10,6 +10,17 @@ namespace Noddsay.Nodleihi.UI
         public RaceActionStyle style;
         public float RecoveryProgress { get; private set; } = 1;
         public bool CoolingDown { get; private set; }
+        /// <summary>Stable medallion and shadow bounds, excluding the ready-state halo.</summary>
+        public Rect LayoutBounds
+        {
+            get
+            {
+                var rect = rectTransform.rect;
+                float radius = Mathf.Min(rect.width, rect.height) * .42f;
+                return Rect.MinMaxRect(rect.center.x - radius - 1, rect.center.y - radius - 3,
+                    rect.center.x + radius + 1, rect.center.y + radius);
+            }
+        }
         private bool available = true;
         private float readyFlash, phase;
 

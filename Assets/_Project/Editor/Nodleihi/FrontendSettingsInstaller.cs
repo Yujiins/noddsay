@@ -19,7 +19,6 @@ namespace Noddsay.Nodleihi.Editor
             var root = PrefabUtility.LoadPrefabContents(RootPath);
             try { Configure(root.GetComponent<NodleihiFlow>()); PrefabUtility.SaveAsPrefabAsset(root, RootPath); }
             finally { PrefabUtility.UnloadPrefabContents(root); }
-            AssetDatabase.SaveAssets();
         }
         public static void Configure(NodleihiFlow flow)
         {
@@ -32,6 +31,8 @@ namespace Noddsay.Nodleihi.Editor
                 ConfigureLauncher(flow, flow.frontendSettings);
                 var subtitle = flow.frontendSettings.modal.transform.Find("SettingsBoard/Subtitle");
                 if (subtitle) subtitle.GetComponent<TMP_Text>().text = "게임 환경을 설정하세요";
+                FrontendSettingsLayoutInstaller.Configure(flow);
+                FrontendSettingsSkin.Apply(flow.frontendSettings);
                 return;
             }
             var view = flow.gameObject.AddComponent<FrontendSettingsView>();
@@ -58,6 +59,8 @@ namespace Noddsay.Nodleihi.Editor
             view.cameraHint = Text(board, "CameraHint", "웹캠 · 노트북 내장카메라", 40, 342, 540, 30, 14);
             view.quit = Button(board, "QuitGame", "게임 종료", 170, 391, 280, 58);
             view.quit.GetComponentInChildren<TMP_Text>().color = Hex("B82D24");
+            FrontendSettingsLayoutInstaller.Configure(flow);
+            FrontendSettingsSkin.Apply(view);
             view.SetPage(NodleihiPage.Title);
             EditorUtility.SetDirty(flow); EditorUtility.SetDirty(view);
         }
@@ -91,7 +94,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             var button = (RectTransform)view.launcher.transform;
             button.anchorMin = button.anchorMax = button.pivot = Vector2.one;
-            button.anchoredPosition = new Vector2(-18, -20);
+            if (view.layoutSettings) button.anchoredPosition = -view.layoutSettings.menuInset;
         }
 
         private static void StyleLauncher(Button button)
@@ -157,15 +160,15 @@ namespace Noddsay.Nodleihi.Editor
             EditorUtility.SetDirty(feedback);
         }
 
-        private static void ConfigureRaceHeader(NodleihiFlow flow, FrontendSettingsView view)
+        public static void ConfigureRaceHeader(NodleihiFlow flow, FrontendSettingsView view)
         {
-            // Reserve the existing round launcher's space; keep layout authored in the prefab.
-            var rank = flow.pages[(int)NodleihiPage.Race].transform.Find("Rank1") as RectTransform;
+            var race = flow.pages[(int)NodleihiPage.Race].transform;
+            view.raceProgress = (RectTransform)race.Find("Progress");
+            var rank = race.Find("Rank1") as RectTransform;
             if (!rank) return;
-            var button = (RectTransform)view.launcher.transform;
-            const float gap = 20;
             rank.anchorMin = rank.anchorMax = rank.pivot = Vector2.one;
-            rank.anchoredPosition = new Vector2(button.anchoredPosition.x - button.rect.width - gap, rank.anchoredPosition.y);
+            rank.anchoredPosition = new Vector2(-20, rank.anchoredPosition.y);
+            EditorUtility.SetDirty(view);
         }
     }
 }

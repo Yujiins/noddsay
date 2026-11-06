@@ -75,7 +75,7 @@ namespace Noddsay.Nodleihi
             Check(Count == "", label + ": no stale countdown");
             Held(label);
         }
-        private IEnumerator LossAt(RaceIntroPhase phase)
+        private IEnumerator ContinueAfterLossAt(RaceIntroPhase phase)
         {
             Confirm();
             yield return Until(() => flow.RaceIntro.Phase == phase, "reached " + phase);
@@ -83,7 +83,11 @@ namespace Noddsay.Nodleihi
             if (phase != RaceIntroPhase.Ready) Check(Count == "", "no countdown during " + phase);
             Fake.Input.SetTracking(2, TrackingState.Lost);
             yield return null; yield return null;
-            Front("loss during " + phase);
+            Check(flow.RaceIntro.Phase != RaceIntroPhase.WaitingForRecognition,
+                "completed verification survives tracking loss during " + phase);
+            flow.Navigate(NodleihiPage.Tutorial);
+            flow.Navigate(NodleihiPage.Camera);
+            Front("new preparation resets verification after " + phase);
             Fake.Input.SetTracking(2, TrackingState.Tracked);
             yield return null;
         }
@@ -91,6 +95,7 @@ namespace Noddsay.Nodleihi
         {
             StartCoroutine(Watchdog());
             yield return Until(() => (flow = FindFirstObjectByType<NodleihiFlow>()) != null, "Frontend loaded");
+            yield return Until(() => !(flow.GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }), "opening finishes before frontend interaction");
             yield return null;
             AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
             Check(flow.frontendSettings && flow.frontendSettings.launcher.gameObject.activeInHierarchy, "shared settings available on title");
@@ -105,15 +110,15 @@ namespace Noddsay.Nodleihi
             for (int step = 0; step < 4; step++) flow.NextTutorial();
             yield return null;
             Check(flow.raceIntroSettings && flow.RaceIntro, "serialized intro profile connected");
-            Check(!flow.frontendSettings.launcher.gameObject.activeSelf, "shared settings hidden during recognition and intro");
+            Check(flow.frontendSettings.launcher.gameObject.activeSelf, "shared settings available during recognition and intro");
             Check(flow.pages[(int)NodleihiPage.Camera].GetComponentsInChildren<CameraPlayerDivider>(true).Length == Stage.TeamCount,
                 "develop camera player dividers retained alongside intro");
             Front("initial recognition");
             CheckRelativeFraming();
             Check(FindObjectsByType<AudioListener>().Count(a => a.isActiveAndEnabled) == 1, "one AudioListener");
-            yield return LossAt(RaceIntroPhase.Orbiting);
-            yield return LossAt(RaceIntroPhase.Splitting);
-            yield return LossAt(RaceIntroPhase.Ready);
+            yield return ContinueAfterLossAt(RaceIntroPhase.Orbiting);
+            yield return ContinueAfterLossAt(RaceIntroPhase.Splitting);
+            yield return ContinueAfterLossAt(RaceIntroPhase.Ready);
 
             Confirm();
             yield return Until(() => Count == "3", "automatic countdown after split");

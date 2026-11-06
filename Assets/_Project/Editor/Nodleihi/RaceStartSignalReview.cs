@@ -24,7 +24,7 @@ namespace Noddsay.Nodleihi.Editor
         public const string DirectoryPath = "Artifacts/RaceStartSignal";
         public const string Report = DirectoryPath + "/review.txt";
         private const string Key = "Noddsay.RaceStartSignalReview";
-        private static bool active, raceObserved;
+        private static bool active, raceObserved, introTrackingLost;
         private static int step, tutorial, observedVisual;
         private static double entered, visualEntered, raceObservedAt;
         private static float raceStartElapsed;
@@ -56,7 +56,7 @@ namespace Noddsay.Nodleihi.Editor
             if (change == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(Key, false))
             {
                 SessionState.SetBool(Key, false);
-                active = true; raceObserved = false; step = tutorial = 0; observedVisual = int.MinValue; flow = null; signal = null;
+                active = true; raceObserved = introTrackingLost = false; step = tutorial = 0; observedVisual = int.MinValue; flow = null; signal = null;
                 entered = EditorApplication.timeSinceStartup;
                 observedIntro = RaceIntroPhase.Inactive; wavedTeams = 0;
                 EditorApplication.update -= Tick;
@@ -134,6 +134,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (elapsed > 90) throw new TimeoutException("step " + step);
                 if (!flow) flow = Object.FindFirstObjectByType<NodleihiFlow>();
                 if (!flow || !flow.isActiveAndEnabled) return;
+                if (flow.GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }) return;
                 switch (step)
                 {
                     case 0:
@@ -175,7 +176,7 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(flow.Current == NodleihiPage.Tutorial, "tutorial " + (tutorial + 1) + " entered");
                         Assert(Fake && Stage.IsKeyboardInput, "existing fake motion source drives preparation");
                         Assert(!signal.IsVisible, "start signal stays hidden during tutorial " + (tutorial + 1));
-                        for (int p = 0; p < 4; p++) Click(NodleihiPage.Tutorial, "Mark" + p);
+                        Assert(flow.tutorialPresentation.next.interactable, "tutorial advances without player gestures");
                         Next(); break;
                     case 3:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
@@ -190,28 +191,28 @@ namespace Noddsay.Nodleihi.Editor
                         Click(NodleihiPage.Camera, "CheckPractice");
                         Next(); break;
                     case 5:
+                        if (!introTrackingLost && flow.RaceIntro.Phase != RaceIntroPhase.WaitingForRecognition)
+                        {
+                            Fake.Input.SetTracking(2, TrackingState.Lost);
+                            introTrackingLost = true;
+                        }
                         ObserveGreeting();
                         if (!signal.IsVisible || signal.Remaining != 3) return;
+                        Assert(introTrackingLost && !flow.Router.IsRecognized(flow.Router.Player(1)),
+                            "completed verification advances through the entire intro despite tracking loss");
                         Assert(wavedTeams == 3, "both team close-ups visibly wave before the orbit and countdown");
                         CheckStep(3);
-                        Fake.Input.SetTracking(2, TrackingState.Lost);
                         Next(); break;
                     case 6:
-                        if (elapsed < .1 || signal.IsVisible) return;
-                        Assert(flow.Current == NodleihiPage.Camera && !flow.RaceRunning,
-                            "tracking loss cancels countdown without starting the race");
-                        Assert(flow.RaceIntro.Phase == RaceIntroPhase.WaitingForRecognition,
-                            "tracking loss returns to front recognition");
-                        Assert(!signal.IsShowingStart, "tracking loss never displays START");
-                        Held("tracking loss");
-                        Fake.Input.SetTracking(2, TrackingState.Tracked);
+                        if (signal.Remaining != 2) return;
+                        CheckStep(2);
+                        Assert(!flow.Router.IsRecognized(flow.Router.Player(1)),
+                            "countdown advances without another gesture or restored tracking");
                         Next(); break;
                     case 7:
-                        if (!flow.Find<Button>(NodleihiPage.Camera, "CheckPractice").interactable) return;
-                        Click(NodleihiPage.Camera, "CheckPractice");
+                        Fake.Input.SetTracking(2, TrackingState.Tracked);
                         Next(); break;
                     case 8:
-                        if (!signal.IsVisible || signal.Remaining != 3) return;
                         flow.Navigate(NodleihiPage.Tutorial);
                         Assert(!signal.IsVisible, "back navigation clears the signal immediately");
                         Assert(Stage.Follow(0).enabled && Stage.Follow(1).enabled, "back navigation returns camera ownership");
@@ -227,7 +228,9 @@ namespace Noddsay.Nodleihi.Editor
                     case 10:
                         if (!signal.IsVisible || signal.Remaining != 3) return;
                         if (!VisualSettled(3, signal.style.enterSeconds + .04f)) return;
-                        CheckStep(3); Capture("countdown-3"); Next(); break;
+                        CheckStep(3); Capture("countdown-3");
+                        for (int player = 1; player <= 4; player++) Fake.Input.SetTracking(player, TrackingState.Lost);
+                        Next(); break;
                     case 11:
                         if (signal.Remaining != 2) return;
                         CheckStep(2); Next(); break;
@@ -246,6 +249,8 @@ namespace Noddsay.Nodleihi.Editor
                         if (EditorApplication.timeSinceStartup - raceObservedAt < Mathf.Max(.35f, signal.style.exitSeconds + .1f)) return;
                         Assert(flow.Current == NodleihiPage.Race && Stage.Race.State == RaceState.Racing,
                             "countdown begins the actual race");
+                        Assert(flow.Router.Players.All(player => !flow.Router.IsRecognized(player)),
+                            "race starts from completed checks with no further gestures even when all players lose tracking");
                         Assert(flow.raceStartSignal == signal && signal.IsVisible && signal.IsShowingStart,
                             "the shared START presentation survives Camera-to-Race navigation");
                         Assert(!signal.housing.gameObject.activeSelf && signal.housingGroup.alpha == 0,

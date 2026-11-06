@@ -13,13 +13,14 @@ namespace Noddsay.Nodleihi.UI
         private bool lastMax;
         public void Present(int count,int capacity,bool maximum)
         {
-            if (!style || !ring || !valueLabel || !caption) return;
+            if (!style || !ring || !valueLabel) return;
             ring.Present(count,capacity,maximum);
             if(lastCount==count && lastCapacity==capacity && lastMax==maximum) return;
             lastCount=count; lastCapacity=capacity; lastMax=maximum;
-            valueLabel.text=maximum ? style.maxValue : string.Format(style.countFormat,count,capacity);
+            valueLabel.text=maximum ? style.maxValue : style.syncValue;
+            valueLabel.fontSize=maximum ? 27 : 22;
             valueLabel.color=maximum ? style.ink : style.cream;
-            caption.text=maximum ? style.maxCaption : style.comboCaption;
+            if (caption) caption.gameObject.SetActive(false);
         }
     }
 }

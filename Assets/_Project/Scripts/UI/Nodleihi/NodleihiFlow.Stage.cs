@@ -62,8 +62,7 @@ namespace Noddsay.Nodleihi
             if (!seated) Notify("일부 캐릭터를 뗏목에 태우지 못했어요. 선택을 확인해 주세요.");
             SubscribeStage();
             stageReady = true;
-            if (Current == NodleihiPage.Tutorial) RequestTutorialMotions();
-            else if (Current == NodleihiPage.Camera) { BeginCameraIntro(); RequestReadyPoses(); }
+            if (Current == NodleihiPage.Camera) { BeginCameraIntro(); RequestReadyPoses(); }
             RefreshStageState(); RefreshCameraFeeds(); UpdateInputMode();
         }
         private void SubscribeStage()
@@ -73,7 +72,6 @@ namespace Noddsay.Nodleihi
             if (subscribedRouter != null)
             {
                 subscribedRouter.GestureReceived += OnGesture; subscribedRouter.RequestExpired += OnRequestExpired;
-                subscribedRouter.RowStateChanged += OnRowState; subscribedRouter.StrokeReceived += OnStrokeEvent;
             }
             if (subscribedRace != null) { subscribedRace.Finished += OnRaceFinished; subscribedRace.Notice += OnRaceNotice; }
             subscribedCrocodile = Stage ? Stage.Crocodile : null;
@@ -91,7 +89,6 @@ namespace Noddsay.Nodleihi
             if (subscribedRouter != null)
             {
                 subscribedRouter.GestureReceived -= OnGesture; subscribedRouter.RequestExpired -= OnRequestExpired;
-                subscribedRouter.RowStateChanged -= OnRowState; subscribedRouter.StrokeReceived -= OnStrokeEvent;
             }
             if (subscribedRace != null) { subscribedRace.Finished -= OnRaceFinished; subscribedRace.Notice -= OnRaceNotice; }
             if (subscribedCrocodile != null) { subscribedCrocodile.TeamChanged -= OnCrocodileTeamChanged; subscribedCrocodile.Notice -= OnCrocodileNotice; }
@@ -148,14 +145,13 @@ namespace Noddsay.Nodleihi
         private void RefreshStageState()
         {
             string state = stageLoadError != null ? "맵 로드 실패 · " + stageLoadError : !stageReady ? (SelectedStage ? SelectedStage.displayName : "맵") + " 맵을 준비하고 있어요…"
-                : (SelectedStage ? SelectedStage.displayName : "맵") + " · " + (ready.All(v => v) && AllTracked ? "출발 준비 완료" : "두 팀의 연결을 확인해 주세요");
+                : (SelectedStage ? SelectedStage.displayName : "맵") + " · " + (CameraCheckReady ? "출발 준비 완료" : "두 팀의 연결을 확인해 주세요");
             Set(NodleihiPage.Camera, "LoadState", state);
         }
 
         // ---------------------------------------------------------------- motion requests (one router path)
         private MotionCode? CurrentPageMotion =>
-            Current == NodleihiPage.Tutorial ? StepMotions[Mathf.Clamp(Session.tutorialStep, 0, 3)] : Current == NodleihiPage.Camera ? MotionCode.CircleO : (MotionCode?)null;
-        private int CurrentWindowMs => Current == NodleihiPage.Tutorial ? TutorialWindowMs : ReadyWindowMs;
+            Current == NodleihiPage.Camera ? MotionCode.CircleO : (MotionCode?)null;
         private bool RequestMotion(int player, MotionCode code, int windowMs)
         {
             var router = Router;
@@ -178,8 +174,7 @@ namespace Noddsay.Nodleihi
             int p = Array.IndexOf(pendingRequests, e.requestId);
             if (p < 0) return;
             pendingRequests[p] = 0;
-            if (Current == NodleihiPage.Tutorial) { ready[p] = true; RefreshPractice(); }
-            else if (Current == NodleihiPage.Camera) { ready[p] = true; RefreshReady(); }
+            if (Current == NodleihiPage.Camera) { ready[p] = true; RefreshReady(); }
         }
         private void OnRequestExpired(int requestId)
         {
@@ -187,24 +182,7 @@ namespace Noddsay.Nodleihi
             if (p < 0) return;
             pendingRequests[p] = 0;
             var code = CurrentPageMotion;
-            if (!ready[p] && code.HasValue) RequestMotion(p, code.Value, CurrentWindowMs);
-        }
-        private void OnRowState(VisionPlayerState p, RowState state) { if (state != RowState.None) OnRowingSeen(p.Player); }
-        private void OnStrokeEvent(VisionPlayerState p, StrokeEvent e) => OnRowingSeen(p.Player);
-        private void OnRowingSeen(int p)
-        {
-            if (Current != NodleihiPage.Tutorial || Session.tutorialStep != 0 || ready[p]) return;
-            ready[p] = true; RefreshPractice();
-        }
-        private bool AllTracked
-        {
-            get
-            {
-                var router = Router;
-                if (router == null || !router.HasSource) return false;
-                foreach (var p in router.Players) if (!router.IsRecognized(p)) return false;
-                return true;
-            }
+            if (!ready[p] && code.HasValue) RequestMotion(p, code.Value, ReadyWindowMs);
         }
 
         // ---------------------------------------------------------------- development input (same router path)
@@ -212,7 +190,6 @@ namespace Noddsay.Nodleihi
         {
             var fake = Stage ? Stage.KeyboardSource : null;
             if (fake == null || !KeyboardInput || !stageReady) return;
-            if (Current == NodleihiPage.Tutorial && Session.tutorialStep == 0) { fake.Input.Stroke(p + 1); return; }
             var code = CurrentPageMotion;
             if (code.HasValue) fake.Input.DetectGesture(p + 1, code.Value);
         }
@@ -232,18 +209,12 @@ namespace Noddsay.Nodleihi
             if (AppBootstrap.Instance) AppBootstrap.Instance.InputMode = next; else editorInputMode = next;
             ApplyInputMode();
             // The router drops every request when its source changes: restart the checks of the current page.
-            if (Current == NodleihiPage.Tutorial) { CancelPageRequests(); RequestTutorialMotions(); RefreshPractice(); }
-            else if (Current == NodleihiPage.Camera) { CancelPageRequests(); Array.Clear(ready, 0, 4); RefreshReady(); RequestReadyPoses(); }
+            if (Current == NodleihiPage.Camera) { CancelPageRequests(); Array.Clear(ready, 0, 4); RefreshReady(); RequestReadyPoses(); }
             UpdateInputMode(); RefreshCameraFeeds();
         }
         private void UpdateInputMode()
         {
             bool keyboard = KeyboardInput && stageReady;
-            for (int p = 0; p < 4; p++)
-            {
-                var mark = TryFind<Button>(NodleihiPage.Tutorial, "Mark" + p);
-                if (mark) mark.gameObject.SetActive(keyboard);
-            }
             var practice = TryFind<Button>(NodleihiPage.Camera, "CheckPractice"); if (practice) practice.gameObject.SetActive(keyboard);
             foreach (var b in optionsPanel.GetComponentsInChildren<Button>(true))
             {
@@ -252,7 +223,7 @@ namespace Noddsay.Nodleihi
                 var label = b.transform.Find("Label"); if (label) label.GetComponent<TMP_Text>().text = "입력 전환 · 현재 " + (DesiredInputMode == MotionInputMode.Keyboard ? "키보드" : "카메라");
             }
             nextStatusAt = 0f;
-            foreach (var page in new[] { NodleihiPage.Tutorial, NodleihiPage.Camera, NodleihiPage.Race }) Set(page, "InputMode", InputStatusLine());
+            foreach (var page in new[] { NodleihiPage.Camera, NodleihiPage.Race }) Set(page, "InputMode", InputStatusLine());
         }
         private string InputStatusLine()
         {
@@ -280,64 +251,54 @@ namespace Noddsay.Nodleihi
         // ---------------------------------------------------------------- tutorial
         private void EnterTutorial()
         {
-            Array.Clear(ready, 0, 4); CancelPageRequests();
+            Array.Clear(ready, 0, ready.Length); CancelPageRequests();
             int s = Session.tutorialStep;
-            Set(NodleihiPage.Tutorial, "StepBadge/Step", (s + 1) + " / 4");
-            Set(NodleihiPage.Tutorial, "TutorialHint", MotionHints[s]);
+            Set(NodleihiPage.Tutorial, "StepBadge/Step", (s + 1) + " / " + MotionNames.Length);
+            Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", MotionHints[s]);
             Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + MotionNames[s]);
-            foreach (var v in pages[(int)NodleihiPage.Tutorial].GetComponentsInChildren<VideoPlayer>(true)) { v.Stop(); v.targetTexture = null; }
-            if (videoTexture) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
-            for (int step = 0; step < 4; step++) Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s);
+            StopTutorialVideo();
+            for (int step = 0; step < MotionNames.Length; step++)
+                Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s);
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
-            bool clip = tutorialVideos != null && s < tutorialVideos.Length && tutorialVideos[s];
-            Set(NodleihiPage.Tutorial, "Header/Heading", clip ? "영상을 보고 따라 해보세요" : "시범을 보고 따라 해보세요");
+            var clip = tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
             var raw = player.GetComponent<RawImage>(); raw.gameObject.SetActive(clip); demo.gameObject.SetActive(!clip);
             demo.transform.parent.Find("Action").gameObject.SetActive(!clip); demo.transform.parent.Find("Tip").gameObject.SetActive(!clip);
-            if (clip) { videoTexture = new RenderTexture(640, 360, 0); raw.texture = videoTexture; player.targetTexture = videoTexture; player.clip = tutorialVideos[s]; player.Play(); }
-            for (int p = 0; p < 4; p++)
+            if (clip)
             {
-                var pose = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "Pose" + p); pose.motion = s; pose.completed = false; pose.animate = true; pose.SetVerticesDirty();
+                var resolution = tutorialPresentation.settings.videoResolution;
+                videoTexture = new RenderTexture(resolution.x, resolution.y, 0);
+                raw.texture = videoTexture; player.targetTexture = videoTexture; player.clip = clip; player.Play();
             }
+            tutorialPresentation.ShowStep(s);
+            // Preload the stage, but do not issue player gesture requests until the camera check.
             EnsureStageLoading();
-            RequestTutorialMotions();
-            RefreshPractice();
         }
-        private void RequestTutorialMotions()
+        private void StopTutorialVideo()
         {
-            if (!stageReady) return;
-            var code = StepMotions[Mathf.Clamp(Session.tutorialStep, 0, 3)];
-            var fake = Stage ? Stage.KeyboardSource : null;
-            if (fake && code.HasValue) fake.SimulatedGesture = code.Value;
-            if (!code.HasValue) return;
-            for (int p = 0; p < 4; p++) if (!ready[p]) RequestMotion(p, code.Value, TutorialWindowMs);
-        }
-        private void RefreshPractice()
-        {
-            for (int p = 0; p < 4; p++)
+            foreach (var player in pages[(int)NodleihiPage.Tutorial].GetComponentsInChildren<VideoPlayer>(true))
             {
-                Set(NodleihiPage.Tutorial, "Practice" + p + "/Mark" + p + "/Label", ready[p] ? "동작 완료" : "따라 하는 중");
-                var pose = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "Pose" + p); pose.completed = ready[p]; pose.SetVerticesDirty();
-                var mark = Find<Button>(NodleihiPage.Tutorial, "Mark" + p);
-                mark.interactable = !ready[p];
-                var face = mark.targetGraphic as Noddsay.StartScreen.RoundedPanel;
-                if (face)
-                {
-                    face.color = ready[p] ? NodleihiUi.Green : NodleihiUi.Cream;
-                    face.bottomColor = ready[p] ? NodleihiUi.Hex("0C6848") : NodleihiUi.Hex("F8E6C8");
-                    face.SetVerticesDirty();
-                }
-                mark.transform.Find("Label").GetComponent<TMP_Text>().color = ready[p] ? Color.white : NodleihiUi.Navy;
+                player.Stop(); player.targetTexture = null;
+                player.GetComponent<RawImage>().texture = null;
             }
-            // The dedicated camera check gates the race. Watching the tutorial never requires a live detector.
-            Find<Button>(NodleihiPage.Tutorial, "Next").interactable = true;
-            Set(NodleihiPage.Tutorial, "Next/Label", Session.tutorialStep == 3 ? "카메라 체크하기" : "다음 · " + MotionNames[Session.tutorialStep + 1]);
+            if (videoTexture) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
+        }
+        public void PreviousTutorial()
+        {
+            if (Current != NodleihiPage.Tutorial || Session.tutorialStep <= 0) return;
+            Session.tutorialStep--; EnterTutorial();
         }
         public void NextTutorial()
         {
-            if (Session.tutorialStep == 3) Navigate(NodleihiPage.Camera); else { Session.tutorialStep++; EnterTutorial(); }
+            if (Current != NodleihiPage.Tutorial) return;
+            if (Session.tutorialStep >= MotionNames.Length - 1) SkipTutorial();
+            else { Session.tutorialStep++; EnterTutorial(); }
         }
-        private void UpdateTutorial() => UpdateStatusLine();
+        public void SkipTutorial()
+        {
+            if (Current == NodleihiPage.Tutorial) Navigate(NodleihiPage.Camera);
+        }
+        private void UpdateTutorial() => tutorialPresentation.Tick(Time.unscaledDeltaTime);
 
         // ---------------------------------------------------------------- camera check
         private void EnterCamera()
@@ -367,7 +328,10 @@ namespace Noddsay.Nodleihi
                 if (button) button.interactable = KeyboardInput && stageReady && !ready[p];
             }
         }
-        private bool CameraCheckReady => Current == NodleihiPage.Camera && stageReady && Race != null && ready.All(v => v) && AllTracked;
+        // A successful gesture completes that player's check for this preparation attempt.
+        // Live tracking still gates gameplay input in the router, but never revokes a completed check.
+        // EnterCamera and input-source changes clear ready[] before requesting a new verification.
+        private bool CameraCheckReady => Current == NodleihiPage.Camera && stageReady && Race != null && ready.All(v => v);
         private bool CanStartRace => CameraCheckReady && CameraDocked && raceIntro && raceIntro.IsReady;
         private void BeginCameraIntro()
         {
@@ -379,16 +343,6 @@ namespace Noddsay.Nodleihi
         }
         private void UpdateCameraCheck()
         {
-            if (stageReady && Router != null)
-            {
-                for (int p = 0; p < 4; p++)
-                {
-                    if (!ready[p] || Router.IsRecognized(Router.Player(p))) continue;
-                    // Recognition lost: that seat confirms again (the request is renewed on expiry).
-                    ready[p] = false; RefreshReady();
-                    RequestMotion(p, MotionCode.CircleO, ReadyWindowMs);
-                }
-            }
             UpdateCameraDock();
             if (!CameraCheckReady)
             {
@@ -423,13 +377,13 @@ namespace Noddsay.Nodleihi
             for (int remaining = 3; remaining >= 1; remaining--)
             {
                 if (!IsCurrent(version)) yield break;
-                if (!CanStartRace) { CancelCountdown(); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
+                if (!CanStartRace) { CancelCountdown(); Notify("출발 준비 상태가 바뀌어 카운트다운을 멈췄어요."); yield break; }
                 Set(NodleihiPage.Camera, "Countdown", remaining.ToString());
                 if (raceStartSignal) raceStartSignal.ShowStep(remaining);
                 yield return new WaitForSecondsRealtime(step);
             }
             if (!IsCurrent(version)) yield break;
-            if (!CanStartRace) { CancelCountdown(); Notify("인식이 끊겨 카운트다운을 멈췄어요."); yield break; }
+            if (!CanStartRace) { CancelCountdown(); Notify("출발 준비 상태가 바뀌어 카운트다운을 멈췄어요."); yield break; }
             Set(NodleihiPage.Camera, "Countdown", "출발!");
             countdownRoutine = null;
             if (!BeginRace()) CancelCountdown();
@@ -440,7 +394,7 @@ namespace Noddsay.Nodleihi
         {
             // Development input exercises the real game but must never create achievement progress.
             Service.SimulateGameplay = KeyboardInput;
-            try { Service.BeginRound(AllTracked); }
+            try { Service.BeginRound(CameraCheckReady); }
             catch (Exception e) { Notify(MatchService.Describe(e)); return false; }
             CancelPageRequests();
             if (Race == null || !Race.Begin())
