@@ -70,7 +70,7 @@ namespace Noddsay.Nodleihi.Editor
             EditorUtility.SetDirty(view);
         }
 
-        private static void Action(Button button, bool primary)
+        internal static void Action(Button button, bool primary)
         {
             RemoveWood(button.transform);
             var visual = button.transform.Find("Visual") as RectTransform;
@@ -95,7 +95,7 @@ namespace Noddsay.Nodleihi.Editor
             face.raycastTarget = true;
         }
 
-        private static void Arrow(Button button, bool left)
+        internal static void Arrow(Button button, bool left)
         {
             button.GetComponentInChildren<TMP_Text>(true).gameObject.SetActive(false);
             var feedback = button.GetComponent<MapButtonFeedback>();

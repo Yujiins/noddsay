@@ -113,7 +113,8 @@ namespace Noddsay.Nodleihi.Editor
                         if (!flow.StageReady) return;
                         Assert(flow.Current == NodleihiPage.Tutorial && !flow.frontendSettings.launcher.gameObject.activeSelf,
                             "settings hidden during tutorial " + (tutorial + 1));
-                        for (int p = 0; p < 4; p++) Click(NodleihiPage.Tutorial, "Mark" + p);
+                        Assert(flow.tutorialPresentation.next.interactable, "tutorial needs no player validation");
+                        Capture("tutorial-" + tutorial);
                         Next(); break;
                     case 5:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
@@ -280,7 +281,7 @@ namespace Noddsay.Nodleihi.Editor
                     settings.tutorial.onClick.Invoke();
                     Assert(flow.Current == NodleihiPage.Tutorial && !settings.modal.activeSelf,
                         "settings tutorial action follows the existing tutorial route and closes the modal");
-                    Click(NodleihiPage.Tutorial, "Next"); break;
+                    Click(NodleihiPage.Tutorial, "Skip"); break;
                 case 3:
                     Click(NodleihiPage.Camera, "Ready0"); Click(NodleihiPage.Camera, "Ready2"); break;
                 case 4:

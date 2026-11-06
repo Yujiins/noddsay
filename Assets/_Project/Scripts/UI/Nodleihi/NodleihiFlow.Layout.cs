@@ -29,6 +29,7 @@ namespace Noddsay.Nodleihi
         public GameObject[] pages;
         public GameObject optionsPanel;
         public FrontendSettingsView frontendSettings;
+        public TutorialPresentationView tutorialPresentation;
         public TMP_Text notification;
         public RaceRankStyle rankStyle;
         [Tooltip("Hide ranks and item slots until the race session records its first accepted stroke.")]
@@ -243,64 +244,11 @@ namespace Noddsay.Nodleihi
             Text(video, "DemoLabel", "동작 가이드", 14, 7, 522, 30, 18, Cream, true);
             Panel(p, "HintSurface", 240, 383, 800, 36, Cream, 16);
             Text(p, "TutorialHint", "", 250, 383, 780, 35, 20, Navy, true);
-            Text(p, "Step", "1 / 4", 1125, 35, 120, 40, 25, Cream, true);
-            for (int i = 0; i < 4; i++)
-            {
-                var cam = CameraCard(p, "Practice" + i, i, 1, 25 + i * 310, 430, 300, 208);
-                var pose = cam.GetComponentInChildren<NodleihiPoseGraphic>(true);
-                pose.balloon = true; pose.usePlayerColor = true;
-                pose.rectTransform.anchoredPosition = new Vector2(14, -29);
-                pose.rectTransform.sizeDelta = new Vector2(272, 132);
-                cam.Find("Player0").gameObject.SetActive(false);
-                Button(cam, "Mark" + i, "따라 하는 중", 40, 159, 220, 43);
-            }
-            Button(p, "Previous", "이전 동작", 25, 655, 230, 50);
-            Text(p, "InputMode", "", 270, 658, 710, 35, 16, Cream);
-            Button(p, "Next", "다음 동작", 1000, 655, 255, 50, true);
-            ApplyTutorialStyle(p.gameObject);
-        }
-        /// <summary>Apply the approved balloon tutorial styling without rebuilding other pages.</summary>
-        public static void ApplyTutorialStyle(GameObject page)
-        {
-            var root = page.transform;
-            for (int s = 0; s < 4; s++)
-            {
-                var guide = root.Find("VideoBoard/TutorialStep" + s + "/DemoPose" + s).GetComponent<NodleihiPoseGraphic>();
-                guide.balloon = true; guide.usePlayerColor = false;
-                guide.rectTransform.anchoredPosition = new Vector2(157, 0);
-                guide.rectTransform.sizeDelta = new Vector2(208, 220);
-                guide.SetVerticesDirty();
-            }
-            for (int p = 0; p < 4; p++)
-            {
-                var card = root.Find("Practice" + p);
-                var guide = card.Find("Pose" + p).GetComponent<NodleihiPoseGraphic>();
-                guide.balloon = true; guide.usePlayerColor = true; guide.player = p;
-                guide.rectTransform.anchoredPosition = new Vector2(14, -29);
-                guide.rectTransform.sizeDelta = new Vector2(272, 132);
-                guide.SetVerticesDirty();
-                card.Find("Player0").gameObject.SetActive(false);
-                var badge = card.Find("PlayerBadge");
-                if (!badge) badge = Panel(card, "PlayerBadge", 105, 4, 90, 28, guide.BalloonColor, 14).transform;
-                var caption = card.Find("Caption").GetComponent<TMP_Text>();
-                caption.rectTransform.anchoredPosition = new Vector2(105, -4);
-                caption.rectTransform.sizeDelta = new Vector2(90, 28);
-                caption.color = Navy; caption.transform.SetAsLastSibling();
-                var mark = (RectTransform)card.Find("Mark" + p);
-                mark.anchoredPosition = new Vector2(40, -159);
-            }
-            var stepBadge = root.Find("StepBadge");
-            if (!stepBadge) stepBadge = Board(root, "StepBadge", 1118, 23, 135, 68);
-            var step = (root.Find("Step") ? root.Find("Step") : stepBadge.Find("Step")).GetComponent<TMP_Text>();
-            step.transform.SetParent(stepBadge, false);
-            step.rectTransform.anchoredPosition = Vector2.zero;
-            step.rectTransform.sizeDelta = new Vector2(135, 68); step.color = Navy;
-            var input = root.Find("InputMode").GetComponent<TMP_Text>();
-            if (!root.Find("InputModeSurface")) Panel(root, "InputModeSurface", 274, 658, 710, 37, Cream, 18);
-            input.rectTransform.anchoredPosition = new Vector2(284, -659);
-            input.rectTransform.sizeDelta = new Vector2(690, 35);
-            input.color = Navy; input.fontStyle = FontStyles.Bold; input.fontSize = 17;
-            input.transform.SetAsLastSibling();
+            var stepBadge = Board(p, "StepBadge", 1118, 23, 135, 68);
+            Text(stepBadge, "Step", "1 / 4", 0, 0, 135, 68, 25, Cream, true);
+            Button(p, "Previous", "", 25, 655, 64, 64);
+            Button(p, "Skip", "스킵", 1000, 655, 255, 50);
+            // TutorialPresentationInstaller authors the final layout and step controls in the editor.
         }
         private void BuildCamera()
         {

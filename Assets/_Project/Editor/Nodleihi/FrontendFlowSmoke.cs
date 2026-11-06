@@ -223,13 +223,9 @@ namespace Noddsay.Nodleihi.Editor
                             }
                         }
                         Require(flow.Session.tutorialStep == tutorialStep, "tutorial step " + tutorialStep);
-                        for (int p = 0; p < 4; p++) Click(NodleihiPage.Tutorial, "Mark" + p);
                         Next(); break;
                     case 4:
-                        // Practice marks travel through the fake source and the router before the UI confirms them.
-                        if (flow.pages[(int)NodleihiPage.Tutorial].GetComponentsInChildren<UI.NodleihiPoseGraphic>(true).Count(g => g.name.StartsWith("Pose") && g.completed) < 4)
-                        { if (now - stateAt > 6) throw new InvalidOperationException("tutorial step " + tutorialStep + " did not confirm four players through the router"); return; }
-                        passed.Add("tutorial step " + tutorialStep + " confirmed all four through the router");
+                        Require(flow.tutorialPresentation.next.interactable, "tutorial step " + tutorialStep + " advances without player validation");
                         Click(NodleihiPage.Tutorial, "Next"); tutorialStep++;
                         state = tutorialStep < 4 ? 3 : 5; stateAt = now; break;
                     case 5:

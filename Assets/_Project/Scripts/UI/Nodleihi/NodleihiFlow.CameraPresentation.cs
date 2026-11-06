@@ -128,13 +128,13 @@ namespace Noddsay.Nodleihi
 
         private void RefreshCameraFeeds()
         {
-            foreach (var page in new[] { NodleihiPage.Tutorial, NodleihiPage.Camera, NodleihiPage.Race })
+            foreach (var page in new[] { NodleihiPage.Camera, NodleihiPage.Race })
                 foreach (var raw in Feeds(page)) ApplyCameraFeed(raw, page);
         }
 
         private void UpdateLiveCameraViews()
         {
-            if (Current != NodleihiPage.Camera && Current != NodleihiPage.Race && Current != NodleihiPage.Tutorial) return;
+            if (Current != NodleihiPage.Camera && Current != NodleihiPage.Race) return;
             if (Current == NodleihiPage.Race) LayoutRacePreviews(PreviewAspect);
             foreach (var raw in Feeds(Current)) ApplyCameraFeed(raw, Current);
         }

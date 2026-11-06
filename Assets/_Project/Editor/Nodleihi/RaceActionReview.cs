@@ -132,7 +132,7 @@ namespace Noddsay.Nodleihi.Editor
                             return;
                         }
                         if (!flow.StageReady) return;
-                        for (int p = 0; p < 4; p++) Click(NodleihiPage.Tutorial, "Mark" + p);
+                        Assert(flow.tutorialPresentation.next.interactable, "tutorial advances without player gestures");
                         Next(); break;
                     case 5:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;

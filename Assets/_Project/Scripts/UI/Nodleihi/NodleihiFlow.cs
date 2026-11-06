@@ -73,10 +73,9 @@ namespace Noddsay.Nodleihi
         private Coroutine stageLoad;
         private CancellationTokenSource pageLifetime;
         public static readonly string[] MotionCodes = { "ROW", "ESCAPE_X", "BOW", "CROC_CLAP" };
-        private static readonly MotionCode?[] StepMotions = { null, MotionCode.EscapeX, MotionCode.Bow, MotionCode.CrocClap };
         private static readonly string[] MotionNames = { "노 젓기", "X 표시", "숙이기", "악어 동작" };
         private static readonly string[] MotionHints = { "왼쪽 자리는 왼쪽 노, 오른쪽 자리는 오른쪽 노를 저어요", "두 팔을 가슴 앞에서 교차해 주세요", "상체를 낮춰 장애물 아래로 지나가요", "두 팔을 악어 입처럼 벌렸다 모아주세요" };
-        private const int TutorialWindowMs = 20000, ReadyWindowMs = 15000;
+        private const int ReadyWindowMs = 15000;
         private readonly List<Action> unbind = new List<Action>();
         private readonly Dictionary<(NodleihiPage, Type, string), Component> uiCache = new Dictionary<(NodleihiPage, Type, string), Component>();
         private readonly Dictionary<(NodleihiPage, string), TMP_Text> labelCache = new Dictionary<(NodleihiPage, string), TMP_Text>();
@@ -115,7 +114,6 @@ namespace Noddsay.Nodleihi
             {
                 int p = i;
                 Bind(NodleihiPage.Character, "Slot" + p, () => EditCharacter(p));
-                Bind(NodleihiPage.Tutorial, "Mark" + p, () => DevPerform(p));
                 Bind(NodleihiPage.Camera, "Ready" + p, () => DevPerform(p));
             }
             Bind(NodleihiPage.Character, "Random", RandomizeCharacters);
@@ -124,8 +122,16 @@ namespace Noddsay.Nodleihi
             Bind(NodleihiPage.Map, "Back", () => Navigate(NodleihiPage.Character));
             WireMapPresentation();
             Bind(NodleihiPage.Map, "Begin", PrepareMatch);
-            Bind(NodleihiPage.Tutorial, "Previous", () => { if (Session.tutorialStep == 0) Navigate(NodleihiPage.Map); else { Session.tutorialStep--; EnterTutorial(); } });
-            Bind(NodleihiPage.Tutorial, "Next", NextTutorial);
+            tutorialPresentation.PreviousRequested += PreviousTutorial;
+            tutorialPresentation.NextRequested += NextTutorial;
+            tutorialPresentation.SkipRequested += SkipTutorial;
+            unbind.Add(() =>
+            {
+                if (!tutorialPresentation) return;
+                tutorialPresentation.PreviousRequested -= PreviousTutorial;
+                tutorialPresentation.NextRequested -= NextTutorial;
+                tutorialPresentation.SkipRequested -= SkipTutorial;
+            });
             Bind(NodleihiPage.Camera, "Back", () => Navigate(NodleihiPage.Tutorial));
             Bind(NodleihiPage.Camera, "CheckPractice", DevConfirmAll);
             Bind(NodleihiPage.Camera, "StartRace", StartCountdown);
@@ -147,7 +153,7 @@ namespace Noddsay.Nodleihi
                 if (b.name == "Practice") b.onClick.AddListener(ToggleInputMode);
             }
         }
-        private void OpenSettingsTutorial() => Navigate(NodleihiPage.Tutorial);
+        private void OpenSettingsTutorial() { Session.tutorialStep = 0; Navigate(NodleihiPage.Tutorial); }
         private void OpenSettingsHome() => Navigate(NodleihiPage.Title);
         private void Bind(NodleihiPage p, string name, Action action)
         {
@@ -216,7 +222,7 @@ namespace Noddsay.Nodleihi
             if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
-            var video = pages[(int)NodleihiPage.Tutorial].GetComponentInChildren<VideoPlayer>(true); if (video) video.Stop();
+            if (Current == NodleihiPage.Tutorial) StopTutorialVideo();
             if (Current == NodleihiPage.Result && target != Current) ClearPhotos();
             Current = target; PreviewPage(target);
             bool keepsStage = target == NodleihiPage.Tutorial || target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;

@@ -73,6 +73,7 @@ namespace Noddsay.Nodleihi.Editor
             flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
             flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
+            TutorialPresentationInstaller.Configure(flow);
             CharacterSelectionPalette.Configure(flow.pages[(int)NodleihiPage.Character]);
             FrontendSettingsInstaller.Configure(flow);
             RacePhotoInstaller.Configure(flow);

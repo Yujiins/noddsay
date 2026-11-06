@@ -175,7 +175,7 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(flow.Current == NodleihiPage.Tutorial, "tutorial " + (tutorial + 1) + " entered");
                         Assert(Fake && Stage.IsKeyboardInput, "existing fake motion source drives preparation");
                         Assert(!signal.IsVisible, "start signal stays hidden during tutorial " + (tutorial + 1));
-                        for (int p = 0; p < 4; p++) Click(NodleihiPage.Tutorial, "Mark" + p);
+                        Assert(flow.tutorialPresentation.next.interactable, "tutorial advances without player gestures");
                         Next(); break;
                     case 3:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
