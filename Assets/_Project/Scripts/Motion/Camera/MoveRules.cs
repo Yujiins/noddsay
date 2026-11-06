@@ -31,7 +31,10 @@ namespace Noddsay.Motion
 
         // moves.mjs MOVE_RULE(값 설명은 그 파일)
         public const double OAbove = 0.25, OStill = 0.5;
-        public const double EagleSpread = 2.0, EagleLow = 0.5, EagleStill = 0.5;
+        // 독수리: 두 손목 사이 > 어깨너비 1.7, 두 손목이 어깨선 아래 1.0보다 위(2026-11-06 실제 2인 경기에서 1P가 손을 가슴 높이로 벌려
+        //   아이템 독수리 요청(둘 다 3초 안)이 42번 중 3번만 성공해 2.0 → 1.7, 0.5 → 1.0. 같은 경기 기록 재계산: 성공 2 → 10 / 41,
+        //   노 젓는 중 잘못 켜짐 1P 0 → 4번 · 2P 3 → 9번(각 4~5분), 숙이기 · 악어박수 요청 중 켜짐 0 그대로)
+        public const double EagleSpread = 1.7, EagleLow = 1.0, EagleStill = 0.5;
         public const double PeekX = 0.4, PeekLow = 0.15, PeekAbove = 0.3, PeekStill = 0.15;
         public const double Lean = 0.3;
         public const double UpHigh = 0, UpOut = 0.4, DownLow0 = 0.4, DownLow1 = 1.45, DownOut = 0.5, UpStill = 1.0;
