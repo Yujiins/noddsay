@@ -1,4 +1,5 @@
 using System;
+using Noddsay.Gameplay;
 using UnityEngine;
 
 namespace Noddsay.Desert
@@ -162,6 +163,7 @@ namespace Noddsay.Desert
             }
             CloseRequest();
             bool correct = answer == CurrentQuestion.answer;
+            GameAudio.Play(correct ? "QuizCorrect" : "QuizWrong");
             State = correct ? QuizState.Correct : QuizState.Penalty;
             penaltyUntil = Time.time + (correct ? 1f : 5f);
             return true;

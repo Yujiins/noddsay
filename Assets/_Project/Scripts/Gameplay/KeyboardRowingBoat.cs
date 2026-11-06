@@ -251,6 +251,7 @@ namespace Noddsay.Gameplay
             if (!externalStuns.Apply((int)source, Time.time + seconds)) return false;
             pendingLeft = pendingRight = 0;
             StopWings();
+            GameAudio.Play("Stun");
             return true;
         }
 
@@ -556,6 +557,7 @@ namespace Noddsay.Gameplay
             obstacleImmunityUntil = Time.time + 1.5f;
             stunnedUntil = Time.time + logHitStunSeconds;
             LastLogHitTime = Time.time;
+            GameAudio.Play("Stun");
             LogHits++;
             Vector3 velocity = body.linearVelocity;
             Vector3 axis = Vector3.ProjectOnPlane(log.transform.forward, Vector3.up).normalized;
@@ -686,6 +688,7 @@ namespace Noddsay.Gameplay
                 Vector3 velocity = body.linearVelocity;
                 if (IsAirborne && velocity.y < -3f) LastSplashTime = Time.time;
                 IsAirborne = false;
+                GameAudio.SetFalling(this, false);
                 // The plunge pool catches a falling canoe: keep a splash, not the full fall speed.
                 if (velocity.y < -splashEntrySpeed) { velocity.y = -splashEntrySpeed; body.linearVelocity = velocity; }
                 // Counter gravity at the local waterline. Above the water, gravity handles the descent.
@@ -751,6 +754,7 @@ namespace Noddsay.Gameplay
                 }
                 lastPlanarVelocity = new Vector3(velocity.x, 0f, velocity.z);
                 IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
+                GameAudio.SetFalling(this, IsAirborne && velocity.y < -.5f);
                 float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
                 // Nose down while falling over the plunge.
                 ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch, body.rotation.eulerAngles.y);
@@ -796,6 +800,7 @@ namespace Noddsay.Gameplay
             body.WakeUp();
             pendingLeft = pendingRight = LeftStrokes = RightStrokes = LeftBackstrokes = RightBackstrokes = LogHits = WallHits = 0;
             leftStrokeTime = rightStrokeTime = stunnedUntil = obstacleImmunityUntil = LastLogHitTime = LastSplashTime = -100f;
+            GameAudio.SetFalling(this, false);
             LastWallHitTime = wallHitImmunityUntil = wallReboundUntil = -100f;
             leftStrokeDirection = rightStrokeDirection = StrokeDirection.Forward;
             leftOarFrom = rightOarFrom = leftOarPose = rightOarPose = default;
@@ -1007,6 +1012,7 @@ namespace Noddsay.Gameplay
 
         private void OnDisable()
         {
+            GameAudio.SetFalling(this, false);
             pendingLeft = pendingRight = 0;
             escapeHoldUntil = -100f;
             wingsUntil = -1f;
