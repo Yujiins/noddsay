@@ -75,6 +75,8 @@ namespace Noddsay.Nodleihi.Editor
             flow.BuildScreens();
             CharacterSelectionPalette.Configure(flow.pages[(int)NodleihiPage.Character]);
             FrontendSettingsInstaller.Configure(flow);
+            NodleihiOpeningVideoInstaller.Configure(flow);
+            NodleihiTitleMenuInstaller.Configure(flow.pages[0], flow.titleFont);
             RacePhotoInstaller.Configure(flow);
             NodleihiResultInstaller.ConfigureSmileShutter(flow);
             RaceStartSignalInstaller.Configure(flow);
