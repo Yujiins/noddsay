@@ -195,6 +195,16 @@ namespace Noddsay.Editor
             Check(zone.IsClaimedBy(b) && inventoryB.IsRouletteRolling && !boxes[0].IsAvailable, "B can independently collect a remaining box");
             Render(cameraB.GetComponent<Camera>()); Check(AllHidden(boxes), "all gate boxes hidden for B after B pickup");
             Render(cameraA.GetComponent<Camera>()); Check(AllHidden(boxes), "A remains hidden after B pickup");
+            // A taken box refills for the teams that have not claimed the gate; the claiming teams never see it again.
+            var c = ScriptableObject.CreateInstance<RaceTeamDefinition>();
+            Check(!boxes[1].IsVisibleTo(c) && boxes[2].IsVisibleTo(c), "C sees the untouched box but not the taken one before the refill");
+            Refill(boxes[1]);
+            Check(boxes[1].IsAvailable && boxes[1].GetComponent<Collider>().enabled && boxes[1].IsVisibleTo(c), "taken box refills for an unclaimed team");
+            Check(!boxes[1].IsVisibleTo(a) && !boxes[1].IsVisibleTo(b), "refilled box stays hidden from the teams that claimed the gate");
+            Render(cameraA.GetComponent<Camera>()); Check(AllHidden(boxes), "A camera still hides the refilled box");
+            Render(cameraB.GetComponent<Camera>()); Check(AllHidden(boxes), "B camera still hides the refilled box");
+            Check(!zone.TryClaim(boxes[1], Inventory(a)) && !zone.TryClaim(boxes[1], Inventory(b)) && boxes[1].IsAvailable, "claimed teams cannot take the refilled box");
+            Check(zone.TryClaim(boxes[1], Inventory(c)) && !boxes[1].IsAvailable && zone.IsClaimedBy(c), "an unclaimed team collects the refilled box");
             var next = new GameObject("Fixture next gate").AddComponent<ItemPickupZone>(); var nextBox = Box(next);
             Check(!next.TryClaim(nextBox, inventoryA) && nextBox.IsAvailable && !next.IsClaimedBy(a), "busy inventory does not consume a new gate");
             Check(next.TryClaim(nextBox, Inventory(a)), "new gate has independent team claim state");
@@ -211,6 +221,12 @@ namespace Noddsay.Editor
             var go = new GameObject("Fixture box"); go.transform.SetParent(zone.transform);
             go.AddComponent<MeshRenderer>(); go.AddComponent<SphereCollider>();
             return go.AddComponent<ItemPickupBox>();
+        }
+        /// <summary>Moves the box's refill time into the past and runs its update, as the gate's refill delay would.</summary>
+        private static void Refill(ItemPickupBox box)
+        {
+            typeof(ItemPickupBox).GetField("respawnAt", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(box, -1f);
+            typeof(ItemPickupBox).GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(box, null);
         }
         private static bool Hidden(ItemPickupBox box) => box.GetComponent<Renderer>().forceRenderingOff;
         private static bool AllHidden(ItemPickupBox[] boxes) { foreach (var box in boxes) if (!Hidden(box)) return false; return true; }
