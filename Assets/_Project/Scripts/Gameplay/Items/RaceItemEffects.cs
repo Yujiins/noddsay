@@ -47,6 +47,7 @@ namespace Noddsay.Gameplay
         public event Action<int, RaceItemType> Struck;
         /// <summary>A struck team performed a defence motion and is free again (lightning arrow counter).</summary>
         public event Action<int> Countered;
+        public event Action<int> CounterFailed;
         /// <summary>Short HUD notices: team index and text (used, refused, struck, defended, released).</summary>
         public event Action<int, string> Notice;
 
@@ -160,6 +161,8 @@ namespace Noddsay.Gameplay
             lastUseAt[team] = Time.time;
             uses[team]++;
             Used?.Invoke(team, item);
+            // Publish the successful use before a source can synchronously answer its defence request.
+            if (item == RaceItemType.LightningArrow) EnsureRequest(Other(team));
             if (item == RaceItemType.Wings) GameAudio.Play("Wings");
             else if (item == RaceItemType.Siren) GameAudio.Play("Siren");
             else if (item == RaceItemType.LightningArrow) GameAudio.Play("LightningArrow");
@@ -208,7 +211,6 @@ namespace Noddsay.Gameplay
             defendUntil[target] = Time.time + rulesAsset.LightningDefenseWindowSeconds;
             retryAt[target] = 0f;
             CancelUseRequest(target); // the defence prompt owns that team's rowers now
-            EnsureRequest(target);
             Struck?.Invoke(target, RaceItemType.LightningArrow);
             Notice?.Invoke(target, "번개 화살에 맞았어요! " + Mathf.CeilToInt(rulesAsset.LightningDefenseWindowSeconds) + "초 안에 둘이 함께 방어 동작!");
             return true;
@@ -223,6 +225,7 @@ namespace Noddsay.Gameplay
             float seconds = rulesAsset != null ? rulesAsset.SirenStunSeconds : 3f;
             boat.ClearStun(KeyboardRowingBoat.StunSource.LightningArrow);
             boat.ApplyStun(KeyboardRowingBoat.StunSource.LightningArrow, seconds);
+            CounterFailed?.Invoke(team);
             Notice?.Invoke(team, "방어 실패! " + Mathf.CeilToInt(seconds) + "초 기절");
         }
 

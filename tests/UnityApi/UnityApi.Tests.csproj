@@ -4,7 +4,7 @@
     <LangVersion>9</LangVersion><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Assets/_Project/Scripts/Networking/**/*.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Networking/**/*.cs" Exclude="../../Assets/_Project/Scripts/Networking/GameplayLogOutbox.cs;../../Assets/_Project/Scripts/Networking/CameraLogUploader.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="GoogleAuthChecks.cs" />
     <Compile Include="Local4ApiChecks.cs" />
