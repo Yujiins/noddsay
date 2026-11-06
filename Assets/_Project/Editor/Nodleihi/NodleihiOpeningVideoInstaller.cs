@@ -66,7 +66,9 @@ namespace Noddsay.Nodleihi.Editor
             logoFrame.SetAsLastSibling();
             var logo = logoFrame.Find("MovingLogo");
             if (!logo) logo = frame.Find("MovingLogo");
-            var logoImage = logo ? logo.GetComponent<Image>() : Image(overlay, "MovingLogo", flow.gameLogo, 1092, 550, 172, 89);
+            var logoBounds = controller.openingLogo;
+            var logoImage = logo ? logo.GetComponent<Image>() : Image(overlay, "MovingLogo", flow.gameLogo,
+                logoBounds.x, logoBounds.y, logoBounds.width, logoBounds.height);
             // Reparent into the fitted video frame so the source logo aligns at every aspect ratio.
             logoImage.transform.SetParent(logoFrame, false);
             logoImage.rectTransform.anchorMin = logoImage.rectTransform.anchorMax = new Vector2(0, 1);
