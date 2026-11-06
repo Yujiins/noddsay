@@ -68,6 +68,7 @@ namespace Noddsay.Gameplay
             }
             else if (!inventory.TryCollectRandom()) return;
 
+            GameAudio.Play("Pickup");
             SpawnBreakEffect();
             SetAvailable(false);
             if (zone == null) respawnAt = Time.time + respawnSeconds;

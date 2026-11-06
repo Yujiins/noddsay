@@ -160,6 +160,9 @@ namespace Noddsay.Gameplay
             lastUseAt[team] = Time.time;
             uses[team]++;
             Used?.Invoke(team, item);
+            if (item == RaceItemType.Wings) GameAudio.Play("Wings");
+            else if (item == RaceItemType.Siren) GameAudio.Play("Siren");
+            else if (item == RaceItemType.LightningArrow) GameAudio.Play("LightningArrow");
             Notice?.Invoke(team, item == RaceItemType.Wings ? "날개! 노를 쉬어도 앞으로 날아가요" : item == RaceItemType.Siren ? "세이렌! 상대 팀이 기절했어요" : "번개 화살! 상대 팀을 공격했어요");
             return true;
         }

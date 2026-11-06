@@ -69,6 +69,7 @@ namespace Noddsay.Nodleihi
         private int editingPlayer = -1;
         private float noticeUntil;
         private bool countdown, stageReady, contentLoaded, contentLoading;
+        public bool IsStartCountdown => countdown;
         private string contentError;
         private Coroutine stageLoad;
         private CancellationTokenSource pageLifetime;
@@ -305,6 +306,7 @@ namespace Noddsay.Nodleihi
             {
                 int player = editingPlayer >= 0 ? editingPlayer : Session.turn;
                 if (!Session.Replace(player, character)) return;
+                GameAudio.Play("CharacterSelect");
                 editingPlayer = -1;
             }
             CommitPicks(); RefreshCharacters();
@@ -322,6 +324,7 @@ namespace Noddsay.Nodleihi
             if (characterMapTransition) return;
             if (!contentLoaded) return;
             if (!Session.Randomize(Available)) { Notify("선택할 수 있는 캐릭터가 네 명보다 적어요."); return; }
+            GameAudio.Play("CharacterSelect");
             editingPlayer = -1; CommitPicks(); RefreshCharacters();
             foreach (var model in pages[(int)NodleihiPage.Character].GetComponentsInChildren<NodleihiCharacterPreview>())
                 model.ReplayReveal();
