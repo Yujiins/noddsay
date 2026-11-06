@@ -41,7 +41,7 @@
 | `GET /web/auth/session` | 웹 세션 확인 및 익명 CSRF 컨텍스트 발급 | 익명 부트스트랩 가능 |
 | `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송. 기본 하루 전체 300통, 한도 소진 시 429 | 쿠키·Origin·CSRF |
 | `POST /web/auth/email-verifications/verify` | 이메일·번호 확인 후 5분짜리 일회용 signupToken 발급 | 쿠키·Origin·CSRF |
-| `POST /web/auth/password-resets` | 비밀번호 재설정 메일 요청 접수. 가입 여부를 알리지 않는 204, 공통 하루 300통 한도 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets` | 비밀번호 재설정 발송 대기열 접수 202. 미가입 404·활성 Google 전용 409·비활성 403, 공통 하루 300통 한도 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/password-resets/verify` | 6자리 번호 확인 후 5분짜리 verificationToken 발급 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/password-resets/complete` | verificationToken·newPassword로 비밀번호 변경 및 기존 웹·앱 세션 무효화 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/register` | 유효한 signupToken으로 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
