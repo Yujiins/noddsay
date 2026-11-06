@@ -86,6 +86,7 @@ namespace Noddsay.Nodleihi.Editor
         public static void Configure(GameObject page)
         {
             var race = page.transform;
+            var calloutMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Settings/UI/RaceCalloutUnderlay.mat");
             HideChrome(race.Find("Progress"));
             Surface(race.Find("Progress"), "Face", .3f, 24);
             HideChrome(race.Find("PhotoNotice"));
@@ -93,6 +94,9 @@ namespace Noddsay.Nodleihi.Editor
             var teamSprites = new[] { PackSprite("cyan.png"), PackSprite("orange.png") };
             for (int team = 0; team < 2; team++)
             {
+                var callout = race.Find("Callout" + team).GetComponent<TMP_Text>();
+                callout.fontSharedMaterial = calloutMaterial;
+                callout.UpdateMeshPadding();
                 var marker = race.Find("Progress/Marker" + team);
                 var markerFace = marker.GetComponent<Image>();
                 if (!markerFace)
