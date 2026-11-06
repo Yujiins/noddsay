@@ -16,7 +16,7 @@ using UnityEngine.SceneManagement;
 namespace Noddsay.Motion
 {
     [DisallowMultipleComponent, DefaultExecutionOrder(-100)]
-    public sealed class CameraMotionSource : MonoBehaviour, IMotionSource, IMotionPreviewSource
+    public sealed class CameraMotionSource : MonoBehaviour, IMotionSource, ITeamEscapeSource, IMotionPreviewSource
     {
         [SerializeField] ModelAsset poseDetector;
         [SerializeField] ModelAsset poseLandmarker;
@@ -244,6 +244,7 @@ namespace Noddsay.Motion
         public event Action<RowStateEvent> RowStateChanged { add => Core.RowStateChanged += value; remove => Core.RowStateChanged -= value; }
         public event Action<GestureEvent> GestureDetected { add => Core.GestureDetected += value; remove => Core.GestureDetected -= value; }
         public event Action<TrackingEvent> TrackingChanged { add => Core.TrackingChanged += value; remove => Core.TrackingChanged -= value; }
+        public event Action<Team> TeamEscapeDetected { add => Core.TeamEscapeDetected += value; remove => Core.TeamEscapeDetected -= value; } // 요청 없는 팀 탈출 X
         public MotionStatus Status => Core.Status;
         public TrackingState GetTracking(int playerSlot) => Core.GetTracking(playerSlot);
         public void Request(MotionRequest request)
@@ -298,6 +299,7 @@ namespace Noddsay.Motion
                 Core.RowStateChanged += LogRow;
                 Core.TrackingChanged += LogTracking;
                 Core.GestureDetected += LogGesture;
+                Core.TeamEscapeDetected += LogTeamEscape;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
@@ -429,6 +431,8 @@ namespace Noddsay.Motion
             m_Stats.Gesture(e.requestId);
         }
 
+        void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
+
         void OnDisable()
         {
             // 캡처 · 인식 자원을 정리하고, 모든 자리를 놓친 것으로 알린다(유지 입력 해제)
@@ -450,6 +454,7 @@ namespace Noddsay.Motion
                 m_Core.RowStateChanged -= LogRow;
                 m_Core.TrackingChanged -= LogTracking;
                 m_Core.GestureDetected -= LogGesture;
+                m_Core.TeamEscapeDetected -= LogTeamEscape;
             }
             m_Log?.Dispose();
             m_Log = null;

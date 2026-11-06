@@ -64,6 +64,12 @@ namespace Noddsay.Editor
             Check(Vector3.Distance(a.Body.position,b.Body.position)>4.6f,"SOS does not stack the two carpets");
             Check(!a.TryStroke(KeyboardRowingBoat.OarSide.Left) && !race.RequestEscape(0),"SOS hold and cooldown reject repeated actions");
             race.Hold(); race.Begin(); yield return new WaitForSeconds(.1f);
+            // Escape X needs no request (S15P31A206-220): both rowers within two seconds, at any time.
+            input.DetectGesture(1,MotionCode.EscapeX);
+            Check(!a.IsEscapeHeld && a.EmergencyEscapes==0,"one rower's X alone does not escape");
+            input.DetectGesture(2,MotionCode.EscapeX);
+            Check(a.IsEscapeHeld && a.EmergencyEscapes==1 && !b.IsEscapeHeld,"both rowers' X escapes without a request");
+            race.Hold(); race.Begin(); yield return new WaitForSeconds(.1f);
             var obstacle=GameObject.CreatePrimitive(PrimitiveType.Cube); obstacle.name="Temporary collision verification";
             obstacle.transform.position=a.Body.position+a.transform.forward*3.4f+Vector3.up*1.2f;
             obstacle.transform.rotation=a.transform.rotation; obstacle.transform.localScale=new Vector3(5,4,1);
@@ -100,6 +106,7 @@ namespace Noddsay.Editor
             Check(qb.State==SphinxQuizEncounter.QuizState.Penalty && cb.IsQuizHeld,"wrong answer holds only its own team");
             yield return new WaitForSeconds(5.1f);
             Check(qb.State==SphinxQuizEncounter.QuizState.Cleared && !cb.IsQuizHeld,"penalty releases after five seconds");
+            Check(a.EmergencyEscapes==0 && b.EmergencyEscapes==0,"sphinx quiz X answers never escape");
             race.Hold(); race.Begin(); yield return new WaitForSeconds(.1f);
             Check(qa.State==SphinxQuizEncounter.QuizState.Waiting && qb.State==SphinxQuizEncounter.QuizState.Waiting,"restart resets quiz state");
             Place(ca,DesertLoopCourse.Length-1); Place(cb,DesertLoopCourse.Length-1);

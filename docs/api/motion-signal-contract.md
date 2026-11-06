@@ -78,11 +78,13 @@ C#에서는 `MotionCode` 열거형으로 쓰고, 서버 모션 카탈로그(`GET
 | `StrokeDetected(StrokeEvent)` | 노 젓기 한 번마다 | 기존 `StrokeEvent`: `playerSlot`, `direction`(`Forward` · `Backward`), `intensity01`, `confidence01`, `capturedAtMs`, `sequence` |
 | `RowStateChanged(RowStateEvent)` | 노 젓기 상태가 바뀔 때(임시) | `playerSlot`, `state`(`Forward` · `Backward` · `None`), `capturedAtMs`, `sequence` |
 | `GestureDetected(GestureEvent)` | 요청한 모션을 감지했을 때(요청마다 한 번) | `requestId`, `motionCode`, `playerSlot`(한 사람) 또는 `team`(팀), `confidence01`, `capturedAtMs`, `sequence` |
+| `TeamEscapeDetected(Team)` | 요청 없이, 같은 팀 두 사람이 2초 안에 각자 탈출 X를 했을 때(선택 기능 `ITeamEscapeSource`) | `team` |
 
 - `Status`(`MotionStatus`)는 이벤트가 아니라 언제든 읽는 값이다: `fps`(최근 1초에 처리한 카메라 장면 수), `people`(지금 잡힌 사람 수), `msPerFrame`(장면 하나 인식에 든 시간).
 - `StrokeEvent`는 기존 클래스를 그대로 쓴다. 스트로크 한 번마다 일정한 힘이 나가는 기획에 맞춘다. 카메라 쪽 스트로크 검출을 만드는 동안은 `RowStateChanged`(상태)로 대신 개발할 수 있다.
 - `intensity01`은 얕은 젓기를 구분하는 보정 값이다. 물리적인 힘이 아니다.
 - 미인식(`Lost`) 동안에는 새 `StrokeDetected`를 내지 않는다.
+- 탈출 X는 요청 없이 언제든 받는다(2026-11-06 팀 결정, S15P31A206-220). `ITeamEscapeSource`를 구현한 입력(카메라 · 개발용 키보드)은 판이 `Start`일 때 같은 팀 두 사람의 X가 2초(`TeamEscape.WindowMs`) 안에 모이면 `TeamEscapeDetected`를 한 번 낸다. 요청이 아니라서 노 젓기를 막지 않는다. X를 답으로 받는 요청(스핑크스 퀴즈 O/X)이 걸린 사람의 X는 그 요청 답으로만 쓴다. 한 번 낸 뒤에는 X를 풀었다가 다시 해야 다음으로 센다. 탈출할 수 있는지(쿨타임 20초 · 악어에 잡힘 · 퀴즈로 붙잡힘)는 게임(`RaceSession` → 보트)이 정한다.
 
 ```csharp
 namespace Noddsay.Motion
@@ -142,7 +144,7 @@ motion.Request(new MotionRequest { requestId = 8, motionCodes = new[] { MotionCo
 
 1. 카메라 모듈을 씬에 어떻게 두고 게임이 어떻게 찾을지(프리팹 하나 + `IMotionSource` 참조 등), 웹캠 고르기 화면을 어디에 둘지
 2. 성능 예산: 인식(약 18 ms)과 게임 그리기를 한 프레임(33 ms) 안에 둘지, 인식을 몇 프레임에 나눠 결과를 기다리지 않게 받을지
-3. `ESCAPE_X`(긴급 탈출): 기획상 플레이어가 원할 때 하는 모션이다. 요청 없이 항상 판정할지(쿨타임 중에는 무시), 게임이 요청할지
+3. ~~`ESCAPE_X`(긴급 탈출): 요청 없이 항상 판정할지, 게임이 요청할지~~ → 요청 없이 항상 판정(2026-11-06, 5항 `TeamEscapeDetected`)
 4. `EAGLE` · `PEEK`: 기획 문서에 없다. 아이템 사용 모션인지, 제외할지
 5. 폭포 O/X 표지판: 팀이 `CIRCLE_O` · `ESCAPE_X` 자세로 길을 고르는지
 6. 방어 모션: 5종 중 아무거나인지, 화면에 지정한 하나인지

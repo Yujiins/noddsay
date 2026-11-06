@@ -28,10 +28,10 @@ namespace Noddsay.Core
         [Tooltip("Overall race time limit in seconds; 0 = no limit.")]
         [SerializeField, Min(0)] private float raceTimeLimitSeconds = 0f;
 
-        [Header("SOS prompt (wedged boat)")]
-        [Tooltip("A team still rowing but not moving for this long is asked for the escape X.")]
+        [Header("Stuck-boat reminder (escape X works at any time)")]
+        [Tooltip("A team still rowing but not moving for this long is reminded that both rowers' X escapes. Only a notice: no motion request, rowing is never blocked.")]
         [SerializeField, Min(0.5f)] private float stuckSecondsBeforeEscapePrompt = 2.5f;
-        [Tooltip("Window of the escape request; rowing of that team is suppressed only during this window.")]
+        [Tooltip("How long the stuck-boat reminder counts as showing; a team still wedged is reminded again 3 s after it ends.")]
         [SerializeField, Min(1f)] private float escapePromptWindowSeconds = 6f;
 
         [Header("Synchronized rowing combo")]

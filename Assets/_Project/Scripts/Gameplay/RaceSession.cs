@@ -9,7 +9,7 @@ namespace Noddsay.Gameplay
 
     /// <summary>
     /// Owns one race on a stage: the common start clock, hold/release of both rafts, the finish rule
-    /// (<see cref="RaceOutcome"/>), the stuck-boat SOS motion request and the "rowing together" measure.
+    /// (<see cref="RaceOutcome"/>), the escape X at any time plus a stuck-boat reminder, and the "rowing together" measure.
     /// It composes the authored boats, input rig and obstacles; it never duplicates their physics.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-120)]
@@ -23,7 +23,7 @@ namespace Noddsay.Gameplay
 
         private readonly float[] finishTimes = { -1f, -1f };
         private readonly float[] rowingSeconds = new float[VisionPlayerState.TeamCount], togetherSeconds = new float[VisionPlayerState.TeamCount];
-        private readonly int[] escapeRequests = new int[VisionPlayerState.TeamCount];
+        private readonly float[] escapePromptUntil = new float[VisionPlayerState.TeamCount];
         private readonly int[] lastStrokeTotals = new int[VisionPlayerState.TeamCount];
         private readonly float[] lastStrokeAt = new float[VisionPlayerState.TeamCount], escapeRetryAt = new float[VisionPlayerState.TeamCount];
         private readonly float[] stuckSince = { -1f, -1f };
@@ -86,7 +86,8 @@ namespace Noddsay.Gameplay
         public float GraceRemaining => State == RaceState.Racing ? RaceOutcome.GraceRemaining(finishTimes, Elapsed, SecondTeamGraceSeconds) : 0f;
         /// <summary>Fraction of a team's rowing time during which both rowers had an applied input at once (0..1).</summary>
         public float TogetherRatio(int team) => team >= 0 && team < rowingSeconds.Length && rowingSeconds[team] > 0f ? Mathf.Clamp01(togetherSeconds[team] / rowingSeconds[team]) : 0f;
-        public bool IsEscapePromptActive(int team) => team >= 0 && team < escapeRequests.Length && escapeRequests[team] > 0;
+        /// <summary>The stuck-boat reminder ("둘이 함께 X") is showing; X itself works with or without it.</summary>
+        public bool IsEscapePromptActive(int team) => team >= 0 && team < escapePromptUntil.Length && Time.time < escapePromptUntil[team];
 
         /// <summary>Raised once when the race is over (both finished, grace elapsed or time limit).</summary>
         public event Action<RaceSession> Finished;
@@ -119,22 +120,21 @@ namespace Noddsay.Gameplay
         }
         private void OnDisable()
         {
-            Unsubscribe(); CancelEscapePrompts();
+            Unsubscribe(); ClearEscapePrompts();
             foreach (var boat in comboBoats) if (boat) boat.StrokeAccepted -= OnAcceptedStroke;
         }
 
         private void Subscribe()
         {
             if (subscribed || Router == null) return;
-            Router.GestureReceived += OnGesture;
-            Router.RequestExpired += OnRequestExpired;
+            Router.TeamEscapeReceived += OnTeamEscape;
             subscribed = true;
         }
 
         private void Unsubscribe()
         {
             if (!subscribed) return;
-            if (Router != null) { Router.GestureReceived -= OnGesture; Router.RequestExpired -= OnRequestExpired; }
+            if (Router != null) Router.TeamEscapeReceived -= OnTeamEscape;
             subscribed = false;
         }
 
@@ -143,7 +143,7 @@ namespace Noddsay.Gameplay
         {
             ApplyEmergencyRules();
             Subscribe();
-            CancelEscapePrompts();
+            ClearEscapePrompts();
             ResetCombos();
             State = RaceState.Holding;
             HasAppliedStroke = false;
@@ -197,15 +197,29 @@ namespace Noddsay.Gameplay
             Hold();
         }
 
-        /// <summary>User intent from the HUD SOS button: the boat decides whether an escape is possible right now.</summary>
+        /// <summary>
+        /// User intent from the HUD SOS button or both rowers' X: the boat decides whether an escape is possible right now
+        /// (20 s cooldown, not while crocodile-held, airborne or held by the sphinx quiz).
+        /// </summary>
         public bool RequestEscape(int team)
         {
             var boat = stage != null ? stage.Boat(team) : null;
             if (State != RaceState.Racing || boat == null) return false;
-            CancelEscapePrompt(team);
             bool ok = boat.TryEscape();
+            if (ok) escapePromptUntil[team] = 0f;
             ShowEscapeNotice(team, boat, ok);
             return ok;
+        }
+
+        // Escape X at any time (S15P31A206-220): no request, so rowing is never blocked while waiting for it.
+        private void OnTeamEscape(Team team)
+        {
+            int t = (int)team;
+            if (State != RaceState.Racing || t < 0 || t >= finishTimes.Length || finishTimes[t] >= 0f) return;
+            var boat = stage != null ? stage.Boat(t) : null;
+            // Crocodile claps briefly look like X (11-06 race recording): stay silent where X cannot escape anyway.
+            if (boat == null || boat.IsCrocodileHeld || (boat.CourseMotor != null && !boat.CourseMotor.CanRow)) return;
+            RequestEscape(t);
         }
 
         private void ShowEscapeNotice(int team, KeyboardRowingBoat boat, bool succeeded)
@@ -235,7 +249,7 @@ namespace Noddsay.Gameplay
                 {
                     finishTimes[team] = elapsed;
                     GameAudio.Play("Finish");
-                    CancelEscapePrompt(team);
+                    escapePromptUntil[team] = 0f;
                     Notice?.Invoke(team, "도착!");
                 }
                 TickCombo(team, boat);
@@ -249,7 +263,7 @@ namespace Noddsay.Gameplay
         {
             frozenElapsed = elapsed;
             State = RaceState.Finished;
-            CancelEscapePrompts();
+            ClearEscapePrompts();
             if (stage.Driver != null) stage.Driver.StrokesEnabled = false;
             for (int team = 0; team < VisionPlayerState.TeamCount; team++)
             {
@@ -271,21 +285,13 @@ namespace Noddsay.Gameplay
         }
 
         /// <summary>
-        /// A team that keeps rowing without moving is wedged: ask both rowers for the escape X. Rowing is suppressed
-        /// only while the short request window runs, so a resting team is never blocked.
+        /// A team that keeps rowing without moving is wedged: remind both rowers that X escapes. X works at any time
+        /// (S15P31A206-220), so this is only a notice, never a motion request that would stop rowing.
         /// </summary>
         private void UpdateEscapePrompt(int team, KeyboardRowingBoat boat)
         {
             var router = Router;
-            if (router == null) return;
-            // Source/round changes cancel requests without expiration or gesture callbacks.
-            // Do not keep waiting on a discarded id; require a fresh stuck interval before retrying.
-            if (escapeRequests[team] > 0 && !router.IsRequestPending(escapeRequests[team]))
-            {
-                escapeRequests[team] = 0;
-                stuckSince[team] = -1f;
-            }
-            if (!router.HasSource) return;
+            if (router == null || !router.HasSource || router.Round != RoundState.Start) return;
             float promptAfter = rules != null ? rules.StuckSecondsBeforeEscapePrompt : 2.5f;
             bool passing = stage.Passage != null && stage.Passage.IsPassing(team);
             bool wedged = finishTimes[team] < 0f && boat.CanEscape && boat.IsAfloat && !boat.IsStunned && !passing
@@ -293,43 +299,17 @@ namespace Noddsay.Gameplay
                 && Time.time - lastStrokeAt[team] <= promptAfter;
             if (!wedged) stuckSince[team] = -1f;
             else if (stuckSince[team] < 0f) stuckSince[team] = Time.time;
-            if (escapeRequests[team] > 0) return; // waiting for the gesture or the window to expire
-            if (!wedged || Time.time - stuckSince[team] < promptAfter || Time.time < escapeRetryAt[team] || router.Round != RoundState.Start) return;
-            int id = router.AllocateRequestId();
-            int window = Mathf.RoundToInt((rules != null ? rules.EscapePromptWindowSeconds : 6f) * 1000f);
-            bool accepted = router.Request(new MotionRequest { requestId = id, playerSlot = 0, team = (Team)team, motionCodes = new[] { MotionCode.EscapeX }, windowMs = window });
-            if (accepted) { escapeRequests[team] = id; Notice?.Invoke(team, "배가 걸렸어요 · 둘이 함께 X!"); }
-            else escapeRetryAt[team] = Time.time + 1f;
+            if (!wedged || IsEscapePromptActive(team) || Time.time - stuckSince[team] < promptAfter || Time.time < escapeRetryAt[team]) return;
+            float window = rules != null ? rules.EscapePromptWindowSeconds : 6f;
+            escapePromptUntil[team] = Time.time + window;
+            escapeRetryAt[team] = Time.time + window + 3f; // still wedged: remind again 3 s after the reminder ends
+            Notice?.Invoke(team, "배가 걸렸어요 · 둘이 함께 X!");
         }
 
-        private void OnGesture(GestureEvent e)
+        private void ClearEscapePrompts()
         {
-            if (e == null || e.motionCode != MotionCode.EscapeX) return;
-            for (int team = 0; team < escapeRequests.Length; team++)
-            {
-                if (escapeRequests[team] != e.requestId) continue;
-                escapeRequests[team] = 0;
-                var boat = stage.Boat(team);
-                bool ok = State == RaceState.Racing && boat != null && boat.TryEscape();
-                ShowEscapeNotice(team, boat, ok);
-                escapeRetryAt[team] = Time.time + 2f;
-            }
+            for (int team = 0; team < escapePromptUntil.Length; team++) escapePromptUntil[team] = escapeRetryAt[team] = 0f;
         }
-
-        private void OnRequestExpired(int requestId)
-        {
-            for (int team = 0; team < escapeRequests.Length; team++)
-                if (escapeRequests[team] == requestId) { escapeRequests[team] = 0; escapeRetryAt[team] = Time.time + 3f; }
-        }
-
-        private void CancelEscapePrompt(int team)
-        {
-            if (team < 0 || team >= escapeRequests.Length || escapeRequests[team] <= 0) return;
-            if (Router != null) Router.Cancel(escapeRequests[team]);
-            escapeRequests[team] = 0;
-        }
-
-        private void CancelEscapePrompts() { for (int team = 0; team < escapeRequests.Length; team++) CancelEscapePrompt(team); }
 
         private static void SetHeld(KeyboardRowingBoat boat, bool held)
         {
