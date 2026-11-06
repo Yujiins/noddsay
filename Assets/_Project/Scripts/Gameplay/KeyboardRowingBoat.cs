@@ -27,7 +27,8 @@ namespace Noddsay.Gameplay
         private const int ExternalStunSourceCount = 2;
 
         [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
-        [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
+        [SerializeField, Min(0f), Tooltip("Speed one forward stroke adds. 0.95 → 1.9 on 2026-11-06 (S15P31A206-224): one stroke goes about 2.7x as far, steady rowing about 2x (up to maximumSpeed).")]
+        private float strokeSpeed = 1.9f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
         [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
