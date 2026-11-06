@@ -117,7 +117,7 @@ paths:
       tags:
       - CameraDiagnostics
       summary: 경기 카메라 진단 요약 및 선택적 gzip 원본 저장
-      description: '수집 기본 OFF. 업적과 같은 eventId지만 수신 순서는 독립. 원본은 최초 수신 후 90일 이내 EC2 보관, 서버 반납 후 미보존. 요약만 먼저 보낸 뒤 원본 추가 가능. 재시도는 동일 gzip 바이트를 사용. 실제
+      description: '로그인한 앱의 카메라 입력 경기마다 늘 수집(2026-11-06 변경, 끄기 설정 없음). 업적과 같은 eventId지만 수신 순서는 독립. 원본은 최초 수신 후 90일 이내 EC2 보관, 서버 반납 후 미보존. 요약만 먼저 보낸 뒤 원본 추가 가능. 재시도는 동일 gzip 바이트를 사용. 실제
         지표 계산은 Unity, 조회는 SSH. 자세한 계약: camera-logs.md.'
       security:
       - BearerAuth: []

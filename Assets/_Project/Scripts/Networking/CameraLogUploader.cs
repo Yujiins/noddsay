@@ -1,11 +1,11 @@
 // 카메라 진단 로그(경기 요약 JSON + gzip 원본 CSV)를 서버 PUT /users/me/camera-logs/{경기 ID}로 보낸다(docs/api/camera-logs.md, S15P31A206-215).
-// 수집은 기본 꺼짐: 설정 화면에서 Enabled를 켠 PC에서만 카메라 모듈(CameraMotionSource)이 경기마다 기록해 여기 대기열에 넣는다.
-// 로그인한 계정이 있어야 기록한다(그 계정으로만 보냄).
+// 수집은 늘 켜짐(끄기 없음, 2026-11-06 팀 결정, S15P31A206-223): 카메라 입력 경기마다 카메라 모듈(CameraMotionSource)이 기록해 여기 대기열에 넣는다.
+// 로그인한 계정이 있어야 기록한다(그 계정으로만 보냄). 로그인하지 않은 앱은 기록하지 않는다.
 //   대기열: persistentDataPath/camera-logs/outbox/<계정>/<경기 ID>.json (+ .csv.gz). 로그인한 그 계정 것만 보내고, 다른 계정 것은 그 계정이 다시 로그인할 때까지 둔다.
 //   성공(200 · 201) → PC 사본 지움. 401 · 403 → 멈춤(다음 경기 끝에 다시). 429 → Retry-After(없으면 60초)만큼 기다림.
 //   네트워크 · 5xx · 404(서버 배포 전) → 30초부터 두 배씩(최대 10분) 기다렸다 다시.
 //   400 · 409 · 410 · 413 · 415 → 같은 파일을 다시 보내도 안 되므로 까닭을 남기고 지움.
-//   PC 대기열은 최대 20판 · 100MiB(넘으면 오래된 것부터 지움). 끄면 · 로그아웃하면 대기열을 지운다.
+//   PC 대기열은 최대 20판 · 100MiB(넘으면 오래된 것부터 지움). 로그아웃하면 그 계정 대기열을 지운다.
 // 게임 진행 · 업적 저장과 상관없다(못 보내도 게임은 그대로).
 using System;
 using System.IO;
@@ -21,7 +21,6 @@ namespace Noddsay.Networking
 {
     public static class CameraLogUploader
     {
-        const string EnabledKey = "noddsay.cameraDiagnostics";
         const int MaxQueue = 20;
         const long MaxQueueBytes = 100L << 20, MaxGzipBytes = 5L << 20;
         const int FirstBackoffSeconds = 30, MaxBackoffSeconds = 600;
@@ -30,32 +29,12 @@ namespace Noddsay.Networking
 
         static readonly object s_Lock = new();
         static string s_Root, s_Staging;
-        static bool s_Enabled, s_Running, s_Loaded;
+        static bool s_Running, s_Loaded;
         static CancellationTokenSource s_Cts;
         static AuthSessionManager s_Hooked;
 
         public static string LastResult { get; private set; } = ""; // 상태 표시용(개발 패널)
         public static int Queued { get { lock (s_Lock) return Directory.Exists(s_Root) ? Directory.GetFiles(s_Root, "*.json", SearchOption.AllDirectories).Length : 0; } }
-
-        // 진단 수집(설정 화면의 켜기/끄기). 끄면 보내지 않은 대기열을 지운다. 메인 스레드에서.
-        public static bool Enabled
-        {
-            get { Load(); return s_Enabled; }
-            set
-            {
-                Load();
-                if (s_Enabled == value) return;
-                s_Enabled = value;
-                PlayerPrefs.SetInt(EnabledKey, value ? 1 : 0);
-                PlayerPrefs.Save();
-                if (value) Kick();
-                else
-                {
-                    s_Cts?.Cancel();
-                    DeleteAll();
-                }
-            }
-        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Init()
@@ -75,7 +54,6 @@ namespace Noddsay.Networking
             var root = Path.Combine(Application.persistentDataPath, "camera-logs");
             s_Root = Path.Combine(root, "outbox");
             s_Staging = Path.Combine(root, "staging");
-            s_Enabled = PlayerPrefs.GetInt(EnabledKey, 0) == 1;
         }
 
         static void Hook()
@@ -87,13 +65,12 @@ namespace Noddsay.Networking
             s_Hooked = auth;
         }
 
-        // 경기 출발: 수집이 켜져 있고 로그인했으면 그 계정과 원본을 쓸 파일 경로. 메인 스레드에서.
+        // 경기 출발: 로그인했으면 그 계정과 원본을 쓸 파일 경로. 메인 스레드에서.
         public static bool TryBegin(Guid eventId, out string userId, out string csvPath)
         {
             Load();
             Hook();
-            userId = csvPath = null;
-            if (!s_Enabled) return false;
+            csvPath = null;
             userId = AppSession.Auth?.CurrentUser?.userId;
             if (string.IsNullOrEmpty(userId)) return false;
             try
@@ -113,7 +90,7 @@ namespace Noddsay.Networking
         public static void Enqueue(string userId, Guid eventId, string summaryJson, string csvPath)
         {
             Load();
-            if (!s_Enabled || string.IsNullOrEmpty(userId) || summaryJson == null) { Discard(csvPath); return; }
+            if (string.IsNullOrEmpty(userId) || summaryJson == null) { Discard(csvPath); return; }
             var dir = UserDir(userId);
             var id = eventId.ToString("D");
             var main = TaskScheduler.FromCurrentSynchronizationContext();
@@ -199,22 +176,12 @@ namespace Noddsay.Networking
                 try { var dir = UserDir(userId); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { }
         }
 
-        static void DeleteAll()
-        {
-            lock (s_Lock)
-            {
-                try { if (Directory.Exists(s_Root)) Directory.Delete(s_Root, true); } catch (Exception) { }
-                try { if (Directory.Exists(s_Staging)) foreach (var f in Directory.GetFiles(s_Staging)) File.Delete(f); } catch (Exception) { } // 쓰는 중인 파일은 못 지움 → 경기 끝에 버림
-            }
-            LastResult = "꺼짐 · 대기열 지움";
-        }
-
         // 보내기를 시작한다(이미 보내는 중이면 그대로). 메인 스레드에서.
         public static void Kick()
         {
             Load();
             Hook();
-            if (!s_Enabled || s_Running || !Application.isPlaying) return;
+            if (s_Running || !Application.isPlaying) return;
             s_Running = true;
             s_Cts?.Dispose();
             s_Cts = new CancellationTokenSource();
@@ -239,7 +206,7 @@ namespace Noddsay.Networking
             var backoff = FirstBackoffSeconds;
             try
             {
-                while (!ct.IsCancellationRequested && s_Enabled && Application.isPlaying)
+                while (!ct.IsCancellationRequested && Application.isPlaying)
                 {
                     var auth = AppSession.Auth;
                     var user = auth?.CurrentUser?.userId;

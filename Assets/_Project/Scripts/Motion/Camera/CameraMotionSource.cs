@@ -56,7 +56,7 @@ namespace Noddsay.Motion
         readonly HighlightPlayer[] m_Players = new HighlightPlayer[2]; // 팀마다 재생 부품(PlayHighlight가 처음 부를 때 만듦)
         double m_NextSmile;
         const double k_SmileMs = 50;
-        // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 진단 수집을 켰고 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader).
+        // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
         readonly CameraRaceStats m_Stats = new();
         readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
         readonly float[] m_StatSmile = new float[4];
@@ -126,7 +126,7 @@ namespace Noddsay.Motion
             return p.Play(hl, loop) ? p : null;
         }
 
-        // 결과 화면 '저장' 버튼: 그 팀 하이라이트를 MP4로 '내 동영상\noddsay\'에 저장한다(재생과 같은 화면, 1~2초 동안 나눠서 함).
+        // 결과 화면 '저장' 버튼: 그 팀 하이라이트를 MP4로 다운로드 폴더에 저장한다(재생과 같은 화면, 1~2초 동안 나눠서 함).
         // done(저장한 경로) · 못 하면 done(null)(까닭은 HighlightSaver.LastError). 메인 스레드에서 한 번 불린다.
         public void SaveHighlight(int team, Action<string> done) => HighlightSaver.Save(TeamHighlight(team), done);
 
@@ -295,7 +295,7 @@ namespace Noddsay.Motion
                 _ = Core;
                 // 개발 중에는 숨겨진 관절 보기 창을 붙인다(F10으로 열기/닫기, 출시 빌드에는 안 붙음)
                 if ((Application.isEditor || UnityEngine.Debug.isDebugBuild) && GetComponent<CameraDebugView>() == null) gameObject.AddComponent<CameraDebugView>();
-                m_Log = CameraMotionLog.Open(); // 인식 기록: 개발용(Logs/camera, 에디터 · 개발 빌드) + 경기용(진단 수집을 켰을 때)
+                m_Log = CameraMotionLog.Open(); // 인식 기록: 개발용(Logs/camera, 에디터 · 개발 빌드) + 경기용(로그인했으면 늘)
                 Core.RowStateChanged += LogRow;
                 Core.TrackingChanged += LogTracking;
                 Core.GestureDetected += LogGesture;
