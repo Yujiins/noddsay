@@ -13,7 +13,7 @@ namespace Noddsay.Gameplay
     /// It composes the authored boats, input rig and obstacles; it never duplicates their physics.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(-120)]
-    public sealed partial class RaceSession : MonoBehaviour
+    public sealed class RaceSession : MonoBehaviour
     {
         [SerializeField] private RaceStageRoot stage;
         [SerializeField, Tooltip("Shared rules asset: second-team grace, time limit and SOS prompt timing.")]
@@ -120,7 +120,6 @@ namespace Noddsay.Gameplay
         private void OnDisable()
         {
             Unsubscribe(); CancelEscapePrompts();
-            ClearRecoveryTimers();
             foreach (var boat in comboBoats) if (boat) boat.StrokeAccepted -= OnAcceptedStroke;
         }
 
@@ -146,7 +145,6 @@ namespace Noddsay.Gameplay
             Subscribe();
             CancelEscapePrompts();
             ResetCombos();
-            ClearRecoveryTimers();
             State = RaceState.Holding;
             HasAppliedStroke = false;
             frozenElapsed = 0f; startedAt = -1f;
@@ -178,7 +176,6 @@ namespace Noddsay.Gameplay
                 lastStrokeTotals[team] = boat.LeftStrokes + boat.RightStrokes;
                 lastStrokeAt[team] = -100f; escapeRetryAt[team] = 0f;
                 stuckSince[team] = -1f;
-                ResetRecoveryTimer(team, boat);
             }
             finishTimes[0] = finishTimes[1] = -1f;
             if (Router != null) Router.SetRound(RoundState.Start);
@@ -243,7 +240,6 @@ namespace Noddsay.Gameplay
                 }
                 TickCombo(team, boat);
                 MeasureTogether(team);
-                UpdateAutomaticRecovery(team, boat);
                 UpdateEscapePrompt(team, boat);
             }
             if (RaceOutcome.IsOver(finishTimes, elapsed, SecondTeamGraceSeconds, TimeLimitSeconds)) End(elapsed);
