@@ -95,6 +95,7 @@ namespace Noddsay.Nodleihi
         {
             StartCoroutine(Watchdog());
             yield return Until(() => (flow = FindFirstObjectByType<NodleihiFlow>()) != null, "Frontend loaded");
+            yield return Until(() => !(flow.GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }), "opening finishes before frontend interaction");
             yield return null;
             AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
             Check(flow.frontendSettings && flow.frontendSettings.launcher.gameObject.activeInHierarchy, "shared settings available on title");

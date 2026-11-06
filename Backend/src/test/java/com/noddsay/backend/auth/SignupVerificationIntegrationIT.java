@@ -128,7 +128,8 @@ class SignupVerificationIntegrationIT {
         age(61); current=send(3);
         age(301); error(verify(current),422,"EMAIL_VERIFICATION_INVALID");
         String token=proof(send(4));
-        db.update("UPDATE noddsay.signup_email_verifications SET proof_expires_at=now() WHERE email=?",email);
+        // PostgreSQL and the JVM can sample wall time at different precision on Windows.
+        db.update("UPDATE noddsay.signup_email_verifications SET proof_expires_at=now()-interval '1 second' WHERE email=?",email);
         error(call("/auth/register",signup(email,token)),422,"SIGNUP_VERIFICATION_REQUIRED");
         age(61); send(5); age(61);
         error(call(SEND,Map.of("email",email)),429,"EMAIL_RESEND_LIMITED");

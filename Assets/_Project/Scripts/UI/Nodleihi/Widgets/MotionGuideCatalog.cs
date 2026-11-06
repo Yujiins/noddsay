@@ -46,7 +46,7 @@ namespace Noddsay.Nodleihi.UI
             new Entry(MotionCode.DodgeRight, "오른쪽으로 피하기", "몸을 오른쪽으로 기울여 주세요", false, 80),
             new Entry(MotionCode.Bow, "숙이기", "상체를 앞으로 숙여 주세요", false, 80),
             new Entry(MotionCode.CircleO, "O 만들기", "두 팔로 머리 위에 동그라미를 만들어 주세요", false, 50),
-            new Entry(MotionCode.Eagle, "독수리", "팔꿈치를 벌리고 양손을 들어 주세요", false, 50),
+            new Entry(MotionCode.Eagle, "독수리", "팔꿈치를 벌리고 손끝을 바깥으로 꺾어 들어 주세요", false, 50),
             new Entry(MotionCode.Peek, "눈 가리기", "두 손으로 눈을 가려 주세요", false, 50),
             new Entry(MotionCode.Hula, "울라울라", "둘이 함께 팔을 앞으로 들고 흔들어 주세요", true, 60),
             new Entry(MotionCode.Surprise, "상상도 못한 정체", "한 팔은 위로, 다른 팔은 아래로 꺾어 주세요", true, 60),

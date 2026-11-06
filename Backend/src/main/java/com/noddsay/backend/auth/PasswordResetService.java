@@ -41,6 +41,7 @@ class PasswordResetService {
         @Override public String toString() { return "Proof[redacted]"; }
     }
     private record Window(Instant sent, Instant start, int count) {}
+    private record Eligibility(boolean enabled, boolean hasPassword) {}
     private record Challenge(UUID id, String email, Instant requested, String mac, int failures, String state) {}
     private record Delivery(UUID id, String email, String code) {
         @Override public String toString() { return "Delivery[redacted]"; }
@@ -49,9 +50,10 @@ class PasswordResetService {
     void send(String address) {
         String email=input.email(address);
         requireConfigured();
-        // No account lookup or SMTP on the HTTP path: unknown/Google-only addresses get the same response,
-        // cooldown and queue work. Check the global budget for EVERY address before replacing a challenge.
+        // Account errors precede quota/cooldown checks and every queue mutation (including cleanup).
+        // SMTP remains asynchronous; acceptance does not guarantee delivery.
         tx.executeWithoutResult(status -> {
+            requireEligibleAccount(email);
             Instant now=clock.instant();
             quota.requireAvailable();
             db.update("""
@@ -77,6 +79,15 @@ class PasswordResetService {
                     delivery_state='QUEUED',user_id=NULL,credential_version=NULL,failures=0,proof_hash=NULL,proof_expires_at=NULL WHERE email=?
                     """,UUID.randomUUID(),Timestamp.from(now),Timestamp.from(fresh?now:row.start),fresh?1:row.count+1,email);
         });
+    }
+
+    private void requireEligibleAccount(String email) {
+        var accounts=db.query("SELECT enabled,password_hash IS NOT NULL FROM noddsay.accounts WHERE email=?",
+                (r,i)->new Eligibility(r.getBoolean(1),r.getBoolean(2)),email);
+        if(accounts.isEmpty()) throw new ApiException(404,"PASSWORD_RESET_ACCOUNT_NOT_FOUND","가입되지 않은 이메일이에요. 회원가입 후 이용해주세요.");
+        var account=accounts.getFirst();
+        if(!account.enabled) throw new ApiException(403,"ACCOUNT_DISABLED","사용할 수 없는 계정입니다.");
+        if(!account.hasPassword) throw new ApiException(409,"PASSWORD_RESET_GOOGLE_ONLY","Google로 가입한 계정이에요. Google로 로그인해주세요.");
     }
 
     // A durable queue, claimed with SKIP LOCKED across servers. Only eligible accounts reserve an SMTP slot.

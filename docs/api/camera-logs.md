@@ -68,6 +68,28 @@ JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은
 - 성공 200/201 후 PC 사본 삭제. 401은 정상 인증 갱신 후 원래 계정에서 재시도, 429는 Retry-After, 네트워크/503은 지수 backoff. 400/409/410/413/415는 같은 파일을 무한 재전송하지 않고 원인 기록 후 폐기한다.
 - 서버는 설정 UI의 OFF를 추측할 수 없다. 클라이언트가 요청 자체를 보내지 않아야 기본 OFF가 실제로 적용된다.
 
+### Unity 구현(2026-11-06, 카메라 모듈)
+
+| 하는 일 | 어디서 |
+| --- | --- |
+| 경기 구간: `RaceSession`의 출발 · 끝 · 그만둠이 `CameraMotionSource.BeginRace` · `EndRace` · `AbortRace`를 부른다(웃음 하이라이트도 같이) | `RaceSession.cs` 세 줄 |
+| 요약 계산: 위 표의 정의 그대로. 서버 검증 규칙을 옮긴 시험과 지난 실제 로그 4개로 확인 | `CameraRaceStats` |
+| 경기 원본: 첫 줄 `#meta`, 둘째 줄 헤더, `t`는 경기 출발부터 초. 줄 형식은 개발용 기록과 같다 | `CameraMotionLog.BeginRace` |
+| 대기열 · 전송 · 재시도 · 삭제: 위 인계 규칙 그대로(20판 · 100MiB, 끄기 · 로그아웃 때 삭제, 계정별 폴더) | `CameraLogUploader` |
+| 토큰 갱신: 업적 저장과 같은 `AuthSessionManager`(만료 토큰 자동 갱신, 계정이 바뀌면 중단) | `AuthSessionManager.SendContentAsync` |
+
+- **경기 ID**: 업적 저장이 같은 판을 진행 중이면(`LocalGameClient.Phase == Playing`) 그 `EventId`, 아니면(오프라인 · 시험) 새 UUID.
+- **맵 · 버전**: 서버 맵을 골랐으면 그 `mapId` · `mapVersion` · `rulesVersion`, 아니면 씬 이름과 `local`. `clientVersion`은 `Application.version`.
+- **결정한 세부**:
+  - 팀 요청의 `trackingLostTimeouts`는 두 자리가 다 잡혀 있어야 '봄'으로 센다(팀 동작은 둘 다 해야 해서).
+  - 웹캠이 0.5초 넘게 장면을 안 주면 그 틈 전체를 `cameraDownMs`로 센다. `camera.fps`는 멈춘 시간을 뺀 실제 속도다.
+  - 분위수는 선형 보간(numpy 기본)으로 계산하고 정수 ms로 보낸다.
+  - `smileSeconds`는 웃음 덩어리마다 첫 장면부터 마지막 장면까지 시간을 더한 값이다(1초 안의 끊김 포함).
+  - 경기 끝에 아직 걸려 있던 요청은 창이 다 지났으면 시간 초과, 아니면 취소로 센다.
+- **결과를 받는 시점**: 게임은 인식 알림과 요청 회수를 같은 장면에서 처리한다. 그래서 회수는 다음 장면에서 결과를 정한다. 창 시간이 다 지나서 거둔 것은 시간 초과, 그 전에 거둔 것은 취소다.
+- **프론트가 할 일**: 설정 화면에 켜기/끄기 하나만 두면 된다. `Noddsay.Networking.CameraLogUploader.Enabled`(bool, 기본 false)를 읽고 쓰면 되고, 끄면 대기열을 지운다. 상태 문구가 필요하면 `CameraLogUploader.LastResult`를 쓴다.
+- **개발 확인**: 에디터 · 개발 빌드에서는 수집을 꺼도 경기마다 요약을 `Logs/camera/race-날짜-시각.json`에 남긴다. 이 파일은 서버로 보내지 않는다.
+
 ## EC2 운영·SSH 조회
 
 Docker API의 `/var/lib/noddsay/camera-logs`를 전용 named volume에 연결한다. 이 볼륨의 실제 저장 장치는 EC2 디스크이며, API 컨테이너를 교체해도 유지된다. 운영 `noddsay-camera-log-data`, 개발 `noddsay-dev-camera-log-data`, 로컬 `noddsay-backend-camera-log-data`를 분리한다. root 디렉터리는 앱 사용자 소유 0700이며 Nginx의 공개 다운로드 경로에 노출하지 않는다.

@@ -69,6 +69,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (elapsed > 90) throw new TimeoutException("step " + step);
                 if (!flow) flow = Object.FindAnyObjectByType<NodleihiFlow>();
                 if (!flow || elapsed < .4) return;
+                if (flow.GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }) return;
                 switch (step)
                 {
                     case 0:

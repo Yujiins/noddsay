@@ -92,7 +92,11 @@ namespace Noddsay.Nodleihi
             EnsureOptionsControls(optionsPanel);
             Wire();
         }
-        private void Start() => Navigate(startPage);
+        private void Start()
+        {
+            Navigate(startPage);
+            if (startPage == NodleihiPage.Title) GetComponent<NodleihiOpeningVideo>()?.Play();
+        }
 
         private void Wire()
         {
@@ -422,6 +426,7 @@ namespace Noddsay.Nodleihi
         // ---------------------------------------------------------------- shared
         private void Update()
         {
+            if (GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }) return;
             TickCharacterMapTransition(Time.unscaledDeltaTime);
             if (notification && Time.unscaledTime > noticeUntil) notification.text = "";
             if (Current == NodleihiPage.Tutorial) UpdateTutorial();

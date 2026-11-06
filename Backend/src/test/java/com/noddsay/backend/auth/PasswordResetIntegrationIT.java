@@ -9,6 +9,9 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -86,7 +89,7 @@ class PasswordResetIntegrationIT {
     HttpResponse<String> verify(String code) throws Exception { return call(SEND+"/verify",Map.of("email",email,"code",code)); }
     HttpResponse<String> complete(String token) throws Exception { return call(SEND+"/complete",Map.of("verificationToken",token,"newPassword",NEW)); }
     String sentCode(int count) throws Exception {
-        assertThat(send(" "+email.toUpperCase(Locale.ROOT)+" ").statusCode()).isEqualTo(204);
+        assertThat(send(" "+email.toUpperCase(Locale.ROOT)+" ").statusCode()).isEqualTo(202);
         assertThat(reset.deliverNext()).isTrue(); return inbox(count);
     }
     String inbox(int count) throws Exception {
@@ -143,19 +146,100 @@ class PasswordResetIntegrationIT {
         assertThat(db.queryForObject("SELECT credential_version FROM noddsay.accounts WHERE user_id=?",Long.class,user)).isEqualTo(1L);
     }
 
-    @Test void unknownGoogleOnlyDisabledAndExistingAddressesHaveIdenticalAcceptanceAndCooldown() throws Exception {
+    String rejectedAddress(String kind) {
+        if(kind.equals("missing")) return other;
+        if(kind.contains("google")) db.update("UPDATE noddsay.accounts SET password_hash=NULL WHERE user_id=?",user);
+        if(kind.startsWith("disabled")) db.update("UPDATE noddsay.accounts SET enabled=false WHERE user_id=?",user);
+        return email;
+    }
+    void rejectWithoutSideEffects(String address,int status,String code) throws Exception {
+        var requests=db.queryForList("SELECT * FROM noddsay.password_reset_requests ORDER BY email");
+        var budget=db.queryForList("SELECT * FROM noddsay.email_daily_quotas ORDER BY quota_date");
+        int messages=smtp.getReceivedMessages().length;
+        for(int i=0;i<2;i++) {
+            var response=send(" "+address.toUpperCase(Locale.ROOT)+" ");
+            error(response,status,code);
+            assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+            assertThat(db.queryForList("SELECT * FROM noddsay.password_reset_requests ORDER BY email")).isEqualTo(requests);
+            assertThat(db.queryForList("SELECT * FROM noddsay.email_daily_quotas ORDER BY quota_date")).isEqualTo(budget);
+            assertThat(smtp.getReceivedMessages()).hasSize(messages);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"missing,404,PASSWORD_RESET_ACCOUNT_NOT_FOUND", "google,409,PASSWORD_RESET_GOOGLE_ONLY",
+            "disabled,403,ACCOUNT_DISABLED", "disabled-google,403,ACCOUNT_DISABLED"})
+    void accountErrorsDoNotCreateRequestsSendMailOrConsumeBudget(String kind,int status,String code) throws Exception {
+        String address=rejectedAddress(kind);
+        rejectWithoutSideEffects(address,status,code);
+        assertThat(reset.deliverNext()).isFalse();
+        error(call(SEND+"/verify",Map.of("email",address,"code","000000")),422,"EMAIL_VERIFICATION_INVALID");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"missing,404,PASSWORD_RESET_ACCOUNT_NOT_FOUND", "google,409,PASSWORD_RESET_GOOGLE_ONLY",
+            "disabled,403,ACCOUNT_DISABLED", "disabled-google,403,ACCOUNT_DISABLED"})
+    void accountErrorsPrecedeCooldownAndDailyQuotaAndPreserveExistingProof(String kind,int status,String code) throws Exception {
+        String address=rejectedAddress(kind);
+        // A legacy request or one issued before the account changed must remain untouched.
+        db.update("""
+                INSERT INTO noddsay.password_reset_requests
+                (email,request_id,requested_at,window_start,send_count,delivery_state,code_mac,failures,proof_hash,proof_expires_at)
+                VALUES (?,?,now(),now(),5,'VERIFIED',?,2,?,now()+interval '5 minutes')
+                """,address,UUID.randomUUID(),"a".repeat(64),AuthTokens.hash("proof-"+address));
+        rejectWithoutSideEffects(address,status,code);
+        String day=LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul"))).toString();
+        var original=db.queryForList("SELECT attempts,warning_emitted FROM noddsay.email_daily_quotas WHERE quota_date=?::date",day);
+        try {
+            db.update("INSERT INTO noddsay.email_daily_quotas VALUES (?::date,300,true) ON CONFLICT(quota_date) DO UPDATE SET attempts=300,warning_emitted=true",day);
+            // This would be deleted by the normal queue cleanup if account checks ran too late.
+            db.update("UPDATE noddsay.password_reset_requests SET requested_at=now()-interval '2 days' WHERE email=?",address);
+            rejectWithoutSideEffects(address,status,code);
+        } finally {
+            if(original.isEmpty()) db.update("DELETE FROM noddsay.email_daily_quotas WHERE quota_date=?::date",day);
+            else db.update("UPDATE noddsay.email_daily_quotas SET attempts=?,warning_emitted=? WHERE quota_date=?::date",original.getFirst().get("attempts"),original.getFirst().get("warning_emitted"),day);
+        }
+    }
+
+    @Test void acceptanceIsEmpty202AndDoesNotWaitForSmtp() throws Exception {
         int before=used();
-        assertThat(send(other).statusCode()).isEqualTo(204); assertThat(send(email).statusCode()).isEqualTo(204);
-        error(send(other),429,"EMAIL_RESEND_LIMITED"); error(send(email),429,"EMAIL_RESEND_LIMITED");
-        while(reset.deliverNext()) { }
-        assertThat(smtp.getReceivedMessages()).hasSize(1); assertThat(used()).isEqualTo(before+1);
-        error(call(SEND+"/verify",Map.of("email",other,"code","000000")),422,"EMAIL_VERIFICATION_INVALID");
-        db.update("DELETE FROM noddsay.password_reset_requests WHERE email=?",other);
-        db.update("INSERT INTO noddsay.accounts(user_id,email,password_hash,display_name) VALUES (?,?,NULL,'Google')",UUID.randomUUID(),other);
-        assertThat(send(other).statusCode()).isEqualTo(204); reset.deliverNext();
-        db.update("UPDATE noddsay.accounts SET enabled=false WHERE user_id=?",user); age(61);
-        assertThat(send(email).statusCode()).isEqualTo(204); reset.deliverNext();
-        assertThat(smtp.getReceivedMessages()).hasSize(1); assertThat(used()).isEqualTo(before+1);
+        var accepted=send(email);
+        assertThat(accepted.statusCode()).isEqualTo(202);
+        assertThat(accepted.body()).isEmpty();
+        assertThat(accepted.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(smtp.getReceivedMessages()).isEmpty();
+        assertThat(used()).isEqualTo(before);
+        assertThat(db.queryForObject("SELECT delivery_state FROM noddsay.password_reset_requests WHERE email=?",String.class,email)).isEqualTo("QUEUED");
+        assertThat(reset.deliverNext()).isTrue(); inbox(1);
+        assertThat(used()).isEqualTo(before+1);
+    }
+
+    @ParameterizedTest @ValueSource(booleans={false,true})
+    void workerRechecksEligibilityAfterAcceptance(boolean googleOnly) throws Exception {
+        int before=used();
+        assertThat(send(email).statusCode()).isEqualTo(202);
+        if(googleOnly) db.update("UPDATE noddsay.accounts SET password_hash=NULL WHERE user_id=?",user);
+        else db.update("UPDATE noddsay.accounts SET enabled=false WHERE user_id=?",user);
+        assertThat(reset.deliverNext()).isTrue();
+        assertThat(smtp.getReceivedMessages()).isEmpty();
+        assertThat(used()).isEqualTo(before);
+        assertThat(db.queryForObject("SELECT delivery_state FROM noddsay.password_reset_requests WHERE email=?",String.class,email)).isEqualTo("IGNORED");
+    }
+
+    @ParameterizedTest @ValueSource(booleans={false,true})
+    void inputAndConfigurationChecksPrecedeAccountLookup(boolean missingMailConfiguration) {
+        var unavailableMail=mock(SignupMailer.class);
+        doThrow(SignupMailer.unavailable()).when(unavailableMail).requireConfigured();
+        var service=new PasswordResetService(db,manager,input,missingMailConfiguration?unavailableMail:mail,
+                quota,passwords,clock,missingMailConfiguration?"test-only-key-not-for-production-216":"short");
+        var requests=db.queryForList("SELECT * FROM noddsay.password_reset_requests ORDER BY email");
+        var budget=db.queryForList("SELECT * FROM noddsay.email_daily_quotas ORDER BY quota_date");
+        assertThatThrownBy(()->service.send("invalid-address")).isInstanceOfSatisfying(com.noddsay.backend.common.ApiException.class,
+                e->{assertThat(e.status()).isEqualTo(422);assertThat(e.code()).isEqualTo("VALIDATION_FAILED");});
+        assertThatThrownBy(()->service.send(other)).isInstanceOfSatisfying(com.noddsay.backend.common.ApiException.class,
+                e->{assertThat(e.status()).isEqualTo(503);assertThat(e.code()).isEqualTo("EMAIL_DELIVERY_UNAVAILABLE");});
+        assertThat(db.queryForList("SELECT * FROM noddsay.password_reset_requests ORDER BY email")).isEqualTo(requests);
+        assertThat(db.queryForList("SELECT * FROM noddsay.email_daily_quotas ORDER BY quota_date")).isEqualTo(budget);
     }
 
     @Test void resendInvalidatesCodeAndProofAndEnforcesGuessExpiryAndHourlyLimits() throws Exception {
@@ -170,12 +254,12 @@ class PasswordResetIntegrationIT {
         age(61); error(send(email),429,"EMAIL_RESEND_LIMITED");
         db.update("UPDATE noddsay.password_reset_requests SET window_start=now()-interval '1 hour' WHERE email=?",email);
         token=proof(sentCode(6));
-        db.update("UPDATE noddsay.password_reset_requests SET proof_expires_at=now() WHERE email=?",email);
+        db.update("UPDATE noddsay.password_reset_requests SET proof_expires_at=now()-interval '1 second' WHERE email=?",email);
         error(complete(token),422,"PASSWORD_RESET_VERIFICATION_REQUIRED");
     }
 
     @Test void concurrentSendVerifyAndCompleteEachSucceedOnce() throws Exception {
-        assertThat(race(()->send(email),()->send(email))).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(204,429);
+        assertThat(race(()->send(email),()->send(email))).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(202,429);
         assertThat(race(reset::deliverNext,reset::deliverNext)).containsExactlyInAnyOrder(true,false);
         String code=inbox(1);
         var checked=race(()->verify(code),()->verify(code));
@@ -202,9 +286,9 @@ class PasswordResetIntegrationIT {
         error(send(email),409,"ALREADY_AUTHENTICATED");
     }
 
-    @Test void queuedRequestSurvivesServiceRecreationAndSmtpFailureIsNotAnAccountOracle() throws Exception {
+    @Test void queuedRequestSurvivesServiceRecreationAndSmtpFailureDoesNotUndoAcceptance() throws Exception {
         int before=used(), previous=sender.getPort();
-        assertThat(send(email).statusCode()).isEqualTo(204);
+        assertThat(send(email).statusCode()).isEqualTo(202);
         assertThat(smtp.getReceivedMessages()).isEmpty();
         var restarted=new PasswordResetService(db,manager,input,mail,quota,passwords,clock,"test-only-key-not-for-production-198");
         sender.setPort(0);
@@ -212,17 +296,17 @@ class PasswordResetIntegrationIT {
         assertThat(used()).isEqualTo(before+1);
         assertThat(db.queryForObject("SELECT code_mac IS NULL AND proof_hash IS NULL AND delivery_state='FAILED' FROM noddsay.password_reset_requests WHERE email=?",Boolean.class,email)).isTrue();
         error(send(email),429,"EMAIL_RESEND_LIMITED");
-        age(61); assertThat(send(email).statusCode()).isEqualTo(204); restarted.deliverNext();
+        age(61); assertThat(send(email).statusCode()).isEqualTo(202); restarted.deliverNext();
         assertThat(complete(proof(inbox(1))).statusCode()).isEqualTo(204);
     }
 
-    @Test void quotaIsSharedAndExhaustionPreservesIssuedCodeForAllAddressKinds() throws Exception {
+    @Test void quotaIsSharedAndExhaustionPreservesIssuedCodeForEligibleAccounts() throws Exception {
         String day=LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
         var original=db.queryForList("SELECT attempts,warning_emitted FROM noddsay.email_daily_quotas WHERE quota_date=?::date",day);
         try {
             db.update("INSERT INTO noddsay.email_daily_quotas VALUES (?::date,299,true) ON CONFLICT(quota_date) DO UPDATE SET attempts=299,warning_emitted=true",day);
             String code=sentCode(1); age(61);
-            error(send(email),429,"EMAIL_DAILY_LIMIT_REACHED"); error(send(other),429,"EMAIL_DAILY_LIMIT_REACHED");
+            error(send(email),429,"EMAIL_DAILY_LIMIT_REACHED"); error(send(other),404,"PASSWORD_RESET_ACCOUNT_NOT_FOUND");
             error(call(WEB+"email-verifications",Map.of("email",other)),429,"EMAIL_DAILY_LIMIT_REACHED");
             assertThat(complete(proof(code)).statusCode()).isEqualTo(204);
             assertThat(db.queryForObject("SELECT attempts FROM noddsay.email_daily_quotas WHERE quota_date=?::date",Integer.class,day)).isEqualTo(300);

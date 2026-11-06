@@ -157,6 +157,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (elapsed > (state == 8 ? RoundTimeout : 90)) throw new TimeoutException("timed out: " + Progress(now));
                 if (!flow) flow = Object.FindFirstObjectByType<NodleihiFlow>();
                 if (!flow || !flow.isActiveAndEnabled || now - stateAt < .3) return;
+                if (flow.GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }) return;
                 if (now >= nextProgressAt)
                 {
                     nextProgressAt = now + 10;
