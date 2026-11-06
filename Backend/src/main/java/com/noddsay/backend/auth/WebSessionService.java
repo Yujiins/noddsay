@@ -34,6 +34,18 @@ public class WebSessionService {
         this.clock = clock; transactions = new TransactionTemplate(manager);
     }
     public Context context(HttpServletRequest request) { return find(policy.cookie(request), false); }
+    String requestLimitKey(HttpServletRequest request) {
+        var context = context(request);
+        if (context == null) return null;
+        if (context.sessionId() == null) return "session:" + context.hash();
+        try { return "account:" + principal(context, false).userId(); }
+        catch (ApiException error) {
+            // A rate-limit identity is not authorization. Keep bootstrap recovery and logout usable
+            // for revoked/disabled logins; the controller still applies its original access checks.
+            if (error.status() == 401 || error.status() == 403) return "session:" + context.hash();
+            throw error;
+        }
+    }
     Context find(String token, boolean lock) {
         if (token == null || !token.matches("w_[A-Za-z0-9_-]{43}")) return null;
         return byHash(AuthTokens.hash(token), lock);

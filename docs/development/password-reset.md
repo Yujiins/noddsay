@@ -31,7 +31,7 @@ npm run lint
 - 접수된 재발송은 이전 번호와 증표를 무효화한다. 제한으로 거절된 재발송은 기존 번호·증표를 보존한다.
 - 이메일은 기존 가입·로그인과 동일하게 앞뒤 공백 제거·소문자 처리한다. 새 비밀번호는 기존과 같은 12~128 Unicode code point이며 trim·정규화하지 않는다.
 - 미가입은 404 `PASSWORD_RESET_ACCOUNT_NOT_FOUND`, 비활성은 403 `ACCOUNT_DISABLED`, 활성 Google 전용(`password_hash IS NULL`)은 409 `PASSWORD_RESET_GOOGLE_ONLY`다. 비활성 검사를 먼저 하므로 비활성 Google 계정도 403이다. 오류에서는 요청 행 생성·갱신·정리, 주소별 재발송 횟수, 일일 한도가 모두 변하지 않는다. 기존 비밀번호 계정에 Google이 연결돼 있다면 요청할 수 있고 연결은 유지한다.
-- 가입 여부와 계정 상태를 공개하는 정책은 팀 결정(2026-11-06)이다. Origin·익명 쿠키·CSRF 검증과 IP 공통 제한은 유지한다. IP 제한은 성공·오류 모두 적용하며 다른 인증 요청과 합산한다. 기본 분당 60회, 단일 API 프로세스의 메모리 고정 분 구간이고 매 분 0초 초기화한다.
+- 가입 여부와 계정 상태를 공개하는 정책은 팀 결정(2026-11-06)이다. Origin·익명 쿠키·CSRF 검증과 IP 공통 제한은 유지한다. 성공·오류 모두 다른 인증 요청과 합산하며, IP 전체 600회/분과 검증된 계정·익명 세션별 60회/분을 적용한다. 일반 웹 GET은 별도 한도다. 단일 API 프로세스 메모리의 고정 분 구간이고 매 분 0초 초기화한다. [공유 IP 요청 제한](request-limits.md) 참고.
 - 회원가입의 `signupToken`과 재설정의 `verificationToken`은 서로 사용할 수 없다. 변경 성공 시 자동 로그인하지 않는다.
 
 | 오류 | 처리 |
@@ -44,7 +44,7 @@ npm run lint
 | 422 `PASSWORD_RESET_VERIFICATION_REQUIRED` | 증표 만료·사용·다른 목적·계정 상태 변경. 이메일 인증부터 다시 한다. |
 | 429 `EMAIL_RESEND_LIMITED` | `Retry-After`초 대기. |
 | 429 `EMAIL_DAILY_LIMIT_REACHED` | 한국 시간 다음 자정까지의 `Retry-After`초 대기. 이메일을 바꿔도 같은 한도다. |
-| 429 `RATE_LIMITED` | IP 요청 제한. `Retry-After`초 대기. |
+| 429 `RATE_LIMITED` | IP 또는 계정·세션 요청 제한. `Retry-After`초 대기. |
 | 503 `EMAIL_DELIVERY_UNAVAILABLE` | SMTP host/from 또는 HMAC 키 설정 누락. 운영 설정 확인. |
 | 403 `WEB_REQUEST_FORBIDDEN` / 401 `AUTHENTICATION_REQUIRED` | Origin·쿠키·CSRF 확인. 익명 세션을 새로 받아 한 번 재시도. |
 | 409 `ALREADY_AUTHENTICATED` | 로그인 상태를 갱신하고 로그아웃 후 요청. |

@@ -69,7 +69,7 @@ Invoke-RestMethod -Method Post -Uri "$api/auth/logout" -ContentType 'application
 - 위조/누락/폐기 토큰 401, 만료 Access 401 `ACCESS_TOKEN_EXPIRED`, 비활성 계정 403 `ACCOUNT_DISABLED`.
 - DB 연결 실패는 503 `SERVICE_UNAVAILABLE`. SQL·토큰·비밀번호를 오류 본문에 포함하지 않는다.
 - 인증 POST 본문은 UTF-8 기준 16 KiB, 초과 시 413. Content-Length가 없어도 제한한다.
-- 인증 POST와 `/api/v1/web/` 요청(비밀번호 재설정의 404·409·403 포함)을 합산하여 접속 IP당 분당 60회 기본값, 초과 시 429와 `Retry-After`(초). `AUTH_REQUESTS_PER_MINUTE`로 조정한다. 단일 서버 메모리의 고정 분 구간이며 재시작 시 초기화된다. 주소별 상태는 최대 10,000개로 제한한다.
+- 인증 POST·Google 콜백은 IP당 600회/분(`AUTH_REQUESTS_PER_MINUTE`), 웹 POST·콜백은 검증된 계정/익명 세션당 60회/분을 추가 적용한다. 일반 웹 GET은 별도 개인 120회·IP 3,000회/분이며 인증 한도를 소모하지 않는다. 유효한 세션 없는 GET은 IP당 120회/분, 이메일 로그인 실패는 대상 이메일당 10회/분이다. 비밀번호 재설정의 404·409·403도 인증 한도를 소모한다. 429와 `Retry-After`, 단일 프로세스 고정 분 구간·재시작 초기화를 유지한다. 환경변수와 처리 순서는 [공유 IP 요청 제한](request-limits.md)을 따른다.
 - IP는 `getRemoteAddr()`로 확인한다. 현재 native Tomcat은 신뢰 프록시의 전달 헤더로 접속 IP를 복원하고, Nginx는 외부 `X-Forwarded-For`를 접속 주소로 덮어쓴다. API 포트를 외부에 공개하지 않으며 운영 적용·검증은 [서버 가이드](server-guide.md#인증-요청-제한-접속자-ip별)를 따른다.
 - Spring Security의 기본 `Cache-Control: no-store`를 유지하며 HTTP 세션 쿠키를 발급하지 않는다.
 
