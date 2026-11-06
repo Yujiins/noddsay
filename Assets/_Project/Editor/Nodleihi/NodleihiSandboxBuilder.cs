@@ -80,6 +80,7 @@ namespace Noddsay.Nodleihi.Editor
             NodleihiTitleMenuInstaller.Configure(flow.pages[0], flow.titleFont);
             RacePhotoInstaller.Configure(flow);
             NodleihiResultInstaller.ConfigureSmileShutter(flow);
+            ResultScreenPalette.Configure(flow);
             RaceStartSignalInstaller.Configure(flow);
             RaceWrongWayInstaller.Configure(flow);
             NodleihiFlow.DisableLegacyAccountPage(flow.pages[(int)NodleihiPage.Login]);

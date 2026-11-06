@@ -15,6 +15,7 @@ namespace Noddsay.Nodleihi.Editor
     {
         public const string PagePath = "Assets/_Project/Prefabs/UI/Nodleihi/Screens/06_Race.prefab";
         public const string CameraPagePath = "Assets/_Project/Prefabs/UI/Nodleihi/Screens/05_Camera.prefab";
+        public const string SettingsPath = "Assets/_Project/Settings/UI/RaceCameraUi.asset";
         private const string Pack = "Assets/Hyper_Casual_UI/Sprites/";
 
         [MenuItem("noddsay/UI/Apply Race Hyper Casual UI")]
@@ -38,13 +39,45 @@ namespace Noddsay.Nodleihi.Editor
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
+        /// <summary>Re-bakes only the preview geometry from the camera UI asset; chrome and bindings stay as authored.</summary>
+        [MenuItem("noddsay/UI/Apply Race Camera Layout")]
+        public static void ApplyCameraLayout()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play before editing the HUD.");
+            var settings = AssetDatabase.LoadAssetAtPath<RaceCameraUiSettings>(SettingsPath);
+            if (!settings) throw new InvalidOperationException("Camera UI settings are missing: " + SettingsPath);
+            foreach (string path in new[] { PagePath, CameraPagePath })
+            {
+                var page = PrefabUtility.LoadPrefabContents(path);
+                try
+                {
+                    LayoutPreviews(page, settings, path == CameraPagePath ? 0 : 1);
+                    PrefabUtility.SaveAsPrefabAsset(page, path);
+                }
+                finally { PrefabUtility.UnloadPrefabContents(page); }
+            }
+            var root = PrefabUtility.LoadPrefabContents(RaceActionHudInstaller.RootPath);
+            try
+            {
+                var flow = root.GetComponent<NodleihiFlow>();
+                var shared = flow.cameraUiSettings ? flow.cameraUiSettings : settings;
+                LayoutPreviews(flow.pages[(int)NodleihiPage.Camera], shared, 0);
+                LayoutPreviews(flow.pages[(int)NodleihiPage.Race], shared, 1);
+                PrefabUtility.SaveAsPrefabAsset(root, RaceActionHudInstaller.RootPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Nodleihi] Race camera previews re-laid out from " + SettingsPath);
+        }
+
         private static void ApplyPage(string path, Action<GameObject> configure)
         {
             var page = PrefabUtility.LoadPrefabContents(path);
             try
             {
                 configure(page);
-                LayoutPreviews(page, AssetDatabase.LoadAssetAtPath<RaceCameraUiSettings>("Assets/_Project/Settings/UI/RaceCameraUi.asset"), path == CameraPagePath ? 0 : 1);
+                LayoutPreviews(page, AssetDatabase.LoadAssetAtPath<RaceCameraUiSettings>(SettingsPath), path == CameraPagePath ? 0 : 1);
                 PrefabUtility.SaveAsPrefabAsset(page, path);
             }
             finally { PrefabUtility.UnloadPrefabContents(page); }
@@ -206,6 +239,8 @@ namespace Noddsay.Nodleihi.Editor
             }
             int team = camera.name.EndsWith("1") ? 1 : 0;
             bool preparing = camera.name.StartsWith("Team");
+            // The race HUD carries no team caption; the coloured team border identifies the team.
+            if (!preparing) Hide(camera, "Caption");
             var oldFrame = camera.GetComponent<Graphic>();
             if (oldFrame && !(oldFrame is CameraPreviewShape)) Object.DestroyImmediate(oldFrame);
             var shape = Ensure<CameraPreviewShape>(camera);

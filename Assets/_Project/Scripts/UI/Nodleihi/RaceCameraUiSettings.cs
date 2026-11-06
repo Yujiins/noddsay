@@ -9,7 +9,7 @@ namespace Noddsay.Nodleihi
         [Header("Aspect-preserving preview")]
         public Vector2 recognitionBounds = new Vector2(960, 400);
         public Vector2 recognitionCenter = new Vector2(.5f, .54f);
-        public Vector2 dockedBounds = new Vector2(230, 280);
+        public Vector2 dockedBounds = new Vector2(195, 237);
         public Vector2 dockedInset = new Vector2(20, 20);
         [Min(.1f)] public float fallbackAspect = 16f / 9;
         [Min(0)] public float completedPreviewHold = .8f;

@@ -35,6 +35,11 @@ Bootstrap → 캐릭터·맵 선택 → 튜토리얼 → 카메라 체크의 기
   두 팀을 담는 여백. 위치는 두 보트의 실제 중심·방향·간격과 화면 비율로 계산한다.
 - `Settings/UI/RaceCameraUi.asset`: Canvas 기준 인식 프레임·팀별 미리보기·확인 배지의 시작 및
   도착 위치/크기, 카운트다운 위치·크기·색·외곽선. 3D 카메라 설정과 UI 배치를 분리한다.
+  경기 중 구석에 고정되는 팀 카메라 칸은 `dockedBounds`(195×237) 안에서 웹캠 절반 프레임의
+  비율을 유지한 크기로 계산한다(`CameraPreviewLayout.Place`). 경기 칸에는 팀 캡션이 없고
+  팀 색 테두리로 팀을 구분한다. 값을 바꾼 뒤 `noddsay > UI > Apply Race Camera Layout`으로
+  프리팹의 미리보기 배치만 다시 굽는다(아이콘·테두리 등 꾸밈은 그대로). 자동 실행기 명령은
+  `race-camera-layout`, `review-hud-play`, `hud-report`다.
 - `Settings/GameRules.asset`: 기존 `countdownSeconds`를 사용한다.
 - `Settings/UI/RaceStartSignal.asset`: 신호등 위치·크기·색, 진입/퇴장 시간, START 문구·색·크기·
   유지 시간. `Widgets/RaceStartSignal.prefab`으로 재사용할 수 있다. 기존 Countdown TMP는

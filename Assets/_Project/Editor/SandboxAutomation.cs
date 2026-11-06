@@ -20,6 +20,7 @@ namespace Noddsay.Editor
     /// Enabled explicitly from the Sandbox menu for the current editor session, then polled once per second.
     /// Commands: state, course-report,
     /// rebuild-course, rebuild-boat, validate, capture, playtest, tour, save, stop-play, refresh,
+    /// result-ui, review-result, result-report, race-camera-layout, review-hud-play, hud-report,
     /// probe x y z, bounds prefabPath, snapshot file.png [yaw pitch distance].
     /// </summary>
     [InitializeOnLoad]
@@ -95,6 +96,12 @@ namespace Noddsay.Editor
                 case "flow-report": return File.Exists(FrontendFlowSmoke.Report) ? File.ReadAllText(FrontendFlowSmoke.Report) : "no report yet";
                 case "verify-stage-playtest": StagePlaytestLauncher.Verify(); return "checking shared HUD and both boats";
                 case "update-race-ranks": NodleihiSandboxBuilder.UpdateRaceRanks(); return "shared rank presentation updated";
+                case "result-ui": ResultScreenPalette.Install(); return "result screen restyled with the Hyper Casual pack; " + ResultScreenPalette.PagePath;
+                case "review-result": ResultSmileShutterReview.Run(); return "play mode started; report in " + ResultSmileShutterReview.Folder + "/review.txt";
+                case "result-report": return File.Exists(ResultSmileShutterReview.Folder + "/review.txt") ? File.ReadAllText(ResultSmileShutterReview.Folder + "/review.txt") : "no report yet";
+                case "race-camera-layout": RaceHudPackInstaller.ApplyCameraLayout(); return "race camera previews re-laid out from " + RaceHudPackInstaller.SettingsPath;
+                case "review-hud-play": RaceHudLayoutReview.RunPlay(); return "play mode started; report in " + RaceHudLayoutReview.Report;
+                case "hud-report": return File.Exists(RaceHudLayoutReview.Report) ? File.ReadAllText(RaceHudLayoutReview.Report) : "no report yet";
                 case "verify-normal-entry": return StagePlaytestLauncher.VerifyNormalEntry();
                 case "verify-standalone-play": return StagePlaytestLauncher.VerifyStandalone();
                 case "stage-playtest-report": return File.Exists(StagePlaytestLauncher.Report) ? File.ReadAllText(StagePlaytestLauncher.Report) : "no report yet";
