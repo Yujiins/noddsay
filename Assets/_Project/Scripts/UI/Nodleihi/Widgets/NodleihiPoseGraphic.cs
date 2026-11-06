@@ -74,6 +74,11 @@ namespace Noddsay.Nodleihi.UI
                     elbowL = new Vector3(.04f,.60f + open,.15f); elbowR = new Vector3(.19f,.51f - open * .3f,.13f);
                     handL = new Vector3(.34f,.60f + open,.16f); handR = new Vector3(.34f,.51f - open * .3f,.16f);
                     break;
+                case 5:
+                    // O: elbows out at head height, hands meeting over the head (the sphinx quiz's true answer).
+                    elbowL = new Vector3(-.27f,.83f + cycle * .006f,-.02f); elbowR = new Vector3(.27f,.83f + cycle * .006f,-.02f);
+                    handL = new Vector3(-.035f,.99f,-.03f); handR = new Vector3(.035f,.99f,-.03f);
+                    break;
                 default:
                     float side = player % 2 == 0 ? -1 : 1;
                     elbowL = new Vector3(-.18f,.48f,.07f); elbowR = new Vector3(.18f,.48f,.07f);
@@ -96,10 +101,13 @@ namespace Noddsay.Nodleihi.UI
                 float width = Mathf.Min(r.width, r.height * .95f);
                 float height = width / .95f;
                 r = new Rect(r.center.x - width / 2, r.center.y - height / 2, width, height);
+                // Hands raised over the head (O) reach past the figure's unit height: only the top edge grows, so the
+                // figure keeps the same size and place as the other poses.
+                float top = motion == 5 ? 1.08f : 1f, yTop = r.yMin + height * top;
                 var tint = new Color(1, 1, 1, color.a);
                 vh.AddVert(new Vector3(r.xMin, r.yMin), tint, new Vector2(0, 0));
-                vh.AddVert(new Vector3(r.xMin, r.yMax), tint, new Vector2(0, 1));
-                vh.AddVert(new Vector3(r.xMax, r.yMax), tint, new Vector2(1, 1));
+                vh.AddVert(new Vector3(r.xMin, yTop), tint, new Vector2(0, top));
+                vh.AddVert(new Vector3(r.xMax, yTop), tint, new Vector2(1, top));
                 vh.AddVert(new Vector3(r.xMax, r.yMin), tint, new Vector2(1, 0));
                 vh.AddTriangle(0, 1, 2); vh.AddTriangle(2, 3, 0);
                 return;
@@ -127,6 +135,7 @@ namespace Noddsay.Nodleihi.UI
                 ea = P(.57f, .53f + open); eb = P(.59f, .45f - open * .3f);
                 ha = P(.86f, .53f + open); hb = P(.86f, .45f - open * .3f);
             }
+            else if (motion == 5) { ea = P(.2f, .7f); eb = P(.8f, .7f); ha = P(.46f, .95f); hb = P(.54f, .95f); }
             else if (motion == 4)
             {
                 float angle = time * 3;

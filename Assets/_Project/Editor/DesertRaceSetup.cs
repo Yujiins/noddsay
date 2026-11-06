@@ -109,6 +109,7 @@ namespace Noddsay.Editor
             var definition = ScriptableObject.CreateInstance<StageDefinition>();
             definition.displayName = "사막"; definition.sceneName = "Stage02_Desert"; definition.scenePath = ScenePath;
             definition.serverSceneKey = ""; definition.courseNote = "궁전과 오아시스를 지나는 양탄자 레이스";
+            definition.sphinxQuiz = true;
             AssetDatabase.CreateAsset(definition, "Assets/_Project/Settings/Stages/Stage02_Desert.asset");
             var catalog = AssetDatabase.LoadAssetAtPath<StageCatalog>("Assets/_Project/Settings/Stages/StageCatalog.asset");
             var catalogData = new SerializedObject(catalog); var entries = catalogData.FindProperty("stages");

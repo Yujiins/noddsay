@@ -1,5 +1,6 @@
 using System;
 using Noddsay.Gameplay;
+using Noddsay.Motion;
 using UnityEngine;
 
 namespace Noddsay.Desert
@@ -224,9 +225,14 @@ namespace Noddsay.Desert
                     DrawRegion(new Rect(435, 470f * 480f / 700f, 340, 124f * 480f / 700f), recognizedPanel, new Rect(sourceX + 435, 545, 340, 124));
                 DrawPlayerLabel(170, sourceX, FirstAnswer.HasValue, firstPlayerSlot);
                 DrawPlayerLabel(535, sourceX + 365, SecondAnswer.HasValue, secondPlayerSlot);
+                // SphinxRaceInput keeps the keyboard answers on as a fallback, so the key hint is shown only when the
+                // race itself runs on keyboard input; with the camera the players need the pose.
                 var keyboard = GetComponent<SphinxQuizKeyboardInput>();
+                var race = GetComponent<SphinxRaceInput>();
+                bool keys = keyboard && keyboard.isActiveAndEnabled
+                    && (!race || !race.router || race.router.MotionSourceComponent is FakeMotionSource);
                 GUI.Label(new Rect(60, 415, 720, 50), Time.time < feedbackUntil ? feedback
-                    : keyboard && keyboard.isActiveAndEnabled ? keyboard.Hint : "머리 위 O · 가슴 앞 X", caption);
+                    : keys ? keyboard.Hint : "맞으면 머리 위로 O · 틀리면 가슴 앞에 X", caption);
             }
             GUI.matrix = previousMatrix;
             GUI.color = previousColor;

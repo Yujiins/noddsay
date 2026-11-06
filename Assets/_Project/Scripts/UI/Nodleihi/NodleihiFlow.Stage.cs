@@ -253,15 +253,17 @@ namespace Noddsay.Nodleihi
         {
             Array.Clear(ready, 0, ready.Length); CancelPageRequests();
             int s = Session.tutorialStep;
+            bool sphinx = s == MotionNames.Length - 1 && SelectedStage && SelectedStage.sphinxQuiz;
             Set(NodleihiPage.Tutorial, "StepBadge/Step", (s + 1) + " / " + MotionNames.Length);
-            Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", MotionHints[s]);
-            Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + MotionNames[s]);
+            Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", sphinx ? SphinxMotionHint : MotionHints[s]);
+            Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + (sphinx ? SphinxMotionName : MotionNames[s]));
             StopTutorialVideo();
             for (int step = 0; step < MotionNames.Length; step++)
-                Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s);
+                Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s && !sphinx);
+            Find<RectTransform>(NodleihiPage.Tutorial, SphinxStepName).gameObject.SetActive(sphinx);
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
-            var clip = tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
+            var clip = !sphinx && tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
             var raw = player.GetComponent<RawImage>(); raw.gameObject.SetActive(clip); demo.gameObject.SetActive(!clip);
             demo.transform.parent.Find("Action").gameObject.SetActive(!clip); demo.transform.parent.Find("Tip").gameObject.SetActive(!clip);
             if (clip)
