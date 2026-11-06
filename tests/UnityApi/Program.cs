@@ -22,6 +22,7 @@ static class Program
         checks += await GoogleAuthChecks.Run();
         checks += await Local4ApiChecks.Run();
         checks += await ProgressQueueChecks.Run();
+        checks += await DesktopLaunchChecks.Run();
         Check(AccountInput.Password(new string('a',12)) && AccountInput.Password(new string(' ',12)),"server password policy has no invented composition rule");
         Check(!AccountInput.Password(new string('a',11)) && !AccountInput.Password(new string('a',129)),"password length boundaries");
         Check(AccountInput.Password(string.Concat(System.Linq.Enumerable.Repeat("😀",12))) && !AccountInput.Password("\ud800"),"password counts codepoints and rejects malformed surrogate");
