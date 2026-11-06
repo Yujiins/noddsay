@@ -11,6 +11,8 @@ namespace Noddsay.Editor
     public static class ItemAssetBuilder
     {
         public const string PrefabFolder = "Assets/_Project/Prefabs/Items";
+        /// <summary>Visual scale of the 2.35 m mystery box export (2.1 m shown): boxes 3 m apart in a gate clear each other while spinning.</summary>
+        public const float MysteryBoxVisualScale = .9f;
         public const string MaterialFolder = "Assets/_Project/Art/Materials/Items";
         public const string SpriteFolder = "Assets/_Project/Art/UI/Items";
         public static readonly string[] ModelNames = { "MysteryItemBox", "WingsPickup", "SirenPickup", "LightningArrowPickup" };
@@ -45,7 +47,7 @@ namespace Noddsay.Editor
                     if (name == "MysteryItemBox")
                     {
                         var trigger = root.AddComponent<SphereCollider>();
-                        trigger.isTrigger = true; trigger.radius = .98f;
+                        trigger.isTrigger = true; trigger.radius = ItemPickupBox.TriggerRadius;
                         root.AddComponent<ItemPickupBox>();
                     }
                     PrefabUtility.SaveAsPrefabAsset(root, path);

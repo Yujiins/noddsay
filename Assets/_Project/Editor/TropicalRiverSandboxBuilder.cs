@@ -827,11 +827,15 @@ namespace Noddsay.Editor
             Transform assembly = Group("Uphill rapids | boulders, foam and gorge walls", parent);
             // Boulders hug the edges of the 17 m channel: a 2.6 m footprint at 6 m from the centre
             // leaves the 5.2 m hull more than 2 m of clearance on the centreline.
-            float[] lateral = { -0.72f, 0.75f, -0.7f, 0.76f, -0.74f };
+            // Five evenly spaced slots up the climb, each a lateral fraction of the half-width; an empty slot
+            // stays clear. The fourth slot (right bank, three quarters up) is empty because its boulder sat on
+            // the right lane of the hand-placed boost row there (S15P31A206-154).
+            float?[] lateral = { -0.72f, 0.75f, -0.7f, null, -0.74f };
             for (int i = 0; i < lateral.Length; i++)
             {
+                if (lateral[i] == null) continue;
                 float t = Mathf.Lerp(TropicalRiverCourse.RapidsStart + 0.014f, TropicalRiverCourse.RapidsEnd - 0.012f, i / (lateral.Length - 1f));
-                Vector3 point = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (lateral[i] * TropicalRiverCourse.HalfWidth(t));
+                Vector3 point = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (lateral[i].Value * TropicalRiverCourse.HalfWidth(t));
                 var rock = Place("SM_Env_Rock_0" + (1 + random.Next(6)), point - Vector3.up * 0.7f, R(1.8f, 2.4f), R(0, 360), assembly, 1f, 2.6f);
                 rock.name = "Rapids boulder " + (i + 1);
                 var foam = (GameObject)PrefabUtility.InstantiatePrefab(Source("FX_Waterfall_Impact_01"));
