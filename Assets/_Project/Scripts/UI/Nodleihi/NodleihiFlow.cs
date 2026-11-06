@@ -112,7 +112,6 @@ namespace Noddsay.Nodleihi
                 });
             }
             Bind(NodleihiPage.Title, "Start", () => Navigate(NodleihiPage.Character));
-            Bind(NodleihiPage.Title, "Ranking", () => Notify("랭킹 화면은 아직 연결되지 않았어요."));
             for (int i = 0; i < 8; i++) { int c = i; Bind(NodleihiPage.Character, "Card" + i, () => SelectCharacter(c)); }
             for (int i = 0; i < 4; i++)
             {

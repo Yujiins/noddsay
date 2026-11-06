@@ -88,12 +88,9 @@ namespace Noddsay.Nodleihi
             player.clip = video; player.playOnAwake = false; player.isLooping = true;
             player.renderMode = VideoRenderMode.APIOnly; player.audioOutputMode = VideoAudioOutputMode.None;
 
-            // The movie contains the visual menu. Retain buttons/listeners, with transparent hit areas.
-            if (!controller.useAuthoredMenu)
-            {
-                HitArea(page, "Start", 438, 523, 415, 91);
-                HitArea(page, "Ranking", 462, 620, 356, 63);
-            }
+            // Only the legacy movie uses transparent hit areas for its baked controls.
+            if (controller.useAuthoredMenu) return;
+            HitArea(page, "Start", 438, 523, 415, 91);
             HitArea(page, "Sound", 1124, 27, 65, 65);
             HitArea(page, "Settings", 1197, 27, 65, 65);
             var sound = page.transform.Find("Sound");

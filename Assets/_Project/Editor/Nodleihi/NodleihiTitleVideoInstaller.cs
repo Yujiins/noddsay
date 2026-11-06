@@ -8,12 +8,14 @@ namespace Noddsay.Nodleihi.Editor
     public static class NodleihiTitleVideoInstaller
     {
         private const string Art = "Assets/_Project/Art/UI/Nodleihi/Video/";
+        internal const string CleanClipPath = Art + "TitleMotionClean.mp4";
+        internal const string CleanPosterPath = Art + "TitleMotionCleanPoster.png";
         [MenuItem("noddsay/Nodleihi/Apply Title Video")]
         public static void Apply()
         {
             if (EditorApplication.isPlaying) throw new System.InvalidOperationException("Stop Play Mode first.");
-            var clip = AssetDatabase.LoadAssetAtPath<VideoClip>(Art + "TitleMotion.mp4");
-            var poster = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "TitleMotionPoster.png");
+            var clip = AssetDatabase.LoadAssetAtPath<VideoClip>(CleanClipPath);
+            var poster = AssetDatabase.LoadAssetAtPath<Texture2D>(CleanPosterPath);
             if (!clip || !poster) throw new System.InvalidOperationException("Title video and poster must be imported first.");
             foreach (var path in new[] { NodleihiSandboxBuilder.Prefabs + "/Screens/00_Title.prefab", NodleihiSandboxBuilder.Prefabs + "/NodleihiUIRoot.prefab" })
             {
