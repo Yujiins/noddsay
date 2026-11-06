@@ -19,8 +19,9 @@ namespace Noddsay.Nodleihi.Editor
         public const string DirectoryPath = "Artifacts/FrontendSettings";
         public const string Report = DirectoryPath + "/review.txt";
         private const string Key = "Noddsay.FrontendSettingsReview";
-        private static bool active;
-        private static int step, tutorial, captureCount;
+        private static bool active, countdownCaptured, splitCaptured, completedCaptured;
+        private static int step, tutorial, captureCount, cameraReviewPhase;
+        private static Vector3 preparationGearPosition;
         private static double entered;
         private static float openedAt;
         private static NodleihiFlow flow;
@@ -46,7 +47,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             if (change == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(Key, false))
             {
-                SessionState.SetBool(Key, false); active = true; step = tutorial = 0;
+                SessionState.SetBool(Key, false); active = true; countdownCaptured = splitCaptured = completedCaptured = false; step = tutorial = cameraReviewPhase = 0;
                 flow = null; openedRace = null;
                 settings = null; settingsLauncher = null; settingsModal = null;
                 entered = EditorApplication.timeSinceStartup; EditorApplication.update += Tick;
@@ -81,9 +82,12 @@ namespace Noddsay.Nodleihi.Editor
                     case 1:
                         flow.frontendSettings.Open();
                         Assert(flow.optionsPanel.activeSelf, "settings opens above title");
+                        CheckSettingsSkin();
                         bool sound = AudioListener.volume > 0;
                         flow.frontendSettings.soundOff.onClick.Invoke(); Assert(AudioListener.volume == 0, "sound OFF works");
+                        CheckSoundSelection(flow.frontendSettings.soundOff);
                         flow.frontendSettings.soundOn.onClick.Invoke(); Assert(AudioListener.volume == 1, "sound ON works");
+                        CheckSoundSelection(flow.frontendSettings.soundOn);
                         if (!sound) flow.frontendSettings.soundOff.onClick.Invoke();
                         Capture("settings"); Next(); break;
                     case 2:
@@ -118,12 +122,38 @@ namespace Noddsay.Nodleihi.Editor
                         else Next();
                         break;
                     case 6:
-                        Assert(flow.Current == NodleihiPage.Camera && !flow.frontendSettings.launcher.gameObject.activeSelf,
-                            "settings hidden during camera preparation");
+                        if (!ReviewPreparation()) return;
+                        Assert(flow.Current == NodleihiPage.Camera && flow.frontendSettings.launcher.gameObject.activeSelf,
+                            "settings available during camera preparation");
+                        Assert(!flow.Find<Button>(NodleihiPage.Camera, "Back").gameObject.activeSelf,
+                            "tutorial shortcut no longer floats beside the moving cameras");
+                        Assert(settings.tutorial && settings.tutorialRow && settings.tutorialRow.activeSelf,
+                            "tutorial is bound inside preparation settings");
+                        CheckCameraChrome();
+                        preparationGearPosition = settings.launcher.transform.position;
                         Click(NodleihiPage.Camera, "CheckPractice"); Next(); break;
                     case 7:
                         // Camera readiness now starts the countdown automatically; its fallback start button stays hidden.
-                        if (!flow.RaceRunning) return;
+                        if (!flow.RaceRunning)
+                        {
+                            var cameraPanel = flow.Find<RectTransform>(NodleihiPage.Camera, "TeamCamera0");
+                            if (!completedCaptured && cameraPanel.GetComponent<CanvasGroup>().alpha == 1
+                                && cameraPanel.Find("Team border").GetComponent<CanvasGroup>().alpha == 1)
+                            { Capture("camera-complete"); completedCaptured = true; }
+                            if (!splitCaptured && flow.CameraDockProgress > .45f && flow.CameraDockProgress < .8f)
+                            {
+                                CheckPreviewAspect(); Capture("camera-hidden-intro"); splitCaptured = true;
+                                Assert(cameraPanel.GetComponent<CanvasGroup>().alpha == 0,
+                                    "completed camera preview is hidden during the intro without sliding");
+                                Assert((settings.launcher.transform.position - preparationGearPosition).sqrMagnitude < .01f,
+                                    "settings stays fixed during the start presentation");
+                            }
+                            if (!countdownCaptured && flow.raceStartSignal && flow.raceStartSignal.Remaining == 2)
+                            { Capture("countdown-hud"); countdownCaptured = true; }
+                            return;
+                        }
+                        CheckCameraChrome();
+                        CheckPreviewAspect();
                         Assert(flow.Current == NodleihiPage.Race && flow.CameraDocked, "camera preparation automatically starts race");
                         Assert(flow.frontendSettings == settings
                             && flow.frontendSettings.launcher == settingsLauncher
@@ -132,17 +162,15 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(flow.frontendSettings.launcher.gameObject.activeInHierarchy, "shared gear is visible during race");
                         var launcher = (RectTransform)flow.frontendSettings.launcher.transform;
                         Assert(Mathf.Approximately(launcher.rect.width, launcher.rect.height), "race gear keeps the circular button layout");
-                        Assert(launcher.anchorMin == Vector2.one && launcher.anchorMax == Vector2.one && launcher.pivot == Vector2.one,
-                            "shared gear is anchored to the upper-right corner");
-                        var launcherCorners = new Vector3[4]; launcher.GetWorldCorners(launcherCorners);
-                        Vector2 upperRight = flow.canvasRoot.InverseTransformPoint(launcherCorners[2]);
-                        Vector2 inset = flow.canvasRoot.rect.max - upperRight;
-                        Assert(inset.x > 0 && inset.x <= 32 && inset.y > 0 && inset.y <= 32,
-                            "gear stays inside the canvas upper-right margin: " + inset);
+                        var progress = flow.frontendSettings.raceProgress;
+                        Assert(progress == flow.Find<RectTransform>(NodleihiPage.Race, "Progress"), "gear is bound to the race progress bar");
+                        Vector3 gearOrigin = progress.InverseTransformPoint(launcher.position);
+                        Assert(Mathf.Abs(gearOrigin.x - progress.rect.xMax - settings.layoutSettings.raceProgressGap) < .1f
+                            && Mathf.Abs(gearOrigin.y - progress.rect.center.y) < .1f,
+                            "gear sits immediately to the right of the progress bar");
                         foreach (var view in flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceComboView>())
-                            Assert(view.transform.Find("CaptionPlate/SpriteSkin").GetComponent<Image>().sprite == view.style.comboCaptionSprite
-                                && AssetDatabase.GetAssetPath(view.style.comboCaptionSprite).StartsWith("Assets/Hyper_Casual_UI/Sprites/"),
-                                "combo caption uses the shared Hyper Casual sprite");
+                            Assert(!view.caption.gameObject.activeSelf && !view.transform.Find("CaptionPlate").gameObject.activeSelf
+                                && view.valueLabel.text == "SYNC", "SYNC replaces the counter without a caption panel");
                         foreach (var view in flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceSosView>())
                             Assert(view.transform.Find("WarningIcon").GetComponent<Image>().sprite == view.style.sosWarningSprite,
                                 "SOS uses the shared warning sprite");
@@ -159,8 +187,9 @@ namespace Noddsay.Nodleihi.Editor
                         var gear = (RectTransform)flow.frontendSettings.launcher.transform;
                         var rankCorners = new Vector3[4]; var gearCorners = new Vector3[4];
                         rank.GetWorldCorners(rankCorners); gear.GetWorldCorners(gearCorners);
-                        Assert(rank.gameObject.activeInHierarchy && rankCorners[2].x < gearCorners[0].x,
-                            "visible right rank leaves space for the settings gear");
+                        Assert(rank.gameObject.activeInHierarchy && rankCorners[0].x > gearCorners[2].x
+                            && Mathf.Approximately(rank.anchoredPosition.x, -20),
+                            "right rank aligns to the viewport edge, clear of the progress-bar gear");
                         Capture("race-gear"); Next(); break;
                     case 9:
                         openedRace = flow.Race; openedAt = openedRace.Elapsed;
@@ -181,11 +210,135 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(!flow.optionsPanel.activeSelf && flow.Race == openedRace && flow.RaceRunning,
                             "closing settings returns to the same running race");
                         Assert(flow.frontendSettings.launcher.gameObject.activeInHierarchy, "gear remains available after closing settings");
+                        Next(); break;
+                    case 12:
+                        settings.Open();
+                        Assert(settings.home.interactable, "return-to-title is available during a race");
+                        Assert(UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject == settings.close.gameObject,
+                            "opening settings focuses close, never game exit");
+                        Capture("game-actions"); Next(); break;
+                    case 13:
+                        settings.home.onClick.Invoke();
+                        Assert(flow.Current == NodleihiPage.Title && !flow.RaceRunning && !flow.StageReady && !settings.modal.activeSelf,
+                            "return-to-title uses normal navigation to stop the race, release the stage and close settings");
+                        Assert(!settings.home.interactable, "return-to-title is disabled on the title page");
                         Finish(null); break;
 
                 }
             }
             catch (Exception error) { Finish(error.ToString()); }
+        }
+        private static void CheckSettingsSkin()
+        {
+            Canvas.ForceUpdateCanvases();
+            var board = settings.modal.transform.Find("SettingsBoard");
+            Assert(board.Find("Face").GetComponent<Image>().sprite.name == "Claim reward popup" && !board.Find("Wood"),
+                "settings uses the character/map Hyper Casual panel without wooden chrome");
+            var row = settings.quit.transform.parent;
+            Assert(row == settings.home.transform.parent && row.GetComponent<HorizontalLayoutGroup>() && row.Find("GameLabel"),
+                "game exit and return-to-title share a labelled game row");
+            Assert(board.GetComponent<VerticalLayoutGroup>() && board.GetComponent<ContentSizeFitter>(),
+                "settings sections use standard layout groups and content sizing");
+            var cameraSection = board.Find("CameraSection");
+            Assert(cameraSection.GetChild(0).name == "CameraLabel" && cameraSection.GetChild(1).name == "DeviceRow",
+                "camera section keeps its heading above the device controls after repeated setup");
+            Assert(Mathf.Abs(settings.quit.transform.position.y - settings.home.transform.position.y) < .1f,
+                "game actions align side by side");
+            foreach (var button in new[] { settings.close, settings.soundOn, settings.soundOff, settings.previousCamera, settings.nextCamera, settings.quit, settings.home, settings.tutorial })
+            {
+                var feedback = button.GetComponent<MapSelection.MapButtonFeedback>();
+                Assert(feedback && feedback.face is Image image && image.sprite
+                    && AssetDatabase.GetAssetPath(image.sprite).StartsWith("Assets/Hyper_Casual_UI/"),
+                    button.name + " uses the shared UI pack");
+            }
+        }
+        private static void CheckSoundSelection(Button selected)
+        {
+            var feedback = selected.GetComponent<MapSelection.MapButtonFeedback>();
+            feedback.Tick(0);
+            Assert(!selected.interactable && ((Image)feedback.face).sprite == feedback.normalSprite
+                && ((Image)feedback.face).material == feedback.face.defaultMaterial,
+                "selected sound option uses the gold pack state");
+        }
+        private static bool ReviewPreparation()
+        {
+            switch (cameraReviewPhase)
+            {
+                case 0:
+                    var launcher = (RectTransform)settings.launcher.transform;
+                    Assert(launcher.anchorMin == Vector2.one && launcher.anchorMax == Vector2.one
+                        && launcher.anchoredPosition == -settings.layoutSettings.menuInset,
+                        "preparation settings stays at the top-right edge");
+                    var shade = flow.Find<RectTransform>(NodleihiPage.Camera, "Recognition shade");
+                    Assert(shade.anchorMin == Vector2.zero && shade.anchorMax == Vector2.one
+                        && shade.sizeDelta == Vector2.zero && shade.GetComponent<Graphic>().color.a > .5f,
+                        "recognition dimming covers the whole screen behind the opaque cameras");
+                    CheckPreviewAspect(); Capture("camera-preparation"); break;
+                case 1:
+                    settings.Open(); Capture("camera-settings"); break;
+                case 2:
+                    settings.tutorial.onClick.Invoke();
+                    Assert(flow.Current == NodleihiPage.Tutorial && !settings.modal.activeSelf,
+                        "settings tutorial action follows the existing tutorial route and closes the modal");
+                    Click(NodleihiPage.Tutorial, "Next"); break;
+                case 3:
+                    Click(NodleihiPage.Camera, "Ready0"); Click(NodleihiPage.Camera, "Ready2"); break;
+                case 4:
+                    for (int player = 0; player < 4; player++)
+                        Assert(flow.Find<RectTransform>(NodleihiPage.Camera, "Ready" + player).Find("Token").gameObject.activeSelf == (player == 0 || player == 2),
+                            "check token matches recognized player " + (player + 1));
+                    Capture("camera-partial-ready"); break;
+                case 5:
+                    flow.Stage.KeyboardSource.Input.SetTracking(1, TrackingState.Lost); break;
+                case 6:
+                    Assert(flow.Find<RectTransform>(NodleihiPage.Camera, "Ready0").Find("Token").gameObject.activeSelf && !flow.RaceRunning,
+                        "completed player keeps the check token after tracking loss while unverified players still block start");
+                    flow.Stage.KeyboardSource.Input.SetTracking(1, TrackingState.Tracked); break;
+                default: return true;
+            }
+            cameraReviewPhase++; entered = EditorApplication.timeSinceStartup;
+            return false;
+        }
+        private static void CheckPreviewAspect()
+        {
+            var texture = flow.Stage.Feed.Current;
+            float aspect = texture ? texture.width / (float)texture.height : flow.cameraUiSettings.fallbackAspect;
+            var page = flow.Current == NodleihiPage.Race ? NodleihiPage.Race : NodleihiPage.Camera;
+            for (int team = 0; team < 2; team++)
+            {
+                var card = flow.Find<RectTransform>(page, (page == NodleihiPage.Race ? "RaceCamera" : "TeamCamera") + team);
+                var raw = card.Find("Feed").GetComponent<RawImage>();
+                Assert(Mathf.Abs(raw.rectTransform.rect.width / raw.rectTransform.rect.height - aspect * .5f) < .001f,
+                    "team " + team + " keeps the source half-frame aspect on " + page);
+                if (texture) Assert(raw.uvRect == VisionCameraFeed.ToUv(CameraPreviewLayout.Region(team), flow.Stage.Feed.IsMirrored),
+                    "team " + team + " keeps its complete, constant texture region");
+            }
+        }
+        private static void CheckCameraChrome()
+        {
+            for (int team = 0; team < 2; team++)
+            {
+                var preparation = flow.Find<RectTransform>(NodleihiPage.Camera, "TeamCamera" + team);
+                var race = flow.Find<RectTransform>(NodleihiPage.Race, "RaceCamera" + team);
+                Assert(preparation.GetComponent<Mask>() && !preparation.GetComponent<Mask>().showMaskGraphic
+                    && preparation.GetComponent<CameraPreviewShape>().enabled && !preparation.Find("Face").gameObject.activeSelf,
+                    "camera preparation clips video to the rounded mask without old chrome");
+                var shape = preparation.GetComponent<CameraPreviewShape>();
+                Assert(shape.roundLeft == (team == 0) && shape.roundRight == (team == 1),
+                    "joined preparation preview rounds only the outer corners");
+                var raceShape = race.GetComponent<CameraPreviewShape>();
+                Assert(race.GetComponent<Mask>() && raceShape.roundLeft && raceShape.roundRight,
+                    "race preview rounds all four corners");
+                var well = preparation.Find("Camera well").GetComponent<Graphic>();
+                Assert(well.color == race.Find("Camera well").GetComponent<Graphic>().color && well.color.a == 1,
+                    "preparation and race camera surfaces are fully opaque");
+                if (flow.CameraDocked)
+                {
+                    Assert(preparation.GetComponent<CanvasGroup>().alpha == 0 && race.GetComponent<CanvasGroup>().alpha == 1,
+                        "hidden central preview switches directly to opaque race previews");
+                    Assert(race.localScale == Vector3.one, "race preview uses its own aspect-correct geometry");
+                }
+            }
         }
         private static void Finish(string error)
         {

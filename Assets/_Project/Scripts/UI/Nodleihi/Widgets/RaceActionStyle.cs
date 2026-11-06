@@ -12,6 +12,7 @@ namespace Noddsay.Nodleihi.UI
         public string comboCaption = "부스터 콤보";
         public string maxCaption = "부스터 MAX";
         public string maxValue = "MAX";
+        public string syncValue = "SYNC";
         public string countFormat = "{0}<size=55%>/{1}</size>";
         public Color ink = new Color(.035f, .12f, .22f);
         public Color cream = new Color(1f, .96f, .84f);

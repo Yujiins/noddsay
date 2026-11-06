@@ -17,7 +17,6 @@ namespace Noddsay.Nodleihi.Editor
             var root = PrefabUtility.LoadPrefabContents(RaceActionHudInstaller.RootPath);
             try { Configure(root.GetComponent<NodleihiFlow>()); PrefabUtility.SaveAsPrefabAsset(root, RaceActionHudInstaller.RootPath); }
             finally { PrefabUtility.UnloadPrefabContents(root); }
-            AssetDatabase.SaveAssets();
         }
 
         public static void Configure(NodleihiFlow flow)
@@ -28,13 +27,17 @@ namespace Noddsay.Nodleihi.Editor
             for (int team = 0; team < MatchSession.TeamCount; team++)
             {
                 var camera = (RectTransform)page.Find("RaceCamera" + team);
-                var view = camera.GetComponent<RaceTeamHudLayout>() ?? camera.gameObject.AddComponent<RaceTeamHudLayout>();
+                var view = camera.GetComponent<RaceTeamHudLayout>();
+                if (!view) view = camera.gameObject.AddComponent<RaceTeamHudLayout>();
                 view.settings = settings;
                 view.actionStyle = AssetDatabase.LoadAssetAtPath<RaceActionStyle>(RaceActionHudInstaller.StylePath);
                 view.page = page; view.cameraCard = camera;
                 view.combo = (RectTransform)page.Find("Gauge" + team);
-                view.comboGraphic = view.combo.GetComponent<RaceComboView>().ring.rectTransform;
+                view.comboVisual = view.combo.GetComponent<RaceComboView>().ring;
+                view.comboGraphic = view.comboVisual.rectTransform;
                 view.sos = (RectTransform)page.Find("Sos" + team);
+                view.sosVisual = view.sos.GetComponent<RaceSosView>().graphic;
+                view.sosAccent = (RectTransform)view.sos.Find("WarningIcon");
                 view.headerBottom = (RectTransform)page.Find("Item" + team + "_0");
                 if (!view.headerBottom) throw new InvalidOperationException("Missing team item row: " + team);
                 view.rightTeam = team != 0;

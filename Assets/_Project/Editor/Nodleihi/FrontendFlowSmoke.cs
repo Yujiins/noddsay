@@ -42,7 +42,7 @@ namespace Noddsay.Nodleihi.Editor
         private static int strokeIndex;
         private static NodleihiFlow flow;
         private static readonly List<string> passed = new List<string>(), failed = new List<string>();
-        private static bool active, lossChecked, countdownLossChecked;
+        private static bool active, lossChecked;
         private static float[] startProgress = new float[2];
         private static int pickupsSeen, bowsSeen, photosSeen;
         private static int crocClapsSeen, crocHoldsSeen, crocEscapesSeen, crocCrossInterference, crocHoldMismatches, crocHudMisses;
@@ -96,7 +96,7 @@ namespace Noddsay.Nodleihi.Editor
             SessionState.EraseBool(PreparationKey);
             state = round = tutorialStep = cycles = 0; stateAt = EditorApplication.timeSinceStartup;
             nextProgressAt = 0;
-            passed.Clear(); failed.Clear(); active = true; lossChecked = countdownLossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
+            passed.Clear(); failed.Clear(); active = true; lossChecked = false; pickupsSeen = bowsSeen = photosSeen = 0;
             crocClapsSeen = crocHoldsSeen = crocEscapesSeen = crocCrossInterference = crocHoldMismatches = crocHudMisses = 0; crocMaxHeldDrift = 0f; trackedCrocodile = null;
             itemUsesSeen = itemCountersSeen = itemStrikesSeen = itemConsumeMismatches = wingsMovingFrames = itemLightningSeen = 0; TrackItems(null);
             itemHintFrames = itemIconFrames = itemIconMisses = useGuideLeaks = 0;
@@ -243,18 +243,12 @@ namespace Noddsay.Nodleihi.Editor
                         if (!flow.CameraDocked) return;
                         Require(flow.CameraDocked && flow.CameraDockProgress == 1, "camera panels dock before the race can start");
                         Require(flow.RaceIntro && flow.RaceIntro.IsReady, "orbit and split finish before the automatic countdown");
-                        if (!countdownLossChecked) { Fake.Input.SetTracking(2, TrackingState.Lost); }
+                        Fake.Input.SetTracking(2, TrackingState.Lost);
                         Next(); break;
                     case 7:
-                        if (!countdownLossChecked)
-                        {
-                            if (now - stateAt < 1.5) return;
-                            Require(flow.Current == NodleihiPage.Camera && !flow.RaceRunning, "losing a player during the countdown cancels it");
-                            countdownLossChecked = true;
-                            Fake.Input.SetTracking(2, TrackingState.Tracked);
-                            state = 5; stateAt = now; return;
-                        }
                         if (flow.Current != NodleihiPage.Race) return;
+                        Require(!flow.Router.IsRecognized(flow.Router.Player(1)), "completed verification starts the race despite tracking loss during countdown");
+                        Fake.Input.SetTracking(2, TrackingState.Tracked);
                         Require(flow.RaceRunning && Stage.Race.State == RaceState.Racing, "countdown starts the shared race clock");
                         Require(Mathf.Abs(Stage.Camera(0).rect.width - .5f) < .01f && Mathf.Abs(Stage.Camera(1).rect.x - .5f) < .01f, "50:50 split cameras");
                         Require(Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).Count(c => c.isActiveAndEnabled && c.targetTexture == null) == 2, "exactly two screen cameras during the race");

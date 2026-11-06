@@ -97,6 +97,17 @@ namespace Noddsay.Nodleihi
 
         private void Wire()
         {
+            if (frontendSettings)
+            {
+                frontendSettings.TutorialRequested += OpenSettingsTutorial;
+                frontendSettings.HomeRequested += OpenSettingsHome;
+                unbind.Add(() =>
+                {
+                    if (!frontendSettings) return;
+                    frontendSettings.TutorialRequested -= OpenSettingsTutorial;
+                    frontendSettings.HomeRequested -= OpenSettingsHome;
+                });
+            }
             Bind(NodleihiPage.Title, "Start", () => Navigate(NodleihiPage.Character));
             Bind(NodleihiPage.Title, "Ranking", () => Notify("랭킹 화면은 아직 연결되지 않았어요."));
             for (int i = 0; i < 8; i++) { int c = i; Bind(NodleihiPage.Character, "Card" + i, () => SelectCharacter(c)); }
@@ -136,6 +147,8 @@ namespace Noddsay.Nodleihi
                 if (b.name == "Practice") b.onClick.AddListener(ToggleInputMode);
             }
         }
+        private void OpenSettingsTutorial() => Navigate(NodleihiPage.Tutorial);
+        private void OpenSettingsHome() => Navigate(NodleihiPage.Title);
         private void Bind(NodleihiPage p, string name, Action action)
         {
             var button = TryFind<Button>(p, name);

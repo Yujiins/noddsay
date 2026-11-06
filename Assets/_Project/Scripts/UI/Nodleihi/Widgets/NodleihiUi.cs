@@ -79,6 +79,30 @@ namespace Noddsay.Nodleihi.UI
             var g = Node(p, name, x, y, w, h).gameObject.AddComponent<NodleihiPoseGraphic>();
             g.player = player; g.motion = motion; g.color = Cyan; g.raycastTarget = false; return g;
         }
+        /// <summary>Shared camera content geometry for the docking preview and the race HUD.</summary>
+        public static void LayoutTeamCamera(RectTransform card, int firstPlayer)
+        {
+            float width = card.rect.width, height = card.rect.height;
+            // The whole card is a half-frame. Labels overlay it without changing the video aspect.
+            PlaceCameraChild(card, "Feed", 0, 0, width, height);
+            PlaceCameraChild(card, "Camera well", 0, 0, width, height);
+            PlaceCameraChild(card, "Caption", 8, 8, width - 16, 25);
+            for (int side = 0; side < 2; side++)
+            {
+                float cell = width * .5f;
+                PlaceCameraChild(card, "Pose" + (firstPlayer + side), side * cell, 0, cell, height);
+                PlaceCameraChild(card, "Player" + side, side * cell, height - 30, cell, 24);
+            }
+        }
+        private static void PlaceCameraChild(RectTransform parent, string name, float x, float y, float width, float height)
+        {
+            var child = parent.Find(name) as RectTransform;
+            if (!child) return;
+            child.anchorMin = child.anchorMax = child.pivot = new Vector2(0, 1);
+            child.anchoredPosition = new Vector2(x, -y);
+            child.sizeDelta = new Vector2(Mathf.Max(1, width), Mathf.Max(1, height));
+            child.localScale = Vector3.one;
+        }
         public static RectTransform CameraCard(Transform p, string name, int firstPlayer, int count, float x, float y, float w, float h)
         {
             var r = Board(p, name, x, y, w, h, true);

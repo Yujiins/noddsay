@@ -80,6 +80,8 @@ namespace Noddsay.Nodleihi.Editor
             for(int i=0;i<views.Length;i++)property.GetArrayElementAtIndex(i).objectReferenceValue=views[i];
             so.ApplyModifiedPropertiesWithoutUndo();EditorUtility.SetDirty(flow);
             RaceHudLayoutInstaller.Configure(flow);
+            RaceHudPackInstaller.Configure(flow.pages[(int)NodleihiPage.Race]);
+            RaceHudPackInstaller.ConfigureCameraPage(flow.pages[(int)NodleihiPage.Camera]);
         }
 
         [MenuItem("noddsay/UI/Apply SOS Cooldown Widgets")]
