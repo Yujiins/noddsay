@@ -4,6 +4,8 @@
 
 Google 로그인 추가 및 기존 이메일 계정 연결은 [Google 로그인 안내](google-login-guide.md)를 참고한다. 기존 이메일 인증 API와 세션 수명은 유지한다. Google 전용 계정은 비밀번호가 없고 이메일/비밀번호 로그인은 거부된다.
 
+동시 이메일 로그인은 DB 연결을 반환한 뒤 비밀번호를 검사하고 짧은 트랜잭션에서 계정 상태를 다시 확인해 세션을 발급한다. 웹·네이티브 공통 처리와 경합 검증은 [로그인 트랜잭션](login-transactions.md)을 참고한다.
+
 - Story: S15P31A206-114
 - 계약: [API 설명](../api/mvp-api-contract.md), [OpenAPI](../api/openapi.yaml)
 - 실행: [백엔드 안내](backend-guide.md). 기본 주소 `http://localhost:8080/api/v1`.
