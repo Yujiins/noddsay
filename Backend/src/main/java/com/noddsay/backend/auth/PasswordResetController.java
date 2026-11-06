@@ -19,7 +19,7 @@ class PasswordResetController {
     record Complete(String verificationToken, String newPassword) {
         @Override public String toString() { return "Complete[redacted]"; }
     }
-    @PostMapping @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PostMapping @ResponseStatus(HttpStatus.ACCEPTED)
     void send(HttpServletRequest request, @RequestBody Send body) {
         anonymous(request); reset.send(body.email());
     }

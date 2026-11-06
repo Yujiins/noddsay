@@ -36,7 +36,7 @@ class EmailDailyQuota {
         this.zone = ZoneId.of(timeZone);
     }
 
-    // Uniform preflight for queued password-reset requests, including unknown addresses.
+    // Preflight for eligible password-reset accounts, after account-state validation.
     // The worker still reserves atomically before SMTP; this check alone never consumes a slot.
     void requireAvailable() {
         var now = clock.instant();
