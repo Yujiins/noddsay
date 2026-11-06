@@ -248,7 +248,8 @@ class PasswordResetIntegrationIT {
         String wrong=current.equals("000000")?"000001":"000000";
         for(int i=0;i<4;i++)error(verify(wrong),422,"EMAIL_VERIFICATION_INVALID");
         error(verify(current),422,"EMAIL_VERIFICATION_INVALID");
-        age(61); current=sentCode(3); age(300); error(verify(current),422,"EMAIL_VERIFICATION_INVALID");
+        // Stay beyond the expiry boundary despite sub-second DB/JVM clock precision differences.
+        age(61); current=sentCode(3); age(301); error(verify(current),422,"EMAIL_VERIFICATION_INVALID");
         String token=proof(sentCode(4)); age(61); sentCode(5);
         error(complete(token),422,"PASSWORD_RESET_VERIFICATION_REQUIRED");
         age(61); error(send(email),429,"EMAIL_RESEND_LIMITED");
@@ -316,7 +317,8 @@ class PasswordResetIntegrationIT {
         }
     }
 
-    @Test void passwordCheckedBeforeResetCannotIssueFreshSessionAfterReset() throws Exception {
+    @ParameterizedTest @ValueSource(strings={"/auth/login", "/web/auth/login"})
+    void passwordCheckedBeforeResetCannotIssueFreshSessionAfterReset(String loginPath) throws Exception {
         String token=proof(sentCode(1));
         var checked=new CountDownLatch(1); var resume=new CountDownLatch(1);
         doAnswer(invocation->{
@@ -324,12 +326,15 @@ class PasswordResetIntegrationIT {
             assertThat(resume.await(15,TimeUnit.SECONDS)).isTrue(); return result;
         }).when(passwords).matches(eq(OLD),anyString());
         try(var exec=Executors.newSingleThreadExecutor()) {
-            var login=exec.submit(()->call("/auth/login",Map.of("email",email,"password",OLD)));
+            var login=exec.submit(()->call(loginPath,Map.of("email",email,"password",OLD)));
             try {
                 assertThat(checked.await(10,TimeUnit.SECONDS)).isTrue();
                 assertThat(complete(token).statusCode()).isEqualTo(204);
             } finally { resume.countDown(); }
-            error(login.get(15,TimeUnit.SECONDS),401,"INVALID_CREDENTIALS");
+            var result=login.get(15,TimeUnit.SECONDS);
+            error(result,401,"INVALID_CREDENTIALS");
+            assertThat(result.headers().allValues("Set-Cookie")).isEmpty();
+            assertThat(db.queryForObject("SELECT count(*) FROM noddsay.auth_sessions WHERE user_id=?",Integer.class,user)).isZero();
         }
     }
 }
