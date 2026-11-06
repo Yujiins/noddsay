@@ -99,6 +99,20 @@ namespace Noddsay.Networking
             }
             finally { gate.Release(); }
         }
+
+        // Website 게임 시작 handoff (DesktopLaunchClient). The session changes only when the exchange succeeds, so an
+        // approval that is still pending (409) leaves the current state as it was.
+        internal async Task<User> ExchangeDesktopLaunchAsync(string path, string verifier, CancellationToken ct)
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var session = await api.SendAsync<AuthSession>("POST", path, new DesktopExchangeRequest { codeVerifier = verifier }, cancellation: ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                Clear(); Set(session); return CurrentUser;
+            }
+            finally { gate.Release(); }
+        }
         public async Task<T> SendAsync<T>(string method, string path, object body = null, string idempotencyKey = null,
             string raceToken = null, CancellationToken cancellation = default)
         {

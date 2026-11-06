@@ -60,6 +60,14 @@ namespace Noddsay.Core
 
         private IEnumerator Start()
         {
+            // Release Windows builds enter only through the website's 게임 시작 (WebLaunchGate).
+            if (WebLaunchGate.Required)
+            {
+                var gate = gameObject.AddComponent<WebLaunchGate>();
+                yield return gate.Run(ApiBaseUrl);
+                if (!gate.Passed) yield break;
+                Destroy(gate);
+            }
             if (!loadFrontendOnStart) yield break;
             var existing = SceneManager.GetSceneByName(frontendSceneName);
             if (existing.IsValid() && existing.isLoaded) yield break;

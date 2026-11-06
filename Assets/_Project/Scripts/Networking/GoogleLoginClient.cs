@@ -90,7 +90,7 @@ namespace Noddsay.Networking
         private void RequireRegistration() { if (registrationToken == null) throw new InvalidOperationException("Start Google login first."); }
         internal static string Challenge(string verifier)
         { using var sha = SHA256.Create(); return Base64(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier))); }
-        private static string RandomValue()
+        internal static string RandomValue()
         { var bytes = new byte[32]; using var rng = RandomNumberGenerator.Create(); rng.GetBytes(bytes); return Base64(bytes); }
         private static string Base64(byte[] value) => Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
