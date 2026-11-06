@@ -56,8 +56,8 @@ namespace Noddsay.Nodleihi.Editor
             flow.titleFont.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { flow.bodyFont };
             flow.menuBackground = Sprite(Art + "/Backgrounds/MenuRiver.png");
             flow.titleBackground = Sprite(Art + "/Backgrounds/TitleKeyArt.png");
-            flow.titleVideoClip = AssetDatabase.LoadAssetAtPath<UnityEngine.Video.VideoClip>(Art + "/Video/TitleMotion.mp4");
-            flow.titleVideoPoster = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "/Video/TitleMotionPoster.png");
+            flow.titleVideoClip = AssetDatabase.LoadAssetAtPath<UnityEngine.Video.VideoClip>(NodleihiTitleVideoInstaller.CleanClipPath);
+            flow.titleVideoPoster = AssetDatabase.LoadAssetAtPath<Texture2D>(NodleihiTitleVideoInstaller.CleanPosterPath);
             flow.gameLogo = Sprite(Art + "/Brand/GameLogo.png"); flow.teamLogo = Sprite(Art + "/Brand/TeamLogo.png");
             string icons = "Assets/_Project/StartScreen/UI/Art/Icons/";
             flow.soundOnIcon = Sprite(icons + "audioOn.png"); flow.soundOffIcon = Sprite(icons + "audioOff.png"); flow.settingsIcon = Sprite(icons + "gear.png");

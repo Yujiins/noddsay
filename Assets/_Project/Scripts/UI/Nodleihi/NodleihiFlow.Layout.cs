@@ -83,9 +83,7 @@ namespace Noddsay.Nodleihi
             var p = Page(NodleihiPage.Title);
             if (!titleVideoClip) EnsureAnimatedTitle(p.gameObject, characters, celebrationRaftPrefab, menuBackground, Shader.Find("Noddsay/Nodleihi/TitleWater"));
             Image(p, "GameLogo", gameLogo, 400, 20, 480, 240);
-            Button(p, "Start", "게임 시작", 440, 535, 400, 75, true);
-            Button(p, "Ranking", "랭킹 보기", 465, 620, 350, 60);
-            IconButton(p, "Sound", soundOnIcon, 1130, 20);
+            Button(p, "Start", "게임 시작", 440, 592, 400, 75, true);
             IconButton(p, "Settings", settingsIcon, 1200, 20);
             if (titleVideoClip) NodleihiTitleVideo.ConfigurePage(p.gameObject, titleVideoClip, titleVideoPoster);
         }

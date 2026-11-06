@@ -75,7 +75,8 @@ namespace Noddsay.Nodleihi.Editor
                     case 0:
                         AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
                         Assert(flow.Current == NodleihiPage.Title && flow.frontendSettings, "Bootstrap loads shared settings");
-                        Assert(!flow.Find<Button>(NodleihiPage.Title, "Sound").gameObject.activeSelf, "old sound button hidden");
+                        var titleSound = flow.TryFind<Button>(NodleihiPage.Title, "Sound");
+                        Assert(!titleSound || !titleSound.gameObject.activeSelf, "title has no sound shortcut");
                         settings = flow.frontendSettings;
                         settingsLauncher = flow.frontendSettings.launcher;
                         settingsModal = flow.optionsPanel;
