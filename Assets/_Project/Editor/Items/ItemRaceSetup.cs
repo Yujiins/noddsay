@@ -21,15 +21,23 @@ namespace Noddsay.Editor
         private const string SirenIconPath = ItemAssetBuilder.SpriteFolder + "/item-siren.png";
         private const string LightningIconPath = ItemAssetBuilder.SpriteFolder + "/item-lightning-arrow.png";
 
+        /// <summary>
+        /// Five boxes 3 m apart on full-width water (18–26 m): the 1.5 m trigger spheres touch, so a hull crossing the
+        /// gate anywhere within ±7.5 m collects, and the spinning 2.1 m boxes clear each other. Shared with the desert rows.
+        /// </summary>
+        public static readonly float[] WideLaneOffsets = { -6f, -3f, 0f, 3f, 6f };
+        /// <summary>Four boxes for the 17 m uphill rapids, whose bank boulders sit 6.4 m from the centreline.</summary>
+        public static readonly float[] NarrowLaneOffsets = { -4.5f, -1.5f, 1.5f, 4.5f };
+
         private static readonly Gate[] Gates =
         {
-            // Six gates offer more opportunities, but every gate can yield at most one item.
-            new Gate(28f, -4f, 0f, 4f),       // open starting water
-            new Gate(145f, -5f, 0f, 5f),      // broad island loop, after the log slalom
-            new Gate(224f, -5f, 0f, 5f),      // island exit, before the rapids
-            new Gate(274f, -3f, 0f, 3f),      // uphill rapids: narrow but still offers three reachable lanes
-            new Gate(370f, -4f, 0f, 4f),      // cave approach, after plunge recovery
-            new Gate(410f, -4f, 0f, 4f)       // cave exit, well before the final log
+            // Six gates offer more opportunities, but every gate can yield at most one item per team.
+            new Gate(28f, WideLaneOffsets),     // open starting water
+            new Gate(145f, WideLaneOffsets),    // broad island loop, after the log slalom
+            new Gate(224f, WideLaneOffsets),    // island exit, before the rapids
+            new Gate(274f, NarrowLaneOffsets),  // uphill rapids: narrow, four lanes between the boulders
+            new Gate(370f, WideLaneOffsets),    // cave approach, after plunge recovery
+            new Gate(410f, WideLaneOffsets)     // cave exit, well before the final log
         };
 
         [MenuItem("noddsay/Items/Rebuild Route Item Boxes")]
@@ -82,7 +90,7 @@ namespace Noddsay.Editor
                 foreach (float offset in gate.laneOffsets)
                 {
                     GameObject box = (GameObject)PrefabUtility.InstantiatePrefab(source);
-                    box.name = $"? Box | {gate.distance:F0} m | lane {offset:+0;-0;0}";
+                    box.name = $"? Box | {gate.distance:F0} m | lane {offset:+0.#;-0.#;0}";
                     box.transform.SetParent(gateGroup, false);
                     box.transform.SetPositionAndRotation(centre + right * offset + Vector3.up * 1.25f, rotation);
                     ItemPickupBox pickup = box.GetComponent<ItemPickupBox>();
@@ -124,6 +132,19 @@ namespace Noddsay.Editor
         {
             Transform group = markers.Find(BoxesName);
             return group == null ? 0 : group.GetComponentsInChildren<ItemPickupBox>(true).Length;
+        }
+
+        /// <summary>Gate and box counts of the open river scene, for unattended reports.</summary>
+        public static string DescribeOpenSceneBoxes()
+        {
+            Transform markers = FindMarkers(SceneManager.GetActiveScene());
+            if (markers == null) return "no course marker group";
+            Transform group = markers.Find(BoxesName);
+            if (group == null) return "no item box group";
+            var lines = new System.Text.StringBuilder();
+            foreach (ItemPickupZone zone in group.GetComponentsInChildren<ItemPickupZone>(true))
+                lines.AppendLine($"{zone.name}: {zone.GetComponentsInChildren<ItemPickupBox>(true).Length} boxes, refill {zone.RefillSeconds:F0} s");
+            return lines.ToString().TrimEnd();
         }
 
         private readonly struct Gate

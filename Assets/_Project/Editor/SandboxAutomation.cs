@@ -107,6 +107,12 @@ namespace Noddsay.Editor
                 case "stage-playtest-report": return File.Exists(StagePlaytestLauncher.Report) ? File.ReadAllText(StagePlaytestLauncher.Report) : "no report yet";
                 case "item-playtest": ItemEffectsPlaytest.RunInEditor(); return "item effects play-mode verification started; report in " + ItemEffectsPlaytest.ReportPath;
                 case "item-report": return File.Exists(ItemEffectsPlaytest.ReportPath) ? File.ReadAllText(ItemEffectsPlaytest.ReportPath) : "no report yet";
+                case "item-checks": ItemGameplayChecks.Run(); return "item pickup, gate refill and inventory checks passed";
+                case "rebuild-item-boxes":
+                    OpenSceneForEditing(TropicalRiverSandboxBuilder.ScenePath);
+                    ItemRaceSetup.RebuildRouteItemBoxes();
+                    return ItemRaceSetup.DescribeOpenSceneBoxes() + "\n" + State();
+                case "desert-item-rows": OpenSceneForEditing(DesertItemRows.ScenePath); return DesertItemRows.RebuildOpenScene() + "\n" + State();
                 case "review-vision-race": VisionRaceReview.Run(); return "review started; Artifacts/Vision179/review.txt";
                 case "vision-report": return VisionRaceReview.Describe();
                 case "check-live-keyboard": VisionLiveKeyboardCheck.Run(); return "checking loaded-scene keyboard; Artifacts/Vision179/loaded-scene-keyboard.txt";
@@ -147,6 +153,16 @@ namespace Noddsay.Editor
                     }
                     throw new InvalidOperationException("Unknown command: " + command);
             }
+        }
+
+        /// <summary>Opens a scene for an unattended edit; refuses instead of prompting when the active scene has unsaved changes.</summary>
+        private static void OpenSceneForEditing(string path)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+            Scene active = SceneManager.GetActiveScene();
+            if (active.path == path) return;
+            if (active.isDirty) throw new InvalidOperationException("Save or revert " + active.path + " before opening " + path);
+            EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
         }
 
         /// <summary>Lists colliders under and around a world point: "probe x y z" (hull-sized overlap box plus a downward ray).</summary>

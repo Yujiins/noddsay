@@ -16,6 +16,7 @@ x-backend:
   - S15P31A206-215
   - S15P31A206-216
   - S15P31A206-217
+  - S15P31A206-221
   auth:
     tokenStorage: PostgreSQL SHA-256 digests of random opaque tokens; no Redis
     accessTtlDefault: PT15M
@@ -41,8 +42,8 @@ x-backend:
     externalHttps: 443
 info:
   title: noddsay 로컬 4인 API
-  version: 0.8.0
-  description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적 요약과 사용자 선택에 따른 카메라 진단을 서버와 통신한다. 이전 방·경기 로그·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
+  version: 0.9.0
+  description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적, 개발용 경기·아이템·충돌 로그 및 선택적 카메라 진단을 서버와 통신한다. 이전 온라인 방·경기·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
 servers:
 - url: https://api.example.invalid/api/v1
   description: 문서용 자리표시자. 실제 배포 주소 아님.
@@ -59,7 +60,57 @@ tags:
 - name: WebAuth
 - name: DesktopLaunch
 - name: CameraDiagnostics
+- name: GameplayLogs
 paths:
+  /users/me/gameplay-logs/{eventId}:
+    put:
+      operationId: submitGameplayLog
+      tags: [GameplayLogs]
+      summary: 개발용 로컬 경기 결과·아이템·충돌 로그 저장
+      description: 'JSON 최대 2MiB. 계정/경기 UUID별 불변 기록. 동일 내용 재전송은 200 duplicate, 변경 재전송은 409. 새 기록은 계정당 분당 60건. CSV는 개발자 DB 도구로 내보낸다. 자세한 계약은 gameplay-logs.md 참조.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameplayLog'
+      responses:
+        '200':
+          description: 최초 저장 또는 동일 내용 재전송
+          headers:
+            X-Request-Id:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [eventId, stored, duplicate]
+                properties:
+                  eventId: {type: string, format: uuid}
+                  stored: {type: boolean}
+                  duplicate: {type: boolean}
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
   /users/me/camera-logs/{eventId}:
     put:
       operationId: submitCameraLog
@@ -2811,6 +2862,80 @@ components:
           type: array
           items:
             type: string
+    GameplayLog:
+      type: object
+      additionalProperties: false
+      required: [schema, clientVersion, mapId, mapName, mapVersion, rulesVersion, startedAt, endedAt, inputMode, playDurationMs, pausedDurationMs, endReason, winnerTeam, rules, teams, itemEvents, collisionEvents]
+      properties:
+        schema: {type: integer, enum: [1]}
+        clientVersion: {type: string, minLength: 1, maxLength: 128}
+        mapId: {type: string, minLength: 1, maxLength: 128}
+        mapName: {type: string, minLength: 1, maxLength: 128}
+        mapVersion: {type: string, minLength: 1, maxLength: 128}
+        rulesVersion: {type: string, minLength: 1, maxLength: 128}
+        startedAt: {type: string, format: date-time}
+        endedAt: {type: string, format: date-time}
+        inputMode: {type: string, enum: [CAMERA, KEYBOARD, AUTOMATED_TEST]}
+        playDurationMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        pausedDurationMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        endReason: {type: string, enum: [COMPLETED, ABORTED, TIME_LIMIT, GRACE_TIMEOUT, INTERRUPTED]}
+        winnerTeam: {type: integer, nullable: true, minimum: 1, maximum: 2}
+        rules:
+          type: object
+          minProperties: 1
+          maxProperties: 64
+          description: 실제 플레이 당시 수치 스냅샷. 키는 영문자로 시작하는 영숫자/밑줄 64자 이내.
+          additionalProperties: {type: number, minimum: 0, maximum: 86400000}
+        teams:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [teamId, characterIds, completed, finishTimeMs, result]
+            properties:
+              teamId: {type: integer, minimum: 1, maximum: 2}
+              characterIds:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items: {type: string, nullable: true, minLength: 1, maxLength: 64}
+              completed: {type: boolean}
+              finishTimeMs: {type: integer, format: int64, nullable: true, minimum: 0, maximum: 86400000}
+              result: {type: string, enum: [WIN, LOSS, DRAW, DNF]}
+        itemEvents:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, relatedUseId, elapsedMs, actorTeam, targetTeam, itemId, itemName, eventType, effectType, effectDurationMs]
+            properties:
+              id: {type: string, format: uuid}
+              relatedUseId: {type: string, format: uuid, nullable: true}
+              elapsedMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+              actorTeam: {type: integer, minimum: 1, maximum: 2}
+              targetTeam: {type: integer, minimum: 1, maximum: 2}
+              itemId: {type: string, minLength: 1, maxLength: 128}
+              itemName: {type: string, minLength: 1, maxLength: 128}
+              eventType: {type: string, enum: [USE, COUNTER_SUCCESS, COUNTER_FAILED]}
+              effectType: {type: string, minLength: 1, maxLength: 128}
+              effectDurationMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        collisionEvents:
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, elapsedMs, teamId, category, targetCode, targetName]
+            properties:
+              id: {type: string, format: uuid}
+              elapsedMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+              teamId: {type: integer, minimum: 1, maximum: 2}
+              category: {type: string, enum: [OBSTACLE, TERRAIN]}
+              targetCode: {type: string, minLength: 1, maxLength: 128}
+              targetName: {type: string, minLength: 1, maxLength: 128}
     ProgressEvent:
       type: object
       additionalProperties: false

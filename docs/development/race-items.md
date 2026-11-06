@@ -70,8 +70,23 @@
   누적해 **플레이어 조향**(노 젓기·충돌 yaw)과 구분하므로 이동 방향 조향은 그대로다. 경사 pitch와 yaw는 `ApplyPitch`에서 한 번에 쓴다.
 - 빨간(역방향) 발판에서도 선수는 하류를 보고 후진하므로 180도 뒤집힘이 없다. 발판 외 주행·콤보·날개에는 적용되지 않는다(요율 0).
 
+## 획득 상자 — 크기·줄당 개수·재등장 (S15P31A206-154)
+
+- 상자 프리팹 `Prefabs/Items/MysteryItemBox`의 외형 배율은 0.72 → 0.9(한 변 약 1.7 m → 2.1 m), 획득 트리거 반지름은 0.92 m → 1.5 m다(`ItemPickupBox.TriggerRadius`).
+  두 맵의 모든 상자 인스턴스가 이 프리팹을 쓰므로 크기는 한 곳에서 바뀐다. Blender 재적용(`ItemBlenderBridge`)도 같은 배율을 쓴다.
+- 강 게이트(`ItemRaceSetup`): 폭 18 m 이상 구간(28·145·224·370·410 m)은 한 줄 5개(-6/-3/0/3/6 m, `WideLaneOffsets`), 17 m 급류(274 m)는 4개(±1.5/±4.5 m, `NarrowLaneOffsets`).
+  3 m 간격이면 1.5 m 트리거가 맞닿아 게이트 폭 안 어디로 지나도 획득되고, 회전하는 2.1 m 상자끼리는 겹치지 않는다.
+  `noddsay > Items > Rebuild Route Item Boxes`(자동화 `rebuild-item-boxes`)로 다시 놓는다.
+- 사막 줄(`Stage02_Desert`의 `Item row | 65m/265m/465m`): `noddsay > Items > Rebuild Desert Item Rows`(자동화 `desert-item-rows`)가
+  기존 상자의 중심과 가로 방향을 유지한 채 같은 5개 배치로 다시 놓는다. 줄 자체의 위치는 손으로 옮기면 된다.
+- 재등장: 한 팀이 가져간 상자는 모두에게 사라졌다가 `ItemPickupZone.refillSeconds`(기본 5초) 뒤 **그 게이트를 아직 얻지 않은 팀**에게만 다시 보이고 획득된다.
+  게이트를 얻은 팀은 그 게이트의 상자를 다시 보지 않는다(팀당 게이트별 1개 규칙 유지). 0이면 이전처럼 돌아오지 않는다. 게이트 밖 단독 상자는 `respawnSeconds`로 돌아온다.
+- 급류 오르막 부스터 `BoostArea_05_3_RYY`의 오른쪽 노랑 칸 위에 있던 `Rapids boulder 4`와 그 거품을 씬에서 제거했고, 코스 재생성(`BuildRapids`)도 그 자리를 비워 둔다.
+
 ## 검증
 
+- `noddsay > Items > Validate Pickup and Inventory`(자동화 `item-checks`): 게이트 잠금, 가져간 상자만 닫힘, 재등장 뒤 얻은 팀 재획득 거부, 룰렛·FIFO.
+  배치 회귀 `VisionGameplayRegressionCheck`는 재등장한 상자가 얻지 않은 팀에게만 보이고 획득되는지와 양 팀 카메라가 계속 숨기는지를 검사한다.
 - `tests/MotionSignal` (`dotnet run`): `TimedStunSources`·`LightningDefense` 검사(병합·소스별 해제·요청 ID/팀/코드/중복/만료).
 - `noddsay > Items > Verify Item Effects in Play Mode` (자동화 `item-playtest` / `item-report`, 배치 `-executeMethod Noddsay.Editor.ItemEffectsPlaytest.RunBatch`):
   실제 `Stage01_River`에서 사용·소비·거부, 날개 추진/부양/복원, 세이렌 기절·이펙트·소스 독립, 번개 무작위 1종 요청·방어·5초 실패 후 3초 기절·중단 정리, EAGLE 2인 사용·중복 소비 방지,
