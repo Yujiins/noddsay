@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Noddsay.Nodleihi;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.Video;
 
@@ -63,15 +65,16 @@ namespace Noddsay.Nodleihi.Editor
                 if (!opening || !opening.HasPlayed) return;
                 skip = SessionState.GetBool(Key + ".Skip", false);
                 var player = opening.GetComponent<VideoPlayer>();
-                if (!first && player.frame > 15)
+                if (!first && (skip || player.frame > 15))
                 {
                     Check(opening.IsPlaying && opening.overlay.activeSelf, "Opening is the first visible screen.");
                     Check(!flow.canvasRoot.GetComponent<CanvasGroup>().interactable, "Menu input blocked during movie.");
                     Check(opening.skipButton.IsInteractable(), "Skip stays clickable while menu input is blocked.");
-                    Check(player.audioOutputMode == VideoAudioOutputMode.Direct && player.audioTrackCount > 0, "Original audio track enabled.");
+                    if (!skip) Check(player.audioOutputMode == VideoAudioOutputMode.Direct && player.audioTrackCount > 0, "Original audio track enabled.");
                     Check(!flow.pages[0].GetComponent<NodleihiTitleVideo>().IsPlaying, "Title loop waits for handoff.");
-                    ScreenCapture.CaptureScreenshot(Output + "01-opening.png"); first = true;
-                    if (skip) { opening.skipButton.onClick.Invoke(); opening.Skip(); }
+                    first = true;
+                    if (skip) ClickSkip();
+                    else ScreenCapture.CaptureScreenshot(Output + "01-opening.png");
                 }
                 if (!last && player.time > 9.5)
                 { ScreenCapture.CaptureScreenshot(Output + "02-final-frame.png"); last = true; }
@@ -87,7 +90,10 @@ namespace Noddsay.Nodleihi.Editor
                     else Check(opening.whiteReveal.gameObject.activeSelf && !opening.movingLogo.gameObject.activeSelf, "Only Skip uses the cloud transition, without the default logo animation.");
                     ScreenCapture.CaptureScreenshot(Output + (skip ? "skip-white-spread.png" : "03-logo-moving.png")); middle = true;
                 }
-                if (!zoomed && elapsed > (skip ? 1.12 : opening.zoomDuration + .04))
+                bool revealStarted = skip
+                    ? opening.IsTransitioning && !opening.surface.enabled && opening.whiteReveal.gameObject.activeSelf
+                    : elapsed > opening.zoomDuration + .04;
+                if (!zoomed && revealStarted)
                 { ScreenCapture.CaptureScreenshot(Output + (skip ? "skip-title-reveal.png" : "04-logo-arrived.png")); zoomed = true; }
                 if (!skip && !aligned && opening.IsPlaying && opening.overlayGroup.alpha < .999f)
                 {
@@ -121,6 +127,22 @@ namespace Noddsay.Nodleihi.Editor
                 Time.timeScale = 1; EditorApplication.update -= Tick; SessionState.SetBool(Key, false);
                 Debug.LogException(e);
             }
+        }
+
+        private static void ClickSkip()
+        {
+            Canvas.ForceUpdateCanvases();
+            var button = (RectTransform)opening.skipButton.transform;
+            var eventSystem = EventSystem.current;
+            var pointer = new PointerEventData(eventSystem)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(null, button.TransformPoint(button.rect.center)),
+                button = PointerEventData.InputButton.Left
+            };
+            var hits = new List<RaycastResult>();
+            eventSystem.RaycastAll(pointer, hits);
+            Check(hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(button), "Pointer raycast reaches Skip as soon as the opening appears.");
+            ExecuteEvents.ExecuteHierarchy(hits[0].gameObject, pointer, ExecuteEvents.pointerClickHandler);
         }
     }
 }
