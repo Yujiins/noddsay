@@ -13,6 +13,10 @@ import psycopg
 VIEWS = {'games':'gameplay_session_summary','team_results':'gameplay_team_results',
          'item_events':'gameplay_item_timeline','collision_events':'gameplay_collision_timeline',
          'game_rules':'gameplay_rule_snapshots'}
+ORDER = {'games':'v.started_at,v.user_id,v.event_id','team_results':'v.event_id,v.user_id,v.team_id',
+         'item_events':'v.event_id,v.user_id,v.elapsed_ms,v.item_event_id',
+         'collision_events':'v.event_id,v.user_id,v.elapsed_ms,v.collision_event_id',
+         'game_rules':'v.event_id,v.user_id,v.rule_name'}
 
 def cell(value):
     if value is None: return ''
@@ -41,7 +45,7 @@ def export(conn, output, event_id=None, since=None, until=None, stats_mode='CAME
         conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         base=f'SELECT * FROM noddsay.gameplay_session_summary WHERE {where}'
         for name,view in VIEWS.items():
-            write(name,f'WITH selected AS ({base}) SELECT v.* FROM noddsay.{view} v JOIN selected s USING(user_id,event_id) ORDER BY v.event_id',params)
+            write(name,f'WITH selected AS ({base}) SELECT v.* FROM noddsay.{view} v JOIN selected s USING(user_id,event_id) ORDER BY {ORDER[name]}',params)
         stats_filter='' if stats_mode=='ALL' else ' AND input_mode=%s'
         stats_params=params+([] if stats_mode=='ALL' else [stats_mode])
         cte=f'WITH selected AS ({base}{stats_filter}) '
@@ -78,7 +82,8 @@ def export(conn, output, event_id=None, since=None, until=None, stats_mode='CAME
             FROM selected s JOIN noddsay.gameplay_collision_timeline c USING(user_id,event_id)
             GROUP BY s.map_id,s.map_version,s.rules_version,c.category,c.target_code ORDER BY s.map_id,c.category,c.target_code''',stats_params)
     manifest=dict(exportedAt=datetime.now(timezone.utc).isoformat(),statsMode=stats_mode,
-                  eventId=str(event_id) if event_id else None,rows=rows,encoding='UTF-8 BOM',durationUnit='ms')
+                  eventId=str(event_id) if event_id else None,since=since.isoformat() if since else None,
+                  until=until.isoformat() if until else None,rows=rows,encoding='UTF-8 BOM',durationUnit='ms')
     (output/'export.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')
     return manifest
 

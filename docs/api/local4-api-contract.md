@@ -31,6 +31,7 @@
 | `GET /motions` | 모션 코드와 설명 정의 | 필요 |
 | `GET /users/me/achievements` | 활성 업적과 내 진행도·달성 시점 | 필요 |
 | `PUT /users/me/progress-events/{eventId}` | 한 판 요약의 업적 집계·해금 | 필요 |
+| `PUT /users/me/gameplay-logs/{eventId}` | 개발용 경기·아이템·충돌 기록 저장 ([계약·CSV 조회](gameplay-logs.md)) | 필요 |
 | `PUT /users/me/camera-logs/{eventId}` | 사용자 선택 카메라 진단 요약·gzip 원본 수집 | 필요 |
 | `GET /client-releases/latest` | 공개된 활성 설치 파일 정보 | 공개 |
 

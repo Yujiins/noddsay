@@ -57,6 +57,28 @@ class GameplayLogIntegrationIT {
         var unknown=body();unknown.put("mapVersion","future");assertThatThrownBy(()->logs.submit(principal,UUID.randomUUID(),unknown)).hasMessage("CONTENT_VERSION_MISMATCH");
         assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE user_id=?",Long.class,principal.userId())).isZero();
     }
+    @Test void concurrentRetriesAndDifferentAccountsKeepIndependentRecords() throws Exception {
+        UUID id=UUID.randomUUID();var b=body();
+        try(var workers=java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var tasks=new ArrayList<java.util.concurrent.Callable<Object>>();
+            for(int i=0;i<8;i++)tasks.add(()->logs.submit(principal,id,b));
+            for(var result:workers.invokeAll(tasks))result.get();
+        }
+        assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE user_id=? AND event_id=?",Long.class,principal.userId(),id)).isEqualTo(1);
+        String email=UUID.randomUUID()+"@example.com";
+        auth.register(new AuthDtos.RegisterRequest(email,"Gameplay_test_password_123!",null,"다른 계정",SignupProofFixture.issue(g.db,email)));
+        var otherSession=auth.login(new AuthDtos.LoginRequest(email,"Gameplay_test_password_123!"));var other=auth.authenticate(otherSession.accessToken());
+        try {
+            var second=body();second.put("mapName","다른 계정의 독립 기록");logs.submit(other,id,second);
+            assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE event_id=?",Long.class,id)).isEqualTo(2);
+            assertThat(g.db.queryForObject("SELECT body->>'mapName' FROM noddsay.gameplay_logs WHERE user_id=? AND event_id=?",String.class,principal.userId(),id)).isEqualTo("포세이돈의 물장난");
+        } finally {
+            g.db.update("DELETE FROM noddsay.auth_sessions WHERE user_id=?",other.userId());
+            g.db.update("DELETE FROM noddsay.accounts WHERE user_id=?",other.userId());
+            g.db.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?",email);
+        }
+        assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE user_id=?",Long.class,other.userId())).isZero();
+    }
     @Test void httpAuthenticationSizeAndOwnerAreEnforced() throws Exception {
         var client=HttpClient.newHttpClient();String url="http://127.0.0.1:"+port+"/api/v1/users/me/gameplay-logs/"+UUID.randomUUID();
         var request=HttpRequest.newBuilder(URI.create(url)).header("Content-Type","application/json");
