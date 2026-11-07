@@ -490,7 +490,7 @@ namespace Noddsay.Nodleihi
                 raceRanks[t].SetRank(leader == t ? 1 : 2);
                 if (raceComboViews != null && t < raceComboViews.Length && raceComboViews[t])
                     raceComboViews[t].Present(race.ComboCount(t), race.ComboCapacity, boat.IsComboBoostActive);
-                var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = 18 + boat.Progress * 536; marker.anchoredPosition = pos;
+                var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = Mathf.Lerp(NodleihiUi.RaceProgressMarkerStartX, NodleihiUi.RaceProgressMarkerEndX, boat.Progress); marker.anchoredPosition = pos;
                 var inventory = root.Inventory(t);
                 bool usable = root.Items != null && root.Items.CanUse(t);
                 for (int s = 0; s < RaceItems.MaximumHeld; s++)
