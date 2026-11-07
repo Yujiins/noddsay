@@ -205,7 +205,7 @@ namespace Noddsay.Editor
                 visual.name = "Visual";
                 // Match the established map pickup footprint without changing its trigger.
                 // Bounds above are validated against the unscaled Blender export first.
-                visual.transform.localScale = Vector3.one * (source.name == "MysteryItemBox" ? .72f : 1f);
+                visual.transform.localScale = Vector3.one * (source.name == "MysteryItemBox" ? ItemAssetBuilder.MysteryBoxVisualScale : 1f);
                 PrefabUtility.SaveAsPrefabAsset(contents, prefabPath);
                 Debug.Log("Applied Blender geometry to " + source.name + " with preserved vertex colours; visual scale " + visual.transform.localScale.x + ".");
             }

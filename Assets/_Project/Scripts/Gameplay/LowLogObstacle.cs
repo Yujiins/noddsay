@@ -57,7 +57,11 @@ namespace Noddsay.Gameplay
         private void Evaluate(Collider other)
         {
             Rigidbody body = other.attachedRigidbody;
-            if (body != null && body.TryGetComponent(out KeyboardRowingBoat boat)) boat.StrikeLowObstacle(this);
+            if (body != null && body.TryGetComponent(out KeyboardRowingBoat boat))
+            {
+                if(!boat.IsDucking) GameplayLogRecorder.Touch(boat,transform,"OBSTACLE");
+                boat.StrikeLowObstacle(this);
+            }
         }
     }
 }

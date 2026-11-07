@@ -44,7 +44,7 @@ namespace Noddsay.Nodleihi
         {
             yield return river.LoadRoutine();
             stageLoad = null;
-            // The stage belongs to the preparation, which can span several tutorial pages.
+            // The stage belongs to camera preparation and the following race/result pages.
             // Leaving preparation cancels this coroutine in ReleaseStage().
             if (!this) yield break;
             if (!river.IsLoaded || river.Root == null)
@@ -253,16 +253,19 @@ namespace Noddsay.Nodleihi
         {
             Array.Clear(ready, 0, ready.Length); CancelPageRequests();
             int s = Session.tutorialStep;
+            bool sphinx = s == MotionNames.Length - 1 && SelectedStage && SelectedStage.sphinxQuiz;
             Set(NodleihiPage.Tutorial, "StepBadge/Step", (s + 1) + " / " + MotionNames.Length);
-            Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", MotionHints[s]);
-            Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + MotionNames[s]);
+            Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", sphinx ? SphinxMotionHint : MotionHints[s]);
+            Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + (sphinx ? SphinxMotionName : MotionNames[s]));
             StopTutorialVideo();
             for (int step = 0; step < MotionNames.Length; step++)
-                Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s);
+                Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s && !sphinx);
+            Find<RectTransform>(NodleihiPage.Tutorial, SphinxStepName).gameObject.SetActive(sphinx);
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
-            var clip = tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
-            var raw = player.GetComponent<RawImage>(); raw.gameObject.SetActive(clip); demo.gameObject.SetActive(!clip);
+            bool animated = demo.transform.parent.GetComponentInChildren<TutorialMotionGuidePlayer>(true);
+            var clip = !sphinx && !animated && tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
+            var raw = player.GetComponent<RawImage>(); raw.gameObject.SetActive(clip); demo.gameObject.SetActive(!clip && !animated);
             demo.transform.parent.Find("Action").gameObject.SetActive(!clip); demo.transform.parent.Find("Tip").gameObject.SetActive(!clip);
             if (clip)
             {
@@ -271,8 +274,7 @@ namespace Noddsay.Nodleihi
                 raw.texture = videoTexture; player.targetTexture = videoTexture; player.clip = clip; player.Play();
             }
             tutorialPresentation.ShowStep(s);
-            // Preload the stage, but do not issue player gesture requests until the camera check.
-            EnsureStageLoading();
+            // Stage activation also enables its input rig, so loading starts on the camera-check page.
         }
         private void StopTutorialVideo()
         {
@@ -488,7 +490,7 @@ namespace Noddsay.Nodleihi
                 raceRanks[t].SetRank(leader == t ? 1 : 2);
                 if (raceComboViews != null && t < raceComboViews.Length && raceComboViews[t])
                     raceComboViews[t].Present(race.ComboCount(t), race.ComboCapacity, boat.IsComboBoostActive);
-                var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = 18 + boat.Progress * 536; marker.anchoredPosition = pos;
+                var marker = Find<RectTransform>(NodleihiPage.Race, "Marker" + t); var pos = marker.anchoredPosition; pos.x = Mathf.Lerp(NodleihiUi.RaceProgressMarkerStartX, NodleihiUi.RaceProgressMarkerEndX, boat.Progress); marker.anchoredPosition = pos;
                 var inventory = root.Inventory(t);
                 bool usable = root.Items != null && root.Items.CanUse(t);
                 for (int s = 0; s < RaceItems.MaximumHeld; s++)

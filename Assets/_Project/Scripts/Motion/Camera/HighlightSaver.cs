@@ -1,5 +1,5 @@
 // 웃음 하이라이트를 MP4(H.264)로 저장한다 — Windows에 들어 있는 Media Foundation(영상 변환 기능)을 그대로 불러 쓴다(따로 설치 · 라이브러리 없음).
-//   저장 위치: 내 동영상\noddsay\noddsay-날짜-시각-N팀.mp4 (그 PC에만, 서버로 보내지 않음).
+//   저장 위치: 다운로드\noddsay-날짜-시각-N팀.mp4 (그 PC에만, 서버로 보내지 않음).
 //   화면은 재생과 같음(HighlightPlayer: 그 팀 쪽 절반, 거울), 초당 30장, 약 2Mbps(10초 약 2.5MB).
 //   저장은 여러 장면에 나눠서 한다(한 번에 몇 장씩, 게임이 멈추지 않게). 끝나면 done(저장한 경로), 못 하면 done(null).
 // Windows 전용(에디터 · 빌드). 다른 운영체제에서는 바로 done(null).
@@ -41,7 +41,31 @@ namespace Noddsay.Motion
             return result;
         }
 
-        public static string FolderPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "noddsay");
+        // 저장 폴더: 사용자 다운로드 폴더 바로 아래(2026-11-06 팀 결정, S15P31A206-223). 사용자가 다운로드 폴더를 옮겼어도 Windows가 아는 그 위치를 쓰고,
+        // 못 찾으면 사용자 폴더\Downloads.
+        public static string FolderPath => s_Folder ??= DownloadsFolder();
+        static string s_Folder;
+
+        static string DownloadsFolder()
+        {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            try
+            {
+                if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out var p) == 0) // FOLDERID_Downloads
+                {
+                    try { var known = Marshal.PtrToStringUni(p); if (!string.IsNullOrEmpty(known)) return known; }
+                    finally { Marshal.FreeCoTaskMem(p); }
+                }
+            }
+            catch (Exception) { }
+#endif
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        [DllImport("shell32.dll")]
+        static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint flags, IntPtr token, out IntPtr path);
+#endif
 
         static void Kill(UnityEngine.Object o) { if (Application.isPlaying) Destroy(o); else DestroyImmediate(o); }
 

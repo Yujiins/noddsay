@@ -455,9 +455,15 @@ namespace Noddsay.Gameplay
         /// <summary>Speed change one physics step of queued strokes adds along the heading; backstrokes are weaker.</summary>
         private float StrokeImpulse(int strokes) => strokes > 0 ? strokes * strokeSpeed : strokes * backstrokeSpeed;
 
-        private void OnCollisionEnter(Collision collision) => Bounce(collision);
+        private void OnCollisionEnter(Collision collision) { TrackContact(collision); Bounce(collision); }
         /// <summary>A curved bank keeps touching a sliding hull; once it moves into the wall again it bounces again.</summary>
-        private void OnCollisionStay(Collision collision) => Bounce(collision);
+        private void OnCollisionStay(Collision collision) { TrackContact(collision); Bounce(collision); }
+        private void TrackContact(Collision collision)
+        {
+            if(CourseMotor!=null || HasFinished || !enabled)return;
+            for(int i=0;i<collision.contactCount;i++)
+                if(Mathf.Abs(collision.GetContact(i).normal.y)<.86f) { GameplayLogRecorder.Touch(this,collision.collider.transform);break; }
+        }
 
         /// <summary>
         /// The hull hit a bank, a wall or a rock. The physics solver already stopped the boat at the

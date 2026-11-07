@@ -27,9 +27,13 @@ namespace Noddsay.Editor
 
                 Check(!zone.TryClaim(other, inventory), "A pickup cannot claim a different zone.");
                 Check(zone.TryClaim(first, inventory), "The first pickup starts the roulette.");
-                Check(inventory.IsRouletteRolling && !first.IsAvailable && !second.IsAvailable,
-                    "Claiming a zone closes all its lanes.");
+                Check(inventory.IsRouletteRolling && !first.IsAvailable && second.IsAvailable,
+                    "Claiming a zone takes only the chosen box; the other lanes stay for other teams.");
                 Check(!zone.TryClaim(second, inventory), "A zone cannot award a second item.");
+                Refill(first);
+                Check(first.IsAvailable, "A taken box comes back after the zone's refill delay.");
+                Check(!zone.TryClaim(first, inventory) && first.IsAvailable,
+                    "A refilled box is not offered again to the team that claimed the zone.");
                 Check(!otherZone.TryClaim(other, inventory) && !otherZone.IsClaimed && other.IsAvailable,
                     "A rejected pickup must not consume another zone.");
                 FinishRoulette(inventory);
@@ -60,6 +64,14 @@ namespace Noddsay.Editor
             var child = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave };
             child.transform.SetParent(parent, false);
             return child;
+        }
+
+        private static void Refill(ItemPickupBox box)
+        {
+            // Move the gate's refill time into the past and run the box update, without waiting in the editor.
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(ItemPickupBox).GetField("respawnAt", flags).SetValue(box, -1f);
+            typeof(ItemPickupBox).GetMethod("Update", flags).Invoke(box, null);
         }
 
         private static void FinishRoulette(ItemInventory inventory)

@@ -7,6 +7,8 @@ namespace Noddsay.Nodleihi.UI
 {
     public static class NodleihiUi
     {
+        public const float RaceProgressMarkerStartX = 58f;
+        public const float RaceProgressMarkerEndX = 500f;
         public static TMP_FontAsset Font, Heading;
         public static readonly Color Navy = Hex("102C48"), Cream = Hex("FFF5DC"), Cyan = Hex("15C9EB"), Gold = Hex("FFBA22"), Green = Hex("13875D");
         public static Color Hex(string s) { ColorUtility.TryParseHtmlString("#" + s, out var c); return c; }

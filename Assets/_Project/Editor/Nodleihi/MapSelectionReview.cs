@@ -177,13 +177,13 @@ namespace Noddsay.Nodleihi.Editor
                         view.cards[0].onClick.Invoke(); view.Tick(2);
                         view.beginButton.onClick.Invoke(); break;
                     case 5:
-                        if (flow.Current != NodleihiPage.Tutorial || !flow.StageReady)
+                        if (flow.Current != NodleihiPage.Tutorial)
                         {
                             if (EditorApplication.timeSinceStartup - since > 100) throw new Exception("River preparation timed out");
                             return;
                         }
-                        Require(flow.Stage && flow.Stage.IsComplete, "departure uses the existing playable river and tutorial flow");
-                        Require(flow.Stage.IsKeyboardInput, "review uses development keyboard input without webcam recognition");
+                        Require(!flow.StageReady && !flow.river.IsLoaded && !flow.river.IsLoading, "departure reaches the tutorial before loading camera preparation");
+                        Require(Object.FindObjectsByType<Noddsay.Motion.CameraMotionSource>().All(camera => !camera.isActiveAndEnabled), "tutorial keeps camera recognition disconnected");
                         Require(view.World == null && view.Target == null, "gameplay preparation leaves no menu render target alive");
                         if (authoredWorld)
                             Require(!authoredWorld.gameObject.activeInHierarchy && !authoredWorld.lens.enabled,

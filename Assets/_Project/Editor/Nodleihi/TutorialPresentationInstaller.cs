@@ -29,6 +29,51 @@ namespace Noddsay.Nodleihi.Editor
             finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
+        /// <summary>Adds only the sphinx step to the saved page, leaving the rest of the authored layout as it is.</summary>
+        [MenuItem("noddsay/UI/Apply Sphinx Tutorial Step")]
+        public static void ApplySphinxStep()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
+            var page = PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                var board = page.transform.Find("VideoBoard");
+                ConfigureSphinxStep(board);
+                if (AssetDatabase.LoadAssetAtPath<MotionGuideAnimationClip>("Assets/_Project/Settings/UI/MotionGuideAnimations/16-rowing.asset"))
+                    TutorialMotionGuideInstaller.Configure(board);
+                PrefabUtility.SaveAsPrefabAsset(page, PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+        }
+
+        // Sphinx-quiz maps show this step instead of the crocodile: the same balloon figure twice, O and X side by side.
+        // It is cloned from the crocodile step so the figures, fonts and text regions stay identical.
+        private static void ConfigureSphinxStep(Transform board)
+        {
+            // The page nested in NodleihiUIRoot inherits the step from 04_Tutorial.prefab; rebuilding it there would
+            // leave removed/added overrides on the root that later page edits no longer reach.
+            if (PrefabUtility.IsPartOfPrefabInstance(board)) return;
+            Remove(board, NodleihiFlow.SphinxStepName);
+            int last = NodleihiFlow.MotionCodes.Length - 1;
+            var source = board.Find("TutorialStep" + last);
+            var step = Object.Instantiate(source.gameObject, board, false).transform;
+            step.name = NodleihiFlow.SphinxStepName;
+            step.SetSiblingIndex(source.GetSiblingIndex() + 1);
+            Remove(step, "Video" + last);
+            Remove(step, "BalloonAnimation");
+            var circle = step.Find("DemoPose" + last).GetComponent<NodleihiPoseGraphic>();
+            circle.name = "SphinxPoseO"; circle.motion = 5;
+            var cross = Object.Instantiate(circle.gameObject, step, false).GetComponent<NodleihiPoseGraphic>();
+            cross.name = "SphinxPoseX"; cross.motion = 1;
+            cross.transform.SetSiblingIndex(circle.transform.GetSiblingIndex() + 1);
+            // Each keeps the single-figure size (311 x 300 px); together they fit between the two text columns.
+            Region(circle.rectTransform, new Vector2(.207f, 0), new Vector2(.567f, 1));
+            Region(cross.rectTransform, new Vector2(.433f, 0), new Vector2(.793f, 1));
+            step.Find("Action").GetComponent<TMP_Text>().text = "맞는 말이면\n머리 위로 O";
+            step.Find("Tip").GetComponent<TMP_Text>().text = "틀린 말이면\n가슴 앞에 X";
+            step.gameObject.SetActive(false);
+        }
+
         public static void Configure(NodleihiFlow flow)
         {
             flow.tutorialPresentation = ConfigurePage(flow.pages[(int)NodleihiPage.Tutorial]);
@@ -114,6 +159,9 @@ namespace Noddsay.Nodleihi.Editor
                 Style(action, settings.descriptionSize, NodleihiUi.Navy); Style(tip, settings.descriptionSize, NodleihiUi.Navy);
                 content.gameObject.SetActive(step == 0);
             }
+            ConfigureSphinxStep(board);
+            if (AssetDatabase.LoadAssetAtPath<MotionGuideAnimationClip>("Assets/_Project/Settings/UI/MotionGuideAnimations/16-rowing.asset"))
+                TutorialMotionGuideInstaller.Configure(board);
 
             // The former footer Next becomes Skip. Step arrows belong to the explanation panel.
             var skip = root.Find("Skip") ?? root.Find("Next");

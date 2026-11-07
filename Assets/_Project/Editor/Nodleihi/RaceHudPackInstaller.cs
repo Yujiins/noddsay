@@ -1,5 +1,6 @@
 using System;
 using Noddsay.Gameplay;
+using Noddsay.Nodleihi.MapSelection;
 using Noddsay.Nodleihi.UI;
 using Noddsay.StartScreen;
 using TMPro;
@@ -86,13 +87,18 @@ namespace Noddsay.Nodleihi.Editor
         public static void Configure(GameObject page)
         {
             var race = page.transform;
+            var calloutMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Settings/UI/RaceCalloutUnderlay.mat");
             HideChrome(race.Find("Progress"));
             Surface(race.Find("Progress"), "Face", .3f, 24);
+            ConfigureProgressEndpoints(page);
             HideChrome(race.Find("PhotoNotice"));
             Readable(race.Find("PhotoNotice/Text").GetComponent<TMP_Text>());
             var teamSprites = new[] { PackSprite("cyan.png"), PackSprite("orange.png") };
             for (int team = 0; team < 2; team++)
             {
+                var callout = race.Find("Callout" + team).GetComponent<TMP_Text>();
+                callout.fontSharedMaterial = calloutMaterial;
+                callout.UpdateMeshPadding();
                 var marker = race.Find("Progress/Marker" + team);
                 var markerFace = marker.GetComponent<Image>();
                 if (!markerFace)
@@ -152,6 +158,36 @@ namespace Noddsay.Nodleihi.Editor
             var rank = (RectTransform)race.Find("Rank1");
             rank.anchorMin = rank.anchorMax = rank.pivot = Vector2.one;
             rank.anchoredPosition = new Vector2(-20, -14);
+        }
+
+        public static void ConfigureProgressEndpoints(GameObject page)
+        {
+            var progress = page.transform.Find("Progress");
+            ProgressEndpoint(progress, "StartFlag", MapSelectionGlyph.Shape.StartFlag, 12);
+            ProgressEndpoint(progress, "FinishHome", MapSelectionGlyph.Shape.Home, 544);
+            for (int team = 0; team < 2; team++)
+            {
+                var marker = (RectTransform)progress.Find("Marker" + team);
+                var position = marker.anchoredPosition;
+                position.x = NodleihiUi.RaceProgressMarkerStartX;
+                marker.anchoredPosition = position;
+            }
+            for (int tick = 1; tick < 8; tick++)
+                SetRect((RectTransform)progress.Find("Tick" + tick),
+                    Mathf.Lerp(NodleihiUi.RaceProgressMarkerStartX, NodleihiUi.RaceProgressMarkerEndX, tick / 8f) + 15, 16, 2, 21);
+        }
+
+        private static void ProgressEndpoint(Transform parent, string name, MapSelectionGlyph.Shape shape, float x)
+        {
+            var rect = parent.Find(name) as RectTransform;
+            if (!rect) rect = NodleihiUi.Node(parent, name, x, 9, 34, 34);
+            SetRect(rect, x, 9, 34, 34);
+            var icon = Ensure<MapSelectionGlyph>(rect);
+            icon.shape = shape;
+            icon.color = NodleihiUi.Cream;
+            icon.raycastTarget = false;
+            icon.SetVerticesDirty();
+            rect.SetAsLastSibling();
         }
 
         public static void ConfigureCameraPage(GameObject page)

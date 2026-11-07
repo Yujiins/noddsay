@@ -188,6 +188,7 @@ namespace Noddsay.Desert
                 next.x = center + Mathf.Sign(offset) * (DesertCourse.HalfWidth - 2.5f);
                 Speed *= 0.65f;
                 BoundaryHits++;
+                GameplayLogRecorder.Touch(raceBoat,null,"TERRAIN","desert-course-boundary");
             }
             next.y = DesertCourse.Ground(next.x, next.z) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
             next = MoveSafely(next, Quaternion.Euler(Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
@@ -229,6 +230,7 @@ namespace Noddsay.Desert
                 // Where the sand dips into the pond the edge only guides the carpet, so cutting the bend slides on into the water.
                 if (!(nearWater && DesertOasisSurface.PondMeasure(body.position) <= PondBasin)) Speed *= 0.65f;
                 BoundaryHits++;
+                GameplayLogRecorder.Touch(raceBoat,null,"TERRAIN",onShore?"desert-shore-boundary":"desert-course-boundary");
             }
             next.y = (onWater ? DesertOasisSurface.WaterLevel : DesertOasisSurface.Height(distance))
                 + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
@@ -291,10 +293,12 @@ namespace Noddsay.Desert
                         || bounds.max.y <= position.y + 0.3f || bounds.min.y >= HullCenter(position, rotation).y) continue;
                     Vector3 escape = HorizontalBoxEscape(position, rotation, bounds);
                     blocked = true;
+                    GameplayLogRecorder.Touch(raceBoat,other.transform);
                     if (apply) position += escape;
                     continue;
                 }
                 blocked = true;
+                GameplayLogRecorder.Touch(raceBoat,other.transform);
                 if (apply) position += flat.normalized * (depth / flat.magnitude + CollisionSkin);
             }
             return blocked;
@@ -337,6 +341,7 @@ namespace Noddsay.Desert
             {
                 float length = move.magnitude, nearest = length + CollisionSkin;
                 Vector3 wall = Vector3.zero;
+                Collider contact = null;
                 int count = Physics.BoxCastNonAlloc(HullCenter(position, rotation), HullExtents,
                     move / length, hits, rotation, nearest, ~0, QueryTriggerInteraction.Ignore);
                 for (int i = 0; i < count; i++)
@@ -346,8 +351,10 @@ namespace Noddsay.Desert
                         || Vector3.Dot(move, hit.normal) >= -0.00001f || hit.distance >= nearest) continue;
                     nearest = hit.distance;
                     wall = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+                    contact = hit.collider;
                 }
                 if (wall == Vector3.zero) { position += move; break; }
+                GameplayLogRecorder.Touch(raceBoat,contact.transform);
                 float travel = Mathf.Clamp(nearest - CollisionSkin, 0, length);
                 position += move / length * travel;
                 move = Vector3.ProjectOnPlane(move * (1 - travel / length), wall);

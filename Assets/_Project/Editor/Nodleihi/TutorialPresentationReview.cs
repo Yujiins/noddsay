@@ -134,10 +134,32 @@ namespace Noddsay.Nodleihi.Editor
                     case 6:
                         if (elapsed < settings.secondsPerStep * 2) return;
                         Assert(flow.Current == NodleihiPage.Camera && !flow.RaceRunning, "leaving tutorial stops its timer and waits for fresh verification");
+                        Next(); break;
+                    case 7:
+                        // The last step follows the selected map: the sphinx O/X quiz on sphinx maps, the crocodile elsewhere.
+                        settings.secondsPerStep = 60;
+                        ShowLastStep(sphinx: true);
+                        // Captured at the end of this frame, so the other map is checked on a later tick.
+                        Capture("tutorial-sphinx"); Next(); break;
+                    case 8:
+                        // Let the sphinx map's stage finish loading before switching maps again.
+                        if (!flow.StageReady) return;
+                        ShowLastStep(sphinx: false);
                         Finish(null); break;
                 }
             }
             catch (Exception error) { Finish(error.ToString()); }
+        }
+        private static void ShowLastStep(bool sphinx)
+        {
+            int map = Enumerable.Range(0, flow.stages.Count).First(i => flow.stages.At(i) && flow.stages.At(i).sphinxQuiz == sphinx);
+            typeof(NodleihiFlow).GetField("selectedStage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(flow, map);
+            flow.Session.tutorialStep = 3; flow.Navigate(NodleihiPage.Tutorial);
+            var board = flow.pages[(int)NodleihiPage.Tutorial].transform.Find("VideoBoard");
+            Assert(board.Find(NodleihiFlow.SphinxStepName).gameObject.activeSelf == sphinx
+                && board.Find("TutorialStep3").gameObject.activeSelf == !sphinx
+                && board.Find("DemoLabel").GetComponent<TMPro.TMP_Text>().text == (sphinx ? "04 · 스핑크스 동작" : "04 · 악어 동작"),
+                "last step on " + flow.stages.At(map).displayName + " shows the " + (sphinx ? "sphinx O/X" : "crocodile") + " explanation");
         }
         private static void Finish(string error)
         {

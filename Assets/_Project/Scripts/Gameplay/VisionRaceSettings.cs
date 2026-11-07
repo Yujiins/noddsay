@@ -13,7 +13,7 @@ namespace Noddsay.Gameplay
         [Tooltip("1P, 2P, 3P, 4P character IDs in the catalog.")]
         public string[] defaultCharacters = { "char-01", "char-02", "char-03", "char-04" };
         [Min(0)] public float startDistance = 7f;
-        [Min(0)] public float teamSpacing = 4.5f;
+        [Min(0)] public float teamSpacing = 8f;
         public RaceViewMode defaultView = RaceViewMode.Split;
     }
 }

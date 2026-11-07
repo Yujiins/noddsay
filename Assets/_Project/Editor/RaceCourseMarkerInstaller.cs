@@ -36,14 +36,12 @@ namespace Noddsay.Editor
             if (scene.path != "Assets/_Project/Scenes/Stage01_River.unity") throw new InvalidOperationException("This installer follows TropicalRiverCourse. Open Stage01_River before applying it.");
             if (scene.isDirty) throw new InvalidOperationException("Save existing scene edits before applying course markers.");
             EnsureAssets();
-            float launch = 0, launchLaneCentre=0;
+            float launch = 0;
             for (int team=0;team<stage.TeamCount;team++)
             {
                 var position=stage.Boat(team).transform.position;var along=TropicalRiverCourse.Project(position);
                 launch=Mathf.Max(launch,along.Distance);
-                launchLaneCentre+=Vector3.Dot(position-TropicalRiverCourse.CenterAtDistance(along.Distance),TropicalRiverCourse.Right(along.Parameter));
             }
-            launchLaneCentre/=stage.TeamCount;
             launch += style.launchForwardOffset;
             float finish = TropicalRiverCourse.Checkpoints[^1].Distance;
             var gates = scene.GetRootGameObjects().SelectMany(r=>r.GetComponentsInChildren<CheckpointGate>(true)).ToArray();
@@ -55,7 +53,7 @@ namespace Noddsay.Editor
                 float distance = kind==RaceCourseMarker.MarkerKind.Start ? launch : finish-style.finishRunInDistance;
                 float signDistance=kind==RaceCourseMarker.MarkerKind.Start ? distance : finish;
                 float t = TropicalRiverCourse.ParameterAtDistance(distance);
-                var prefab = BuildPrefab(kind,TropicalRiverCourse.HalfWidth(t),launchLaneCentre);
+                var prefab = BuildPrefab(kind,TropicalRiverCourse.HalfWidth(t));
                 var marker = ((GameObject)PrefabUtility.InstantiatePrefab(prefab,group.transform)).GetComponent<RaceCourseMarker>();
                 Undo.RegisterCreatedObjectUndo(marker.gameObject,"Place course marker");
                 marker.routeDistance = distance;
@@ -112,7 +110,7 @@ namespace Noddsay.Editor
             m.name=name;m.SetColor("_BaseColor",tint);if(m.HasProperty("_Smoothness"))m.SetFloat("_Smoothness",.18f);
             EditorUtility.SetDirty(m);return m;
         }
-        private static GameObject BuildPrefab(RaceCourseMarker.MarkerKind kind,float half,float launchLaneCentre)
+        private static GameObject BuildPrefab(RaceCourseMarker.MarkerKind kind,float half)
         {
             bool start=kind==RaceCourseMarker.MarkerKind.Start;
             string title=start?"START":"FINISH";
@@ -134,21 +132,18 @@ namespace Noddsay.Editor
                         Shape(sign,"Rope binding",PrimitiveType.Cylinder,new Vector3(side*span,y+strand*.14f,0),new Vector3(.97f,.045f,.97f),rope);
                 }
                 Box(sign,"Crossbeam",new Vector3(0,h+.25f,0),new Vector3(span*2+1,.55f,.78f),woodLight);
-                // One shared plaque, centred between the actual launch boats so both close chase cameras can read it.
+                // Keep the shared plaque on the river centreline, independently of the boats' starting lanes.
                 float width=start?style.startBoardWidth:style.boardWidth;
-                foreach(float x in new[]{start?launchLaneCentre:0f})
-                {
-                    var plaque=new GameObject("Race sign plaque").transform;plaque.SetParent(sign,false);plaque.localPosition=Vector3.right*x;
-                    Box(plaque,"Board timber",new Vector3(0,h-.25f,0),new Vector3(width+2.8f,style.boardSize+.4f,.65f),wood);
-                    Box(plaque,"Board gold border",new Vector3(0,h-.25f,-.35f),new Vector3(width+2.55f,style.boardSize+.18f,.12f),accent);
-                    Box(plaque,"Front navy panel",new Vector3(0,h-.25f,-.44f),new Vector3(width+2.25f,style.boardSize-.12f,.10f),navy);
-                    Box(plaque,"Back navy panel",new Vector3(0,h-.25f,.37f),new Vector3(width+2.25f,style.boardSize-.12f,.12f),navy);
-                    var front=Label(plaque,title,new Vector3(0,h-.25f,-.51f),false,width);
-                    var back=Label(plaque,title,new Vector3(0,h-.25f,.45f),true,width);
-                    if(!marker.frontLabel){marker.frontLabel=front;marker.backLabel=back;}
-                    for(int side=-1;side<=1;side+=2)for(int row=0;row<3;row++)for(int col=0;col<3;col++)
-                        Box(plaque,"Checkered badge",new Vector3(side*(width*.5f+.3f)+col*.27f-.27f,h-.52f+row*.27f,-.51f),new Vector3(.27f,.27f,.025f),((row+col)%2==0)?cream:accent);
-                }
+                var plaque=new GameObject("Race sign plaque").transform;plaque.SetParent(sign,false);
+                Box(plaque,"Board timber",new Vector3(0,h-.25f,0),new Vector3(width+2.8f,style.boardSize+.4f,.65f),wood);
+                Box(plaque,"Board gold border",new Vector3(0,h-.25f,-.35f),new Vector3(width+2.55f,style.boardSize+.18f,.12f),accent);
+                Box(plaque,"Front navy panel",new Vector3(0,h-.25f,-.44f),new Vector3(width+2.25f,style.boardSize-.12f,.10f),navy);
+                Box(plaque,"Back navy panel",new Vector3(0,h-.25f,.37f),new Vector3(width+2.25f,style.boardSize-.12f,.12f),navy);
+                var front=Label(plaque,title,new Vector3(0,h-.25f,-.51f),false,width);
+                var back=Label(plaque,title,new Vector3(0,h-.25f,.45f),true,width);
+                marker.frontLabel=front;marker.backLabel=back;
+                for(int side=-1;side<=1;side+=2)for(int row=0;row<3;row++)for(int col=0;col<3;col++)
+                    Box(plaque,"Checkered badge",new Vector3(side*(width*.5f+.3f)+col*.27f-.27f,h-.52f+row*.27f,-.51f),new Vector3(.27f,.27f,.025f),((row+col)%2==0)?cream:accent);
                 var line=new GameObject("Checkered water line",typeof(MeshFilter),typeof(MeshRenderer));line.transform.SetParent(root.transform,false);
                 var mesh=BuildLine(half);
                 mesh.name=title+"_CheckeredLine";

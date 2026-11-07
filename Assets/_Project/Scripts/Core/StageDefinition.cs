@@ -20,6 +20,8 @@ namespace Noddsay.Core
         public string serverSceneKey = "";
         [Tooltip("Course note shown under the map card (not a rule).")]
         public string courseNote = "코스 길이 약 2분";
+        [Tooltip("The course has the sphinx quiz instead of the crocodile: the tutorial's last step teaches its O/X answers.")]
+        public bool sphinxQuiz;
 
         public bool IsRegisteredOnServer => !string.IsNullOrWhiteSpace(serverSceneKey);
     }

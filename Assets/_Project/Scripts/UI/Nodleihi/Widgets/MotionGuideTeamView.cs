@@ -22,7 +22,11 @@ namespace Noddsay.Nodleihi.UI
         public int CompletedMask { get; private set; }
         public float VisibleAlpha => visibility ? visibility.alpha : 0;
 
-        private void Awake() => HideImmediate();
+        private void Awake()
+        {
+            if (instruction) instruction.gameObject.SetActive(false);
+            HideImmediate();
+        }
         private void OnDisable() => HideImmediate();
 
         public void Present(int team, MotionGuideCatalog.Entry entry, int pending, int completed, int tracked, bool restartAnimation = false)
@@ -31,8 +35,7 @@ namespace Noddsay.Nodleihi.UI
             if (!HasPrompt || restartAnimation) ResetAnimations();
             HasPrompt = true; Motion = entry.motion; PendingMask = pending; CompletedMask = completed & ~pending;
             heading.text = entry.title;
-            instruction.text = entry.instruction;
-            heading.color = instruction.color = style.text;
+            heading.color = style.text;
             if (backdrop) backdrop.color = style.shadow;
             pairFigure.gameObject.SetActive(entry.isPaired);
             pairFigure.motion = entry.motion; pairFigure.paired = true;

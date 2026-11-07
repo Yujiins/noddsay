@@ -292,10 +292,10 @@ namespace Noddsay.Nodleihi
             raceItemSlots = new Button[MatchSession.TeamCount * RaceItems.MaximumHeld];
             Panel(p, "Divider", 638, 0, 4, 720, Navy, 0);
             var track = Board(p, "Progress", 345, 15, 590, 51);
-            for (int i = 1; i < 8; i++) Panel(track, "Tick" + i, i * 70, 16, 2, 21, Navy, 0);
+            for (int i = 1; i < 8; i++) Panel(track, "Tick" + i, Mathf.Lerp(RaceProgressMarkerStartX, RaceProgressMarkerEndX, i / 8f) + 15, 16, 2, 21, Navy, 0);
             for (int t = 0; t < 2; t++)
             {
-                var marker = Panel(track, "Marker" + t, 20, t == 0 ? 4 : 22, 32, 25, t == 0 ? Cyan : Hex("FF8946"), 10);
+                var marker = Panel(track, "Marker" + t, RaceProgressMarkerStartX, t == 0 ? 4 : 22, 32, 25, t == 0 ? Cyan : Hex("FF8946"), 10);
                 Text(marker.transform, "Name", (t + 1) + "팀", 0, 0, 32, 25, 13, Navy, true);
                 float x = t == 0 ? 20 : 1050;
                 var rank = Node(p, "Rank" + t, x, 14, 210, 100);
