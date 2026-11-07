@@ -76,6 +76,10 @@ namespace Noddsay.Nodleihi
         public static readonly string[] MotionCodes = { "ROW", "ESCAPE_X", "BOW", "CROC_CLAP" };
         private static readonly string[] MotionNames = { "노 젓기", "X 표시", "숙이기", "악어 동작" };
         private static readonly string[] MotionHints = { "왼쪽 자리는 왼쪽 노, 오른쪽 자리는 오른쪽 노를 저어요", "두 팔을 가슴 앞에서 교차해 주세요", "상체를 낮춰 장애물 아래로 지나가요", "두 팔을 악어 입처럼 벌렸다 모아주세요" };
+        // Sphinx-quiz stages show this step in place of the last (crocodile) one.
+        public const string SphinxStepName = "TutorialStepSphinx";
+        private const string SphinxMotionName = "스핑크스 동작";
+        private const string SphinxMotionHint = "스핑크스를 만나면 두 사람이 같은 답을 O·X 동작으로 보여 줘요";
         private const int ReadyWindowMs = 15000;
         private readonly List<Action> unbind = new List<Action>();
         private readonly Dictionary<(NodleihiPage, Type, string), Component> uiCache = new Dictionary<(NodleihiPage, Type, string), Component>();
