@@ -13,15 +13,17 @@ namespace Noddsay.Nodleihi.UI
         private MotionGuideAnimationClip shownClip;
         private int shownFrame = -1;
         private AspectRatioFitter aspect;
+        private float playbackSpeed = 1;
         public bool IsPlaying => isActiveAndEnabled && image && image.enabled && clips != null;
         public MotionGuideAnimationClip CurrentClip => shownClip;
         public int CurrentFrame => shownFrame;
         public double StartedAt => started;
 
         private void Awake() { if (!image) image = GetComponent<RawImage>(); aspect = GetComponent<AspectRatioFitter>(); image.raycastTarget = false; }
-        public bool Play(MotionGuideAnimationClip[] sequence, Color tint)
+        public bool Play(MotionGuideAnimationClip[] sequence, Color tint, float speed = 1)
         {
             if (!image) image = GetComponent<RawImage>();
+            playbackSpeed = Mathf.Max(.01f, speed);
             if (sequence == null || sequence.Length == 0) { Stop(); return false; }
             if (!ReferenceEquals(clips, sequence))
             {
@@ -36,6 +38,7 @@ namespace Noddsay.Nodleihi.UI
         private void Update() { if (clips != null) DrawFrame(Time.unscaledTimeAsDouble - started); }
         private void DrawFrame(double elapsed)
         {
+            elapsed *= playbackSpeed;
             double total = 0;
             foreach (var clip in clips) if (clip) total += clip.Duration;
             if (total <= 0) { image.enabled = false; return; }

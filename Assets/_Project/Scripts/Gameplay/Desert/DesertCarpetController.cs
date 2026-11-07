@@ -33,7 +33,7 @@ namespace Noddsay.Desert
         [Tooltip("Figure-eight only: sideways start slot in metres (+ = right), so a second carpet can start beside this one.")]
         public float startLane;
         [Header("Rowing controls (same defaults as KeyboardRowingBoat)")]
-        [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
+        [SerializeField, Min(0f)] private float strokeSpeed = 1.9f; // 0.95 → 1.9 on 2026-11-06 (S15P31A206-224), same as the river raft
         [SerializeField, Min(0f)] private float backstrokeSpeed = 0.7f;
         [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
         [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;

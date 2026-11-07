@@ -46,7 +46,7 @@ namespace Noddsay.Gameplay
         public bool TryCollectRandom()
         {
             if (!isActiveAndEnabled || rouletteRolling || !HasCapacity) return false;
-            pendingItem = RaceItems.RollRandom();
+            pendingItem = RaceItems.Pick(Random.value); // wings 20% · siren 20% · lightning arrow 60%
             rouletteStartedAt = Time.time;
             rouletteRolling = true;
             return true;
