@@ -95,6 +95,7 @@ namespace Noddsay.Desert
 
         private void Awake()
         {
+            AllCarpets.Add(this);
             raceBoat = GetComponent<KeyboardRowingBoat>();
             body = GetComponent<Rigidbody>();
             hull = GetComponent<BoxCollider>();
@@ -157,11 +158,61 @@ namespace Noddsay.Desert
             Move();
         }
 
-        public void Step(float boostSpeed, bool stopped)
+        public void Step(float boostSpeed, bool stopped, bool followRoute)
         {
             if (stopped) { Speed = turnVelocity = 0; return; }
             if (boostSpeed > 0) Speed = boostSpeed;
+            if (followRoute && figureEight) SteerAlongLoop();
             Move();
+        }
+
+        /// <summary>Wings route following: look-ahead along the loop, lane kept this far inside the road edge, heading turn rate.</summary>
+        private const float WingsLookAhead = 8f, WingsEdgeMargin = 3.5f, WingsTurnDegreesPerSecond = 270f;
+        /// <summary>Passing another carpet on wings: look this far ahead (and this far behind, while alongside); lane gap between centres.</summary>
+        private const float WingsAvoidAhead = 15f, WingsAvoidBehind = 5f, WingsPassClearance = 5.6f;
+        private static readonly System.Collections.Generic.List<DesertCarpetController> AllCarpets = new System.Collections.Generic.List<DesertCarpetController>();
+
+        /// <summary>
+        /// A carpet ahead (or alongside) in the aimed lane is passed beside it, on the side nearer the current lane, when the road leaves
+        /// room; otherwise the lane is kept and the flight meets it. Distances are along the loop, so the other branch at the figure-eight
+        /// crossing is never mistaken for a carpet ahead.
+        /// </summary>
+        private float WingsPassingLane(float distance, float lane, float half)
+        {
+            float length = DesertLoopCourse.Length;
+            foreach (var other in AllCarpets)
+            {
+                if (other == this || other == null || !other.figureEight || !other.gameObject.activeInHierarchy) continue;
+                DesertLoopCourse.Project(other.body.position, other.loopSample, out float theirs, out Vector3 theirCenter);
+                float gap = Mathf.Repeat(theirs - distance + length * .5f, length) - length * .5f;
+                if (gap < -WingsAvoidBehind || gap > WingsAvoidAhead) continue;
+                float offset = Vector3.Dot(other.body.position - theirCenter, DesertLoopCourse.Right(theirs));
+                if (Mathf.Abs(offset - lane) >= WingsPassClearance) continue;
+                float left = offset - WingsPassClearance, right = offset + WingsPassClearance;
+                bool leftFits = left >= -half, rightFits = right <= half;
+                if (leftFits && (!rightFits || lane - left <= right - lane)) lane = left;
+                else if (rightFits) lane = right;
+            }
+            return lane;
+        }
+
+        /// <summary>
+        /// Wings: turns the heading towards the point <see cref="WingsLookAhead"/> metres down the loop on the current lane (clamped clear
+        /// of the road edge), so a flight follows the route whatever the heading was. Strokes do not steer meanwhile.
+        /// </summary>
+        private void SteerAlongLoop()
+        {
+            DesertLoopCourse.Project(body.position, loopSample, out float distance, out Vector3 center);
+            float half = Mathf.Max(0f, DesertLoopCourse.Width(distance) - WingsEdgeMargin);
+            float lane = Mathf.Clamp(Vector3.Dot(body.position - center, DesertLoopCourse.Right(distance)), -half, half);
+            lane = WingsPassingLane(distance, lane, half);
+            float ahead = distance + WingsLookAhead;
+            Vector3 target = DesertLoopCourse.At(ahead) + DesertLoopCourse.Right(ahead) * lane;
+            Vector3 flat = Vector3.ProjectOnPlane(target - body.position, Vector3.up);
+            if (flat.sqrMagnitude < 1e-4f) return;
+            float routeYaw = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+            yaw = Mathf.MoveTowardsAngle(yaw, routeYaw, WingsTurnDegreesPerSecond * Time.fixedDeltaTime);
+            turnVelocity = 0;
         }
 
         private void Move()
@@ -512,6 +563,10 @@ namespace Noddsay.Desert
             GUI.EndGroup();
         }
 
-        private void OnDestroy() { if (font != null) Destroy(font); }
+        private void OnDestroy()
+        {
+            AllCarpets.Remove(this);
+            if (font != null) Destroy(font);
+        }
     }
 }
