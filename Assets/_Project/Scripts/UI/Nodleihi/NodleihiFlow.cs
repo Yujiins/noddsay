@@ -233,7 +233,7 @@ namespace Noddsay.Nodleihi
             if (Current == NodleihiPage.Tutorial) StopTutorialVideo();
             if (Current == NodleihiPage.Result && target != Current) ClearPhotos();
             Current = target; PreviewPage(target);
-            bool keepsStage = target == NodleihiPage.Tutorial || target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;
+            bool keepsStage = target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;
             if (!keepsStage && river && (river.IsLoaded || river.IsLoading)) ReleaseStage();
             switch (target)
             {

@@ -18,8 +18,8 @@ using Object = UnityEngine.Object;
 namespace Noddsay.Nodleihi.Editor
 {
     /// <summary>
-    /// Product flow smoke test from Bootstrap: title → four picks → map → tutorial (stage loads) →
-    /// camera check → countdown → full race driven through the real input path (FakeMotionSource → router → driver)
+    /// Product flow smoke test from Bootstrap: title → four picks → map → tutorial (no capture) →
+    /// camera check (stage loads) → countdown → full race driven through the real input path (FakeMotionSource → router → driver)
     /// → result → retry, three rounds in a row. It checks scene ownership (one listener, two race cameras, one
     /// EventSystem), that both rafts move, that bow passages, pickups and photos happen, and that a retry starts clean.
     /// Real webcam recognition and the server account are out of its scope.
@@ -201,13 +201,23 @@ namespace Noddsay.Nodleihi.Editor
                         var mapPresentation = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
                         if (mapPresentation) mapPresentation.Tick(2);
                         Click(NodleihiPage.Map, "Begin");
-                        // Streaming belongs to preparation, not to a single tutorial page version.
+                        // Tutorial navigation must not activate a stage or its input rig.
                         Click(NodleihiPage.Tutorial, "Next"); Click(NodleihiPage.Tutorial, "Previous");
-                        Require(flow.Session.tutorialStep == 0, "tutorial navigation while the stage streams keeps preparation alive");
+                        Require(flow.Session.tutorialStep == 0, "tutorial navigation keeps camera preparation deferred");
                         Next(); break;
                     case 3:
                         if (flow.Current != NodleihiPage.Tutorial) return;
-                        if (!flow.StageReady) return;
+                        Require(!flow.StageReady && !flow.river.IsLoaded && !flow.river.IsLoading, "tutorial does not load the stage or input rig");
+                        Require(Object.FindObjectsByType<CameraMotionSource>(FindObjectsSortMode.None).All(camera => !camera.isActiveAndEnabled), "tutorial has no active camera recognition");
+                        Require(Object.FindObjectsByType<Noddsay.UI.VisionInputHud>(FindObjectsSortMode.None).All(hud => !hud.isActiveAndEnabled), "tutorial has no debug camera panels");
+                        Require(flow.Session.tutorialStep == tutorialStep, "tutorial step " + tutorialStep);
+                        Next(); break;
+                    case 4:
+                        Require(flow.tutorialPresentation.next.interactable, "tutorial step " + tutorialStep + " advances without player validation");
+                        Click(NodleihiPage.Tutorial, "Next"); tutorialStep++;
+                        state = tutorialStep < 4 ? 3 : 5; stateAt = now; break;
+                    case 5:
+                        if (flow.Current != NodleihiPage.Camera || !flow.StageReady) return;
                         Require(Stage != null && Stage.IsComplete, "stage root with boats, cameras and input rig connected");
                         Require(StageLightingRestored(), "additive stage keeps its authored daylight after camera rendering");
                         Require(Stage.IsKeyboardInput && Fake != null && Fake.isActiveAndEnabled && (Stage.CameraSource == null || !Stage.CameraSource.enabled), "keyboard source selected; camera module stays off (one webcam owner)");
@@ -223,14 +233,6 @@ namespace Noddsay.Nodleihi.Editor
                                 Require(crew.Seat(side).HasPaddleGrip, "player " + (player + 1) + " hands bound to the oar");
                             }
                         }
-                        Require(flow.Session.tutorialStep == tutorialStep, "tutorial step " + tutorialStep);
-                        Next(); break;
-                    case 4:
-                        Require(flow.tutorialPresentation.next.interactable, "tutorial step " + tutorialStep + " advances without player validation");
-                        Click(NodleihiPage.Tutorial, "Next"); tutorialStep++;
-                        state = tutorialStep < 4 ? 3 : 5; stateAt = now; break;
-                    case 5:
-                        if (flow.Current != NodleihiPage.Camera || !flow.StageReady) return;
                         Require(!flow.CameraDocked && flow.CameraDockProgress == 0, "camera check opens in the large four-player view");
                         Require(!flow.Find<Button>(NodleihiPage.Camera, "StartRace").interactable, "race waits for the ready poses");
                         Click(NodleihiPage.Camera, "CheckPractice"); // CircleO through the fake source for all four

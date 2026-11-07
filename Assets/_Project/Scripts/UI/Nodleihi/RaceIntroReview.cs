@@ -86,7 +86,9 @@ namespace Noddsay.Nodleihi
             Check(flow.RaceIntro.Phase != RaceIntroPhase.WaitingForRecognition,
                 "completed verification survives tracking loss during " + phase);
             flow.Navigate(NodleihiPage.Tutorial);
+            Check(!flow.StageReady && !flow.Stage, "tutorial releases the stage and input after " + phase);
             flow.Navigate(NodleihiPage.Camera);
+            yield return Until(() => flow.StageReady, "camera preparation reloads after " + phase);
             Front("new preparation resets verification after " + phase);
             Fake.Input.SetTracking(2, TrackingState.Tracked);
             yield return null;
@@ -106,9 +108,10 @@ namespace Noddsay.Nodleihi
             flow.Find<Button>(NodleihiPage.Character, "Map").onClick.Invoke();
             flow.TickCharacterMapTransition(2);
             flow.Find<Button>(NodleihiPage.Map, "Begin").onClick.Invoke();
-            yield return Until(() => flow.StageReady, "selected stage ready");
+            yield return Until(() => flow.Current == NodleihiPage.Tutorial, "tutorial is shown before camera preparation");
+            Check(!flow.StageReady && !flow.river.IsLoaded && !flow.river.IsLoading, "tutorial does not activate a stage or camera");
             for (int step = 0; step < 4; step++) flow.NextTutorial();
-            yield return null;
+            yield return Until(() => flow.StageReady, "selected stage loads for camera recognition");
             Check(flow.raceIntroSettings && flow.RaceIntro, "serialized intro profile connected");
             Check(flow.frontendSettings.launcher.gameObject.activeSelf, "shared settings available during recognition and intro");
             Check(flow.pages[(int)NodleihiPage.Camera].GetComponentsInChildren<CameraPlayerDivider>(true).Length == Stage.TeamCount,
@@ -123,8 +126,9 @@ namespace Noddsay.Nodleihi
             Confirm();
             yield return Until(() => Count == "3", "automatic countdown after split");
             flow.Navigate(NodleihiPage.Tutorial);
-            Check(flow.RaceIntro.Phase == RaceIntroPhase.Inactive && Stage.Follow(0).enabled && Stage.Follow(1).enabled, "back navigation restores camera ownership");
+            Check(flow.RaceIntro.Phase == RaceIntroPhase.Inactive && !flow.StageReady && !flow.Stage, "back navigation releases camera preparation");
             flow.Navigate(NodleihiPage.Camera);
+            yield return Until(() => flow.StageReady, "camera preparation reloads after leaving the countdown");
             yield return new WaitForSecondsRealtime(flow.rules.CountdownSeconds + .2f);
             Front("re-entry cancels old countdown coroutine");
 

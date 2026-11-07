@@ -44,7 +44,7 @@ namespace Noddsay.Nodleihi
         {
             yield return river.LoadRoutine();
             stageLoad = null;
-            // The stage belongs to the preparation, which can span several tutorial pages.
+            // The stage belongs to camera preparation and the following race/result pages.
             // Leaving preparation cancels this coroutine in ReleaseStage().
             if (!this) yield break;
             if (!river.IsLoaded || river.Root == null)
@@ -273,8 +273,7 @@ namespace Noddsay.Nodleihi
                 raw.texture = videoTexture; player.targetTexture = videoTexture; player.clip = clip; player.Play();
             }
             tutorialPresentation.ShowStep(s);
-            // Preload the stage, but do not issue player gesture requests until the camera check.
-            EnsureStageLoading();
+            // Stage activation also enables its input rig, so loading starts on the camera-check page.
         }
         private void StopTutorialVideo()
         {
