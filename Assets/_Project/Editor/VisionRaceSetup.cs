@@ -46,11 +46,12 @@ namespace Noddsay.Editor
             if (!team1 && activeBoats.Length == 1 && activeBoats[0] != team2) team1 = activeBoats[0];
             if (!team1 && activeBoats.Any(b => b != team2)) throw new InvalidOperationException("Assign team boats on VisionTeamBoatDriver before setup.");
             Vector3 start = TropicalRiverCourse.CenterAtDistance(settings.startDistance) + Vector3.up * .03f;
-            Quaternion heading = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(settings.startDistance)));
-            team1 = EnsureRaft(team1, Team1RaftName, settings.boatPrefab, scene, start, heading);
-            float t = TropicalRiverCourse.Project(team1.transform.position).Parameter;
+            float t = TropicalRiverCourse.ParameterAtDistance(settings.startDistance);
+            Vector3 halfSpacing = TropicalRiverCourse.Right(t) * (settings.teamSpacing * .5f);
+            Quaternion heading = Quaternion.LookRotation(TropicalRiverCourse.Tangent(t));
+            team1 = EnsureRaft(team1, Team1RaftName, settings.boatPrefab, scene, start - halfSpacing, heading);
             team2 = EnsureRaft(team2, Team2RaftName, settings.boatPrefab, scene,
-                team1.transform.position + TropicalRiverCourse.Right(t) * settings.teamSpacing, team1.transform.rotation);
+                start + halfSpacing, heading);
             ApplyCrew(team1, lineup[0], lineup[1]);
             ApplyCrew(team2, lineup[2], lineup[3]);
             team2.KeyboardControl = false;
