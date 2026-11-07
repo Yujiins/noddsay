@@ -7,7 +7,7 @@ namespace Noddsay.Nodleihi.MapSelection
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class MapSelectionGlyph : MaskableGraphic
     {
-        public enum Shape { Check, Lock, Star, Arrow, Compass, Back }
+        public enum Shape { Check, Lock, Star, Arrow, Compass, Back, StartFlag, Home }
         public Shape shape;
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
@@ -36,6 +36,28 @@ namespace Noddsay.Nodleihi.MapSelection
                 Line(mesh,new Vector2(.2f,.5f),new Vector2(.8f,.5f),.11f);
                 Line(mesh,new Vector2(.54f,.78f),new Vector2(.82f,.5f),.11f);
                 Line(mesh,new Vector2(.54f,.22f),new Vector2(.82f,.5f),.11f);
+            }
+            else if(shape == Shape.StartFlag)
+            {
+                Quad(mesh,new Vector2(.14f,.08f),new Vector2(.22f,.94f));
+                Quad(mesh,new Vector2(.08f,.04f),new Vector2(.28f,.11f));
+                for(int row=0;row<3;row++)for(int column=0;column<4;column++)
+                {
+                    if((row+column)%2!=0)continue;
+                    var cell=new Vector2(.22f+column*.17f,.48f+row*.14f);
+                    Quad(mesh,cell,cell+new Vector2(.17f,.14f));
+                }
+                Line(mesh,new Vector2(.22f,.48f),new Vector2(.90f,.48f),.025f);
+                Line(mesh,new Vector2(.22f,.90f),new Vector2(.90f,.90f),.025f);
+                Line(mesh,new Vector2(.90f,.48f),new Vector2(.90f,.90f),.025f);
+            }
+            else if(shape == Shape.Home)
+            {
+                Triangle(mesh,new Vector2(.05f,.48f),new Vector2(.5f,.93f),new Vector2(.95f,.48f));
+                Quad(mesh,new Vector2(.71f,.70f),new Vector2(.81f,.91f));
+                Quad(mesh,new Vector2(.18f,.09f),new Vector2(.40f,.52f));
+                Quad(mesh,new Vector2(.60f,.09f),new Vector2(.82f,.52f));
+                Quad(mesh,new Vector2(.40f,.35f),new Vector2(.60f,.52f));
             }
             else
             {
