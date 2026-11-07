@@ -263,8 +263,9 @@ namespace Noddsay.Nodleihi
             Find<RectTransform>(NodleihiPage.Tutorial, SphinxStepName).gameObject.SetActive(sphinx);
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
-            var clip = !sphinx && tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
-            var raw = player.GetComponent<RawImage>(); raw.gameObject.SetActive(clip); demo.gameObject.SetActive(!clip);
+            bool animated = demo.transform.parent.GetComponentInChildren<TutorialMotionGuidePlayer>(true);
+            var clip = !sphinx && !animated && tutorialVideos != null && s < tutorialVideos.Length ? tutorialVideos[s] : null;
+            var raw = player.GetComponent<RawImage>(); raw.gameObject.SetActive(clip); demo.gameObject.SetActive(!clip && !animated);
             demo.transform.parent.Find("Action").gameObject.SetActive(!clip); demo.transform.parent.Find("Tip").gameObject.SetActive(!clip);
             if (clip)
             {

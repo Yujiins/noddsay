@@ -35,7 +35,14 @@ namespace Noddsay.Nodleihi.Editor
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
             var page = PrefabUtility.LoadPrefabContents(PagePath);
-            try { ConfigureSphinxStep(page.transform.Find("VideoBoard")); PrefabUtility.SaveAsPrefabAsset(page, PagePath); }
+            try
+            {
+                var board = page.transform.Find("VideoBoard");
+                ConfigureSphinxStep(board);
+                if (AssetDatabase.LoadAssetAtPath<MotionGuideAnimationClip>("Assets/_Project/Settings/UI/MotionGuideAnimations/16-rowing.asset"))
+                    TutorialMotionGuideInstaller.Configure(board);
+                PrefabUtility.SaveAsPrefabAsset(page, PagePath);
+            }
             finally { PrefabUtility.UnloadPrefabContents(page); }
         }
 
@@ -53,6 +60,7 @@ namespace Noddsay.Nodleihi.Editor
             step.name = NodleihiFlow.SphinxStepName;
             step.SetSiblingIndex(source.GetSiblingIndex() + 1);
             Remove(step, "Video" + last);
+            Remove(step, "BalloonAnimation");
             var circle = step.Find("DemoPose" + last).GetComponent<NodleihiPoseGraphic>();
             circle.name = "SphinxPoseO"; circle.motion = 5;
             var cross = Object.Instantiate(circle.gameObject, step, false).GetComponent<NodleihiPoseGraphic>();
@@ -152,6 +160,8 @@ namespace Noddsay.Nodleihi.Editor
                 content.gameObject.SetActive(step == 0);
             }
             ConfigureSphinxStep(board);
+            if (AssetDatabase.LoadAssetAtPath<MotionGuideAnimationClip>("Assets/_Project/Settings/UI/MotionGuideAnimations/16-rowing.asset"))
+                TutorialMotionGuideInstaller.Configure(board);
 
             // The former footer Next becomes Skip. Step arrows belong to the explanation panel.
             var skip = root.Find("Skip") ?? root.Find("Next");
