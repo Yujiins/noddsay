@@ -51,8 +51,8 @@ namespace Noddsay.Core
         [SerializeField, Min(1f)] private float itemUseMotionWindowSeconds = 3f;
         [Tooltip("Wings: seconds of automatic cruise during which the team need not row.")]
         [SerializeField, Min(.1f)] private float wingsDurationSeconds = 4f;
-        [Tooltip("Wings: cruise speed in metres per second (strokes steer but add no speed).")]
-        [SerializeField, Min(.1f)] private float wingsCruiseSpeed = 6.5f;
+        [Tooltip("Wings: cruise speed in metres per second along the course route (strokes add no speed).")]
+        [SerializeField, Min(.1f)] private float wingsCruiseSpeed = 13f;
         [Tooltip("Siren: the other team cannot row for this long. Fixed design value: 3 seconds.")]
         [SerializeField, Min(.1f)] private float sirenStunSeconds = 3f;
         [Tooltip("Lightning arrow: each hit asks the struck team (both rowers) for ONE motion picked at random from this list; only that motion defends.")]

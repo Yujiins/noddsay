@@ -273,6 +273,7 @@ namespace Noddsay.Gameplay
 
         private void Awake()
         {
+            AllBoats.Add(this);
             body = GetComponent<Rigidbody>();
             startPosition = body.position;
             startRotation = body.rotation;
@@ -454,9 +455,35 @@ namespace Noddsay.Gameplay
         /// <summary>Speed change one physics step of queued strokes adds along the heading; backstrokes are weaker.</summary>
         private float StrokeImpulse(int strokes) => strokes > 0 ? strokes * strokeSpeed : strokes * backstrokeSpeed;
 
-        private void OnCollisionEnter(Collision collision) { TrackContact(collision); Bounce(collision); }
+        private void OnCollisionEnter(Collision collision) { TrackContact(collision); NoteTeamBump(collision); Bounce(collision); }
         /// <summary>A curved bank keeps touching a sliding hull; once it moves into the wall again it bounces again.</summary>
-        private void OnCollisionStay(Collision collision) { TrackContact(collision); Bounce(collision); }
+        private void OnCollisionStay(Collision collision) { TrackContact(collision); NoteTeamBump(collision); Bounce(collision); }
+
+        /// <summary>Seconds after a collision between the teams during a flight in which neither hull is pushed off the water.</summary>
+        private const float TeamBumpGuardSeconds = 1.5f;
+        /// <summary>Distance from the water's edge (hull half width plus slack) where the guard drops outward sideways speed.</summary>
+        private const float TeamBumpEdgeMargin = 2.5f;
+        private float teamBumpUntil = -100f;
+
+        /// <summary>The two teams' hulls touched while either flies on wings: start the guard that keeps both on the water.</summary>
+        private void NoteTeamBump(Collision collision)
+        {
+            var other = collision.rigidbody != null ? collision.rigidbody.GetComponent<KeyboardRowingBoat>() : null;
+            if (other != null && other != this && (IsWingsGranted || other.IsWingsGranted)) teamBumpUntil = Time.time + TeamBumpGuardSeconds;
+        }
+
+        /// <summary>
+        /// A wings collision may not shove a hull over the open sky river edge (or any bank): near the water's edge the sideways
+        /// speed that points outwards is dropped; speed along the route and back towards the middle is kept.
+        /// </summary>
+        private static Vector3 KeepOnWater(Vector3 velocity, TropicalRiverCourse.RouteProjection projection)
+        {
+            float edge = TropicalRiverCourse.HalfWidth(projection.Parameter) - TeamBumpEdgeMargin;
+            if (Mathf.Abs(projection.SignedOffset) < edge) return velocity;
+            Vector3 outwards = Vector3.Cross(Vector3.up, projection.Tangent) * Mathf.Sign(projection.SignedOffset);
+            float speed = Vector3.Dot(velocity, outwards);
+            return speed > 0f ? velocity - outwards * speed : velocity;
+        }
         private void TrackContact(Collision collision)
         {
             if(CourseMotor!=null || HasFinished || !enabled)return;
@@ -567,8 +594,8 @@ namespace Noddsay.Gameplay
         public float WingsCruiseSpeed => wingsSpeed;
 
         /// <summary>
-        /// Starts an automatic cruise along the heading for <paramref name="duration"/>: no rowing needed, strokes still steer but add no
-        /// speed. One flight at a time; refused while finished, stunned, held, airborne or out of the water.
+        /// Starts an automatic cruise along the course route for <paramref name="duration"/>, like a course pad: no rowing needed, the
+        /// route steers and strokes add no speed. One flight at a time; refused while finished, stunned, held, airborne or out of the water.
         /// </summary>
         public bool TryStartWings(float cruiseSpeed, float duration)
         {
@@ -581,7 +608,54 @@ namespace Noddsay.Gameplay
 
         /// <summary>Ends a flight early (stun, hold, respawn, restart); the visual descent follows the state.</summary>
         public void StopWings() => wingsUntil = -1f;
-        private Vector3 WingsVelocity() => Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized * wingsSpeed;
+        /// <summary>Wings route following: look-ahead along the course, lane kept this far inside the banks, bow turn rate.</summary>
+        private const float WingsLookAhead = 8f, WingsBankMargin = 3f, WingsTurnDegreesPerSecond = 270f;
+        /// <summary>Passing another team on wings: look this far ahead (and this far behind, while alongside); lane gap between centres.</summary>
+        private const float WingsAvoidAhead = 15f, WingsAvoidBehind = 4f, WingsPassClearance = 4.5f;
+        private static readonly System.Collections.Generic.List<KeyboardRowingBoat> AllBoats = new System.Collections.Generic.List<KeyboardRowingBoat>();
+
+        /// <summary>
+        /// A team ahead (or alongside) in the aimed lane is passed beside it, on the side nearer the current lane, when the river leaves
+        /// room inside the banks; where it does not (the narrow sky river) the lane is kept and the flight meets the team ahead.
+        /// </summary>
+        private float WingsPassingLane(TropicalRiverCourse.RouteProjection own, float lane, float half)
+        {
+            foreach (var other in AllBoats)
+            {
+                if (other == this || other == null || !other.gameObject.activeInHierarchy) continue;
+                TropicalRiverCourse.RouteProjection them = TropicalRiverCourse.Project(other.Body.position);
+                float gap = them.Distance - own.Distance;
+                if (gap < -WingsAvoidBehind || gap > WingsAvoidAhead || Mathf.Abs(them.SignedOffset - lane) >= WingsPassClearance) continue;
+                float left = them.SignedOffset - WingsPassClearance, right = them.SignedOffset + WingsPassClearance;
+                bool leftFits = left >= -half, rightFits = right <= half;
+                if (leftFits && (!rightFits || lane - left <= right - lane)) lane = left;
+                else if (rightFits) lane = right;
+            }
+            return lane;
+        }
+
+        /// <summary>
+        /// Flight direction: towards the point <see cref="WingsLookAhead"/> metres down the course on the current lane, the lane clamped
+        /// clear of the banks, so a flight follows the route whatever the bow's heading.
+        /// </summary>
+        private Vector3 WingsRouteDirection(TropicalRiverCourse.RouteProjection projection)
+        {
+            float half = Mathf.Max(0f, TropicalRiverCourse.HalfWidth(projection.Parameter) - WingsBankMargin);
+            float lane = WingsPassingLane(projection, Mathf.Clamp(projection.SignedOffset, -half, half), half);
+            float ahead = Mathf.Clamp01(projection.Parameter + WingsLookAhead / TropicalRiverCourse.ApproximateLength);
+            Vector3 target = TropicalRiverCourse.Center(ahead) + TropicalRiverCourse.Right(ahead) * lane;
+            Vector3 flat = Vector3.ProjectOnPlane(target - Body.position, Vector3.up);
+            // At the very end of the course the look-ahead point can fall behind the hull: keep to the route tangent there.
+            return flat.sqrMagnitude > 1e-4f && Vector3.Dot(flat, projection.Tangent) > 0f ? flat.normalized : projection.Tangent;
+        }
+
+        /// <summary>Yaw for this step during a flight: the bow turns towards the flight direction.</summary>
+        private float WingsAlignedYaw(Vector3 direction)
+        {
+            float yaw = body.rotation.eulerAngles.y;
+            float routeYaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+            return Mathf.MoveTowardsAngle(yaw, routeYaw, WingsTurnDegreesPerSecond * Time.fixedDeltaTime);
+        }
         private float comboBoostUntil = -1f, comboBoostSpeed;
         public bool IsComboBoostActive => Time.time < comboBoostUntil && !HasFinished && !IsStunned && !IsEscapeHeld;
         public float ComboBoostSecondsRemaining => Mathf.Max(0f, comboBoostUntil - Time.time);
@@ -656,7 +730,7 @@ namespace Noddsay.Gameplay
             if (CourseMotor != null)
             {
                 pendingLeft = pendingRight = 0;
-                CourseMotor.Step(IsComboBoostActive ? comboBoostSpeed : IsWingsActive ? wingsSpeed : 0f, IsStunned || HasFinished);
+                CourseMotor.Step(IsWingsActive ? wingsSpeed : IsComboBoostActive ? comboBoostSpeed : 0f, IsStunned || HasFinished, IsWingsActive);
                 return;
             }
             if (!IsEscapeHeld) ReleaseEscapeConstraints();
@@ -666,6 +740,7 @@ namespace Noddsay.Gameplay
             if (afloat)
             {
                 Vector3 velocity = body.linearVelocity;
+                if (Time.time < teamBumpUntil) { velocity = KeepOnWater(velocity, projection); body.linearVelocity = velocity; }
                 if (IsAirborne && velocity.y < -3f) LastSplashTime = Time.time;
                 IsAirborne = false;
                 GameAudio.SetFalling(this, false);
@@ -689,9 +764,12 @@ namespace Noddsay.Gameplay
                 // Exponential drag alone never reaches zero; a small constant deceleration lets the boat come to rest.
                 ahead = Mathf.MoveTowards(ahead, 0f, restingDeceleration * Time.fixedDeltaTime);
                 bool wings = IsWingsActive;
+                // A flight under a course pad is steered by the pad; otherwise it follows the route.
+                bool wingsSteer = wings && !IsRiverBoostActive;
+                Vector3 wingsDirection = wingsSteer ? WingsRouteDirection(projection) : Vector3.zero;
                 bool onBoost = IsRiverBoostActive || IsComboBoostActive || wings;
-                float speedLimit = IsRiverBoostActive ? Mathf.Max(maximumSpeed, riverBoostSpeed) : IsComboBoostActive ? comboBoostSpeed
-                    : wings ? Mathf.Max(maximumSpeed, wingsSpeed) : maximumSpeed;
+                float speedLimit = IsRiverBoostActive ? Mathf.Max(maximumSpeed, riverBoostSpeed) : wings ? Mathf.Max(maximumSpeed, wingsSpeed)
+                    : IsComboBoostActive ? comboBoostSpeed : maximumSpeed;
                 Vector3 planar = Vector3.ClampMagnitude(right * sideways + forward * ahead, speedLimit);
                 body.linearVelocity = new Vector3(planar.x, velocity.y, planar.z);
                 body.angularVelocity *= Mathf.Exp(-turnDrag * Time.fixedDeltaTime);
@@ -715,13 +793,14 @@ namespace Noddsay.Gameplay
                 }
                 if (onBoost)
                 {
-                    // Course pads retain their direction/priority while active; combo never multiplies their speed; wings cruise last.
-                    planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : IsComboBoostActive ? ComboBoostVelocity() : WingsVelocity();
+                    // Course pads retain their direction/priority while active; wings follow the route ahead of the combo; combo never multiplies either.
+                    planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : wings ? wingsDirection * wingsSpeed : ComboBoostVelocity();
                     body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
                 }
                 lastPlanarVelocity = planar;
                 ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
-                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg, RiverBoostAlignedYaw(projection.Tangent));
+                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg,
+                    wingsSteer ? WingsAlignedYaw(wingsDirection) : RiverBoostAlignedYaw(projection.Tangent));
             }
             else
             {
@@ -765,7 +844,7 @@ namespace Noddsay.Gameplay
 
         public void Restart()
         {
-            riverBoostUntil = comboBoostUntil = wingsUntil = -1f;
+            riverBoostUntil = comboBoostUntil = wingsUntil = -1f; teamBumpUntil = -100f;
             externalStuns.ClearAll();
             SetCrocodileHeld(false);
             ReleaseEscapeConstraints();
@@ -926,7 +1005,7 @@ namespace Noddsay.Gameplay
 
         private void PlaceAt(Vector3 position, Quaternion rotation, float distance)
         {
-            riverBoostUntil = comboBoostUntil = wingsUntil = -1f;
+            riverBoostUntil = comboBoostUntil = wingsUntil = -1f; teamBumpUntil = -100f;
             body.position = position;
             body.rotation = rotation;
             body.linearVelocity = body.angularVelocity = Vector3.zero;
@@ -989,6 +1068,8 @@ namespace Noddsay.Gameplay
             if (oar == null) return;
             oar.localRotation = rest * Quaternion.Euler(-pose.Dip, -side * pose.Sweep, side * pose.Feather);
         }
+
+        private void OnDestroy() => AllBoats.Remove(this);
 
         private void OnDisable()
         {

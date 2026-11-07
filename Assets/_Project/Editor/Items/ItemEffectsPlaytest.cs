@@ -30,6 +30,7 @@ namespace Noddsay.Editor
         private static int stage, passed, failed;
         private static float due, stunStart, strikeAt, boostAt, speedBefore, lastYaw, maxYawStep, quietStart, entryError;
         private static bool started, sampling;
+        private static RigidbodyConstraints constraintsB;
         private static double deadline;
         private static RaceStageRoot root;
         private static RaceSession race;
@@ -286,6 +287,8 @@ namespace Noddsay.Editor
                     Grant(0, RaceItemType.Wings); Grant(0, RaceItemType.Siren);
                     Check(items.NextItem(0) == RaceItemType.Wings && Inventory(0).Count == 2, "A-1 the oldest held item is the one a use spends");
                     CaptureRest();
+                    // Wings fly the route at 12 m/s: B waits frozen behind A (no drift in the rapids) instead of in its path.
+                    Place(b, quietStart - 6f); constraintsB = b.Body.constraints; b.Body.constraints = RigidbodyConstraints.FreezeAll;
                     Check(liftedA.Count >= 3 && liftedA.All(t => t.GetComponentsInChildren<Collider>(true).All(c => !c.enabled)), "A-2 lift targets are visual only (raft model, rowers, oars; no enabled collider)");
                     Check(root.Follow(0) != null && root.Follow(0).Target == a.transform, "A-2 the chase camera targets the hull root");
                     Check(items.TryUse(0) && usedEvents == 1 && a.IsWingsGranted && a.IsWingsActive && Inventory(0).Count == 1 && items.NextItem(0) == RaceItemType.Siren,
@@ -303,9 +306,11 @@ namespace Noddsay.Editor
                     Check(a.GetComponentsInChildren<MeshFilter>().Any(f => f.sharedMesh == style.wingMesh && f.gameObject.activeInHierarchy), "A-2 the wing model is shown on the raft");
                     Check(a.IsAfloat && Mathf.Abs(a.Submersion) < .5f, "A-2 the physical hull stays on the water");
                     Capture(root.Camera(0), "wings.png");
-                    due = Time.time + a.WingsSecondsRemaining + style.fallSeconds + .5f; stage++; break;
+                    // A full 4 s flight at 12 m/s (48 m) would leave the quiet stretch over the sky river kicker: end it here and rest at the start.
+                    a.StopWings(); Place(a, quietStart);
+                    due = Time.time + style.fallSeconds + .5f; stage++; break;
                 case 2:
-                    Check(!a.IsWingsGranted && !liftA.IsLifted && liftA.CurrentLift == 0f, "A-2 the flight ended after its duration and the model descended");
+                    Check(!a.IsWingsGranted && !liftA.IsLifted && liftA.CurrentLift == 0f, "A-2 the flight ended and the model descended");
                     Check(RestRestored(out float e2), $"A-2 visual children are back at their exact rest poses (max error {e2:E1})");
                     Check(a.TryStartWings(rules.WingsCruiseSpeed, rules.WingsDurationSeconds), "A-2 a second flight starts");
                     due = Time.time + .5f; stage++; break;
@@ -317,6 +322,7 @@ namespace Noddsay.Editor
                     bool restored4 = RestRestored(out float e4);
                     Check(!liftA.IsLifted && restored4, $"A-2 an interrupted flight restores the rest poses without accumulation (max error {e4:E1})");
                     Check(!a.IsDazed && !a.IsStunned, "A-3 a one-second stun has ended");
+                    b.Body.constraints = constraintsB;
                     Place(a, quietStart); Place(b, quietStart + 8f);
                     Check(items.TryUse(0) && usedEvents == 2 && Inventory(0).Count == 0 && b.IsStunnedBy(KeyboardRowingBoat.StunSource.Siren) && !a.IsStunned && struckEvents == 1,
                         "A-3 siren use: the other team is stunned, the own team is not, one item spent");
