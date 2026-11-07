@@ -72,7 +72,8 @@ git pull --ff-only origin feature/S15P31A206-144-item-use
 | --- | --- |
 | 공통 아이템 규칙 | `Assets/_Project/Settings/GameRules.asset` (`GameRules.cs`) |
 | 사용 쿨다운 | `itemUseCooldownSeconds = 0.4`초 |
-| 날개 | `wingsDurationSeconds = 4`초, `wingsCruiseSpeed = 6.5`m/s — 현재 조정값이며 확정 기획값은 아님 |
+| 상자에서 나올 비율 | 날개 2 · 세이렌 2 · 번개 화살 6(20% · 20% · 60%) — `RaceItems.Weights`. 2026-11-06 팀 결정(S15P31A206-224), 그전에는 1/3씩 |
+| 날개 | `wingsDurationSeconds = 4`초, `wingsCruiseSpeed = 13`m/s — 현재 조정값이며 확정 기획값은 아님(2026-11-06 노 한 번 힘 2배와 함께 6.5 → 13, S15P31A206-224) |
 | 세이렌 | `sirenStunSeconds = 3`초 — 확정 요구사항 |
 | 번개 방어 요청 | `lightningDefenseWindowSeconds = 5`초, 재요청 지연 `0.5`초 |
 | 번개 방어 실패 | 방어 시간 `lightningDefenseWindowSeconds = 5`초 안에 못 하면 `sirenStunSeconds = 3`초 기절 (2026-11-05 확정). `lightningMaximumHoldSeconds`는 삭제 |
