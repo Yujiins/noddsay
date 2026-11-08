@@ -212,6 +212,15 @@ namespace Noddsay.Nodleihi.Editor
             SetRect((RectTransform)root.Find("LoadState"), 310, 602, 660, 36);
             foreach (string name in new[] { "Header", "Instruction" })
                 Hide(root.Find(name), "Contrast");
+            var heading = root.Find("Header/Heading").GetComponent<TMP_Text>();
+            heading.text = "머리 위로 큰 원을 그려주세요";
+            heading.fontSharedMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Settings/UI/RaceCalloutUnderlay.mat");
+            heading.UpdateMeshPadding();
+            SetRect((RectTransform)root.Find("Instruction"), 265, 94, 750, 48);
+            var hint = root.Find("Instruction/Hint").GetComponent<TMP_Text>();
+            hint.text = "손·팔꿈치·어깨가 화면 안에 들어오게 해주세요";
+            hint.fontStyle = FontStyles.Bold;
+            SetRect(hint.rectTransform, 15, 0, 720, 48);
             Hide(root, "Status backing");
             var shade = Surface(root, "Recognition shade", .62f, 0);
             shade.color = shade.bottomColor = new Color(0, 0, 0, .62f);

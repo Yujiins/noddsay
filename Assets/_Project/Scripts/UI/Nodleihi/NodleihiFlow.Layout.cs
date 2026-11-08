@@ -251,9 +251,9 @@ namespace Noddsay.Nodleihi
         private void BuildCamera()
         {
             var p = Page(NodleihiPage.Camera);
-            Header(p, "원을 그려 주세요", 680);
-            var instruction = Board(p, "Instruction", 265, 110, 750, 74);
-            Text(instruction, "Hint", "두 팔을 크게 돌려주세요\n손·팔꿈치·어깨가 화면 안에 들어오게 해주세요", 15, 10, 720, 54, 20);
+            Header(p, "머리 위로 큰 원을 그려주세요", 680);
+            var instruction = Board(p, "Instruction", 265, 94, 750, 48);
+            Text(instruction, "Hint", "손·팔꿈치·어깨가 화면 안에 들어오게 해주세요", 15, 0, 720, 48, 20).fontStyle = FontStyles.Bold;
             Text(p, "LoadState", "강 맵을 준비하고 있어요", 310, 215, 660, 42, 22, Cream, true);
             for (int t = 0; t < 2; t++)
             {
