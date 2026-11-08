@@ -34,6 +34,38 @@ namespace Noddsay.Editor
             typeof(DesertCarpetController).GetField("loopTravel", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(motor, travel);
             motor.Recover(0);
         }
+        // Skin of each seated figure in its carpet's space (deck top .45-.46, slab underside .31): nothing sinks more than 3 cm
+        // into the deck or shows under it, and the hips rest on the deck instead of floating above it.
+        private static void CheckCarpetSeats(RaceStageRoot stage, string when)
+        {
+            var baked = new Mesh(); var vertices = new System.Collections.Generic.List<Vector3>();
+            for (int team = 0; team < 2; team++)
+                foreach (var rider in stage.Boat(team).GetComponentsInChildren<RaftRider>())
+                {
+                    var figure = rider.GetComponentInChildren<Animator>();
+                    var hips = figure ? figure.GetBoneTransform(HumanBodyBones.Hips) : null;
+                    if (hips == null) { Check(false, when + ": rider without a humanoid figure"); continue; }
+                    var deck = stage.Boat(team).transform;
+                    Vector3 seat = deck.InverseTransformPoint(hips.position);
+                    float lowest = float.PositiveInfinity, seated = float.PositiveInfinity; int underSlab = 0;
+                    foreach (var skin in figure.GetComponentsInChildren<SkinnedMeshRenderer>())
+                    {
+                        if (!skin.enabled) continue;
+                        skin.BakeMesh(baked, true); baked.GetVertices(vertices);
+                        Matrix4x4 toDeck = deck.worldToLocalMatrix * skin.transform.localToWorldMatrix;
+                        foreach (var v in vertices)
+                        {
+                            Vector3 p = toDeck.MultiplyPoint3x4(v);
+                            if (Mathf.Abs(p.x) > 1.3f || Mathf.Abs(p.z) > 1.6f) continue;
+                            lowest = Mathf.Min(lowest, p.y); if (p.y < .31f) underSlab++;
+                            if (Mathf.Abs(p.x - seat.x) <= .25f && Mathf.Abs(p.z - seat.z) <= .25f) seated = Mathf.Min(seated, p.y);
+                        }
+                    }
+                    Check(lowest >= .42f && underSlab == 0 && seated <= .46f,
+                        $"{when}: {figure.name} sits on the carpet deck (lowest={lowest:F3} seat={seated:F3} under slab={underSlab})");
+                }
+            Object.Destroy(baked);
+        }
         private static IEnumerator Checks(RaceStageRoot stage)
         {
             var a = stage.Boat(0); var b = stage.Boat(1); var race = stage.Race;
@@ -42,6 +74,8 @@ namespace Noddsay.Editor
             Check(stage.IsComplete && stage.View.View == RaceViewMode.Split, "complete shared stage and split view");
             Check(stage.Camera(0).rect == new Rect(0,0,.5f,1) && stage.Camera(1).rect == new Rect(.5f,0,.5f,1), "independent half-screen cameras");
             Check(Object.FindObjectsByType<VisionInputRouter>().Length == 1 && Object.FindObjectsByType<VisionCameraFeed>().Length == 1, "single input router / camera feed owner");
+            for (int i = 0; i < 6; i++) yield return null; // Figures seated just now settle on the carpet one per frame.
+            CheckCarpetSeats(stage, "selected crew");
             race.Hold(); var pa = a.Body.position; var pb = b.Body.position;
             Pair(input,1); Pair(input,3); yield return new WaitForSeconds(.4f);
             Check(Vector3.Distance(pa,a.Body.position)<.001f && Vector3.Distance(pb,b.Body.position)<.001f && race.Elapsed==0, "preparation holds both motors and clock");
@@ -113,6 +147,12 @@ namespace Noddsay.Editor
             Pair(input,1); Pair(input,3); yield return new WaitForSeconds(.8f);
             Check(a.HasFinished && b.HasFinished && race.FinishTime(0)>=0 && race.FinishTime(1)>=0,"real finish crossing produces common finish times");
             Check(race.State==RaceState.Finished,"both finishes end common race");
+            // Character04 bends its legs down into the deck; seat it on the other team's other side and measure again.
+            var flow = Object.FindAnyObjectByType<Noddsay.Nodleihi.NodleihiFlow>();
+            var bent = flow != null ? System.Array.Find(flow.characters, c => c != null && c.name == "Character04") : null;
+            Check(bent != null && stage.SeatCrew(0, 0, bent.rowerPrefab), "Character04 swaps onto team 1's left seat");
+            for (int i = 0; i < 5; i++) yield return null;
+            CheckCarpetSeats(stage, "after a character swap");
             File.AppendAllText(Report,"COMPLETE failures="+failures+"\n");
         }
     }
