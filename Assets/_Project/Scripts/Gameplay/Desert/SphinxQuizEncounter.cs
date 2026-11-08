@@ -155,15 +155,15 @@ namespace Noddsay.Desert
             else if (playerSlot == secondPlayerSlot && !SecondAnswer.HasValue) SecondAnswer = answer;
             else return false;
             if (!FirstAnswer.HasValue || !SecondAnswer.HasValue) return true;
-            if (FirstAnswer.Value != SecondAnswer.Value)
-            {
-                feedback = "두 사람의 답이 달라요. 같은 답으로 다시 선택해주세요.";
-                feedbackUntil = Time.time + 4f;
-                RequestAnswers();
-                return true;
-            }
             CloseRequest();
-            bool correct = answer == CurrentQuestion.answer;
+            // A team answers together: if the two players disagree, the answer is wrong.
+            bool agreed = FirstAnswer.Value == SecondAnswer.Value;
+            bool correct = agreed && answer == CurrentQuestion.answer;
+            if (!agreed)
+            {
+                feedback = "두 사람의 답이 달라서 땡!";
+                feedbackUntil = Time.time + 5f;
+            }
             GameAudio.Play(correct ? "QuizCorrect" : "QuizWrong");
             State = correct ? QuizState.Correct : QuizState.Penalty;
             penaltyUntil = Time.time + (correct ? 1f : 5f);
@@ -211,7 +211,8 @@ namespace Noddsay.Desert
             GUI.Label(new Rect(170, 14, 510, 54), "스핑크스의 수수께끼", panelTitle);
             if (result)
             {
-                GUI.Label(new Rect(120, 405, 600, 50), $"{Mathf.CeilToInt(Mathf.Max(0, penaltyUntil - Time.time))}초 후 출발", caption);
+                GUI.Label(new Rect(120, 405, 600, 50), (Time.time < feedbackUntil ? feedback + " · " : "")
+                    + $"{Mathf.CeilToInt(Mathf.Max(0, penaltyUntil - Time.time))}초 후 출발", caption);
             }
             else
             {
