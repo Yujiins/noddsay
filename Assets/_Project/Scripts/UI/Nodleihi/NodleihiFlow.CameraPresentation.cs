@@ -32,8 +32,8 @@ namespace Noddsay.Nodleihi
             SetCameraDockLayout(raceIntro ? raceIntro.DockProgress : 0);
             if (!CameraCheckReady)
             {
-                Set(NodleihiPage.Camera, "Header/Heading", "원을 그려 주세요");
-                Set(NodleihiPage.Camera, "Instruction/Hint", "두 팔을 크게 돌려주세요\n손·팔꿈치·어깨가 화면 안에 들어오게 해주세요");
+                Set(NodleihiPage.Camera, "Header/Heading", "머리 위로 큰 원을 그려주세요");
+                Set(NodleihiPage.Camera, "Instruction/Hint", "손·팔꿈치·어깨가 화면 안에 들어오게 해주세요");
                 return;
             }
             Set(NodleihiPage.Camera, "Header/Heading", "모두 확인 완료!");
