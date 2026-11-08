@@ -348,8 +348,8 @@ namespace Noddsay.Nodleihi.Editor
             Panel(info,"Info shadow",0,7,816,170,new Color(.03f,.17f,.18f,.19f),25);
             Panel(info,"Paper rim",0,0,816,170,Color.white,25);
             Panel(info,"Paper",4,4,808,162,Hex("FFF9E9"),22);
-            Image(info,"Destination star",PackSprite("Icons/star golden.png"),25,13,26,26);
-            Text(info,"Eyebrow","선택한 여행지",56,16,220,22,12,Hex("A77329"),true,TextAlignmentOptions.MidlineLeft);
+            // The difficulty badge carries the gold stars, so the eyebrow aligns with the title.
+            Text(info,"Eyebrow","선택한 여행지",28,16,220,22,12,Hex("A77329"),true,TextAlignmentOptions.MidlineLeft);
             ConfigureDifficultyBadge(info,view,Heading,PackSprite("Icons/star golden.png"));
             view.title=Text(info,"MapTitle","",28,43,752,43,31,Hex("173C49"),true,TextAlignmentOptions.MidlineLeft);
             view.description=Text(info,"MapDescription","",30,100,475,52,17,Hex("41616A"),false,TextAlignmentOptions.TopLeft);
@@ -377,13 +377,17 @@ namespace Noddsay.Nodleihi.Editor
                 var view = page.GetComponent<MapSelectionPresentation>();
                 var info = page.transform.Find("Info") as RectTransform;
                 var eyebrow = info ? info.Find("Eyebrow")?.GetComponent<TMP_Text>() : null;
-                var star = info ? info.Find("Destination star")?.GetComponent<Image>() : null;
-                if (!view || !eyebrow || !star) throw new InvalidOperationException("The map page info panel is incomplete.");
-                ConfigureDifficultyBadge(info, view, (TMP_FontAsset)eyebrow.font, star.sprite);
+                if (!view || !eyebrow) throw new InvalidOperationException("The map page info panel is incomplete.");
+                // The badge's stars replace the decorative star before the eyebrow.
+                var oldStar = info.Find("Destination star");
+                if (oldStar) Object.DestroyImmediate(oldStar.gameObject);
+                var eyebrowRect = eyebrow.rectTransform;
+                eyebrowRect.anchoredPosition = new Vector2(28, eyebrowRect.anchoredPosition.y);
+                ConfigureDifficultyBadge(info, view, (TMP_FontAsset)eyebrow.font, PackSprite("Icons/star golden.png"));
                 PrefabUtility.SaveAsPrefabAsset(page, PagePath);
             }
             finally { PrefabUtility.UnloadPrefabContents(page); }
-            Debug.Log("[MapSelection228] Destination info shows its difficulty badge.");
+            Debug.Log("[MapSelection228] Destination info shows its difficulty badge without the eyebrow star.");
         }
 
         // Cream pill with a gold rim, matching the web map cards: "난이도" followed by gold stars.
@@ -394,7 +398,7 @@ namespace Noddsay.Nodleihi.Editor
             const float height = 28, starSize = 24, starStep = 19, firstStar = 55;
             var old = info.Find("Difficulty badge");
             if (old) Object.DestroyImmediate(old.gameObject);
-            var rim = Panel(info, "Difficulty badge", 150, 13, firstStar + maxStars * starStep + 10, height, Hex("E2C46F"), height * .5f);
+            var rim = Panel(info, "Difficulty badge", 122, 13, firstStar + maxStars * starStep + 10, height, Hex("E2C46F"), height * .5f);
             rim.bottomColor = rim.color;
             var face = Panel(rim.transform, "Face", 1.5f, 1.5f, 0, 0, Hex("FFF4D2"), height * .5f - 1.5f);
             face.bottomColor = face.color;
