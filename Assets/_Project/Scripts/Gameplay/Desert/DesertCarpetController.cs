@@ -35,11 +35,11 @@ namespace Noddsay.Desert
         [Header("Rowing controls (same defaults as KeyboardRowingBoat)")]
         [SerializeField, Min(0f)] private float strokeSpeed = 1.9f; // 0.95 → 1.9 on 2026-11-06 (S15P31A206-224), same as the river raft
         [SerializeField, Min(0f)] private float backstrokeSpeed = 0.7f;
-        [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
+        [SerializeField, Min(0.1f)] private float maximumSpeed = 8f; // 7.5 → 8 on 2026-11-08 (S15P31A206-226), same as the river raft
         [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
-        [SerializeField, Min(0f)] private float forwardDrag = 0.55f;
+        [SerializeField, Min(0f)] private float forwardDrag = 0.35f; // 0.55 → 0.35 on 2026-11-08 (S15P31A206-226): steady rowing reaches top speed, same as the river raft
         [SerializeField, Min(0f)] private float restingDeceleration = 0.3f;
         [SerializeField, Min(0f)] private float turnDrag = 2.5f;
         [Header("Paddle stroke: reach to the catch, drive back, lift out, recover")]

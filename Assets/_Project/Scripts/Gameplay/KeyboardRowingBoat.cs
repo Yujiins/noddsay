@@ -31,13 +31,13 @@ namespace Noddsay.Gameplay
         private float strokeSpeed = 1.9f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
-        [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
+        [SerializeField, Min(0.1f), Tooltip("Top rowing speed. 7.5 → 8 on 2026-11-08 (S15P31A206-226).")] private float maximumSpeed = 8f;
         [SerializeField, Min(0f), Tooltip("Speed one backstroke adds against the heading; it also turns the boat the other way.")]
         private float backstrokeSpeed = 0.7f;
         [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;
         [Header("Water handling")]
         [SerializeField] private float floatingHeight = 0.03f;
-        [SerializeField, Min(0f)] private float forwardDrag = 0.55f;
+        [SerializeField, Min(0f), Tooltip("Forward water drag (per second). 0.55 → 0.35 on 2026-11-08 (S15P31A206-226): with camera strokes every 0.4-0.7 s the old drag balanced the strokes near 5 m/s, short of top speed.")] private float forwardDrag = 0.35f;
         [SerializeField, Min(0f), Tooltip("Constant deceleration on top of the drag, so a coasting boat comes to a full stop instead of creeping forever.")]
         private float restingDeceleration = 0.3f;
         [SerializeField, Min(0f)] private float sidewaysDrag = 4f;
