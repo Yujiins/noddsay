@@ -16,3 +16,6 @@ User brief: mandatory quiz on meeting the sphinx; both riders must give the same
 3. Play verification: no early start trigger; center/both shoulders/reverse trigger; no movement/steering while answering; one answer does not resolve; mismatch retries; both correct release immediately; both wrong remain held at 4.9s and release at 5s; duplicate/stale/other-slot signals ignored; restart/disable clears hold; no re-trigger once passed. Preview Korean UI. Count/validate 100 draft records and review source facts.
 
 No new dependencies, production DB changes, push, or edits to other themes.
+
+## Update 2026-11-08: disagreement is a wrong answer
+User decision: a team answers together, so when the two players give different answers the team gets the wrong-answer result (five-second penalty, caption "두 사람의 답이 달라서 땡!") instead of being asked again. This replaces the mismatch retry in the State, UI and acceptance items above. The request closes after both answers either way.

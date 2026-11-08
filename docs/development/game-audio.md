@@ -31,7 +31,7 @@ GameAudio는 자동생성되는 영속2D소스관리자. 두 분할카메라에�
 
 | 키 | 파일 | 재생 시점 | 원본 대비 |
 |---|---|---|---|
-| QuizWrong | QuizWrong.mp3 | 스핑크스 퀴즈 두 사람 답이 같고 오답일 때(`SphinxQuizEncounter.SubmitMotion`) | 원본 그대로 |
+| QuizWrong | QuizWrong.mp3 | 스핑크스 퀴즈 오답이거나 두 사람 답이 다를 때(`SphinxQuizEncounter.SubmitMotion`) | 원본 그대로 |
 | QuizCorrect | QuizCorrect.mp3 | 같은 위치, 정답일 때 | 원본 그대로 |
 | CharacterSelect | CharacterSelect.wav | 1P~4P 캐릭터 지정(`SelectCharacter`의 `Session.Replace` 성공, 슬롯 변경 포함), 랜덤 배정 성공 시. 선택 해제(같은 썸네일 다시 누르기)는 제외 | 앞 무음 242 ms 제거. 같은 프레임의 일반 Click은 생략 |
 | Countdown | Countdown.wav | 출발 신호등 첫 불(3)이 켜질 때 한 번. 출발 전 취소되면 정지, 출발 후에는 끝까지 재생 | 앞 52.6 ms 제거. 삐 소리 0.003/1.004/2.005/2.994초 = 불 3·2·1(1초 간격)과 출발 |
