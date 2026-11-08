@@ -255,8 +255,10 @@ namespace Noddsay.Nodleihi.Editor
             Object.DestroyImmediate(world.gameObject);
             var river = Destination("River", "포세이돈의 물장난", "포세이돈이 삼지창은 숨겨 놓고 노 두 개만 내어준 물길. 어떻게든 집으로 가자!", "18BDA7");
             river.stage = AssetDatabase.LoadAssetAtPath<StageDefinition>("Assets/_Project/Settings/Stages/Stage01_River.asset");
+            river.difficulty = 1;
             var desert = Destination("Desert", "헬리오스의 모래시계", "헬리오스는 퇴근했는데 모래는 아직 식지 않은 태양의 유배지. 사막에서 잠들 순 없지!", "EDAB3D");
             desert.stage = null;
+            desert.difficulty = 2;
             EditorUtility.SetDirty(river); EditorUtility.SetDirty(desert);
             var page = PrefabUtility.LoadPrefabContents(PagePath);
             try
@@ -348,6 +350,7 @@ namespace Noddsay.Nodleihi.Editor
             Panel(info,"Paper",4,4,808,162,Hex("FFF9E9"),22);
             Image(info,"Destination star",PackSprite("Icons/star golden.png"),25,13,26,26);
             Text(info,"Eyebrow","선택한 여행지",56,16,220,22,12,Hex("A77329"),true,TextAlignmentOptions.MidlineLeft);
+            ConfigureDifficultyBadge(info,view,Heading,PackSprite("Icons/star golden.png"));
             view.title=Text(info,"MapTitle","",28,43,752,43,31,Hex("173C49"),true,TextAlignmentOptions.MidlineLeft);
             view.description=Text(info,"MapDescription","",30,100,475,52,17,Hex("41616A"),false,TextAlignmentOptions.TopLeft);
             view.description.overflowMode=TextOverflowModes.Overflow;
@@ -360,6 +363,49 @@ namespace Noddsay.Nodleihi.Editor
             string glyphs=string.Concat(page.GetComponentsInChildren<TMP_Text>(true).Select(t=>t.text))+string.Concat(destinations.Select(d=>d.title+d.description))+"선택한 여행지사막 탐험 준비 중이 맵으로 출발현재 출발할 수 없어요";
             Noddsay.Nodleihi.UI.NodleihiUi.Font.TryAddCharacters(glyphs); Heading.TryAddCharacters(glyphs);
             EditorUtility.SetDirty(Noddsay.Nodleihi.UI.NodleihiUi.Font); EditorUtility.SetDirty(Heading);
+        }
+        // Targeted migration: add the difficulty badge without rebuilding the rest of the page.
+        [MenuItem("noddsay/Map Selection/Add difficulty badge")]
+        public static void AddDifficultyBadge()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Stop Play before editing the map page.");
+            MapSelectionWorkspace.StopPreview();
+            var page = PrefabUtility.LoadPrefabContents(PagePath);
+            try
+            {
+                var view = page.GetComponent<MapSelectionPresentation>();
+                var info = page.transform.Find("Info") as RectTransform;
+                var eyebrow = info ? info.Find("Eyebrow")?.GetComponent<TMP_Text>() : null;
+                var star = info ? info.Find("Destination star")?.GetComponent<Image>() : null;
+                if (!view || !eyebrow || !star) throw new InvalidOperationException("The map page info panel is incomplete.");
+                ConfigureDifficultyBadge(info, view, (TMP_FontAsset)eyebrow.font, star.sprite);
+                PrefabUtility.SaveAsPrefabAsset(page, PagePath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(page); }
+            Debug.Log("[MapSelection228] Destination info shows its difficulty badge.");
+        }
+
+        // Cream pill with a gold rim, matching the web map cards: "난이도" followed by gold stars.
+        private static void ConfigureDifficultyBadge(RectTransform info, MapSelectionPresentation view, TMP_FontAsset font, Sprite star)
+        {
+            const int maxStars = 3;
+            // The star sprite has transparent margins, so its box is larger than its visible star.
+            const float height = 28, starSize = 24, starStep = 19, firstStar = 55;
+            var old = info.Find("Difficulty badge");
+            if (old) Object.DestroyImmediate(old.gameObject);
+            var rim = Panel(info, "Difficulty badge", 150, 13, firstStar + maxStars * starStep + 10, height, Hex("E2C46F"), height * .5f);
+            rim.bottomColor = rim.color;
+            var face = Panel(rim.transform, "Face", 1.5f, 1.5f, 0, 0, Hex("FFF4D2"), height * .5f - 1.5f);
+            face.bottomColor = face.color;
+            face.rectTransform.anchorMin = Vector2.zero; face.rectTransform.anchorMax = Vector2.one;
+            face.rectTransform.offsetMin = new Vector2(1.5f, 1.5f); face.rectTransform.offsetMax = new Vector2(-1.5f, -1.5f);
+            var label = Text(rim.transform, "Label", "난이도", 12, 0, 42, height, 13, Hex("6B4F16"), true, TextAlignmentOptions.MidlineLeft);
+            label.font = font; label.textWrappingMode = TextWrappingModes.NoWrap; label.overflowMode = TextOverflowModes.Overflow;
+            view.difficultyBadge = rim.rectTransform;
+            view.difficultyStars = new Graphic[maxStars];
+            for (int i = 0; i < maxStars; i++)
+                view.difficultyStars[i] = Image(rim.transform, "Star " + (i + 1), star, firstStar + i * starStep, (height - starSize) * .5f, starSize, starSize);
         }
         private static void BuildUncharted(Transform parent)
         {
