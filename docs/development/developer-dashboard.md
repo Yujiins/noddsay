@@ -8,7 +8,7 @@
 | S15P31A206-248 | S15P31A206 / `feature/S15P31A206-248-fe-live-telemetry` | Unity 계측·재전송·실제 Play 검증 |
 | S15P31A206-249 | noddsaywebpage / `feature/S15P31A206-249-web-dev-dashboard` | 개발자 전용 React 화면 |
 
-작업 시작 전 게임 `develop`을 `5c339afa`, 웹 `develop`을 `831d01d`까지 각각 pull했다. 기존 사용자의 작업 폴더와 변경 파일은 보존하고 별도 worktree에서 구현했다.
+게임은 `develop`의 `5c339afa`, 웹은 `origin/develop`의 `69489e9`를 기반으로 검증했다. 웹 원격의 fetch 설정이 master만 갱신하므로 develop ref를 명시적으로 가져와 대시보드 커밋에 반영했다. 기존 사용자의 작업 폴더와 변경 파일은 보존하고 별도 worktree에서 구현했다.
 
 ## 접근 방법
 
