@@ -46,6 +46,10 @@ public class SecurityConfiguration {
                         // WebAuthFilter enforces exact Origin + synchronizer CSRF. Controllers validate cookie sessions.
                         .requestMatchers(HttpMethod.GET, "/api/v1/web/auth/session", "/api/v1/web/auth/google/callback").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/web/game-launches/*").permitAll()
+                        // Cookie-session and developer grant checked by every dashboard controller action.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/web/developer/**").permitAll()
+                        // WebAuthFilter checks CSRF/Origin; service checks and locks the manager's session and grant.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/web/developer/members/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/game-launches", "/api/v1/web/game-launches/*/approve",
                                 "/api/v1/web/game-launches/*/cancel", "/api/v1/auth/desktop/launches/*/bind", "/api/v1/auth/desktop/launches/*/exchange").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/auth/register", "/api/v1/web/auth/login", "/api/v1/web/auth/logout",
@@ -57,6 +61,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/achievements").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/progress-events/*").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/gameplay-logs/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/gameplay-live/*").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/camera-logs/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/google/link").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()

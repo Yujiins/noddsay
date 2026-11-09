@@ -32,6 +32,10 @@
 | `GET /users/me/achievements` | 활성 업적과 내 진행도·달성 시점 | 필요 |
 | `PUT /users/me/progress-events/{eventId}` | 한 판 요약의 업적 집계·해금 | 필요 |
 | `PUT /users/me/gameplay-logs/{eventId}` | 개발용 경기·아이템·충돌 기록 저장 ([계약·CSV 조회](gameplay-logs.md)) | 필요 |
+| `PUT /users/me/gameplay-live/{eventId}` | 누적 실시간 경기 스냅샷 | Bearer |
+| `GET /web/developer/games` | 필터·페이지·맵/버전 집계 | 개발자 쿠키 |
+| `GET /web/developer/games/{userId}/{eventId}` | 자리별 젓기·동작·최종 결과 상세 | 개발자 쿠키 |
+| `GET /web/developer/games.csv.zip` | 동일 조회 조건 전체 CSV ZIP | 개발자 쿠키 |
 | `PUT /users/me/camera-logs/{eventId}` | 사용자 선택 카메라 진단 요약·gzip 원본 수집 | 필요 |
 | `GET /client-releases/latest` | 공개된 활성 설치 파일 정보 | 공개 |
 
@@ -124,3 +128,14 @@ Flyway V1~V11 이력은 변경하지 않았다. V12는 계정 표시 이름을 �
 실제 맵 sceneKey와 체크포인트, 게임 아이템/모션 코드, 업적 조건, 배포 파일은 담당자가 확정한 데이터로 등록해야 한다. 현재 초기 맵은 비활성, 아이템/모션/업적은 비어 있을 수 있다. 검증되지 않은 샘플을 운영 콘텐츠로 활성화하지 않는다. 등록·배포 절차는 Story 125와 연계한다.
 
 자동 검사는 OpenAPI 예시, 인증/권한/중복/이관 및 Unity HTTP 계층을 검증한다. 실제 Google 계정 로그인, 4명 카메라 추적, 실제 게임 판정, 공식 Unity 6000.6.7f1 전체 빌드·사용자 플레이 검증은 별도다.
+
+## 개발자 권한 관리 (Story 251)
+
+| 요청 | 접근 및 용도 |
+| --- | --- |
+| `GET /web/developer/access` | 로그인한 계정의 조회/관리 권한 |
+| `GET /web/developer/members` | 관리자만 정확한 이메일 검색 및 권한 보유자 목록 |
+| `POST /web/developer/members/{userId}` | 관리자만 CSRF/Origin 검증 후 개발자 부여·회수 |
+| `GET /web/developer/access-events` | 관리자만 변경 이력 조회 |
+
+초기 관리자 지정·보호 규칙은 [개발자 권한 관리](../development/developer-access.md)를 따른다.

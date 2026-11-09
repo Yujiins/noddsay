@@ -25,6 +25,7 @@ namespace Noddsay.Gameplay
         double startedRealtime;
         float checkpointAt;
         bool active;
+        LiveGameplayRecorder live;
         readonly string[] pendingLightning=new string[2];
         readonly Dictionary<string,float> contacts=new Dictionary<string,float>();
 
@@ -37,7 +38,7 @@ namespace Noddsay.Gameplay
             var manifest=asset?JObject.Parse(asset.text):null;
             var map=manifest?["maps"]?.FirstOrDefault(m=>(string)m["sceneKey"]==gameObject.scene.name);
             if(map==null) { Debug.LogWarning("[GameplayLog] no catalog entry for "+gameObject.scene.name);return; }
-            EventId=Guid.NewGuid().ToString("D");startedRealtime=Time.realtimeSinceStartupAsDouble;
+            EventId=source.EventId.ToString("D");startedRealtime=Time.realtimeSinceStartupAsDouble;
             string input=source.Stage.IsKeyboardInput?"KEYBOARD":"CAMERA";
 #if UNITY_EDITOR
             if(AutomatedTest)input="AUTOMATED_TEST";
@@ -54,6 +55,8 @@ namespace Noddsay.Gameplay
             items=source.Stage.Items;
             if(items) { items.Used+=Used;items.Countered+=Countered;items.CounterFailed+=CounterFailed; }
             active=true;checkpointAt=Time.realtimeSinceStartup+5;Snapshot(false,"INTERRUPTED");
+            live=GetComponent<LiveGameplayRecorder>() ?? gameObject.AddComponent<LiveGameplayRecorder>();
+            live.Begin(source,owner,EventId,body);
         }
         static JObject Rules(GameRules r)
         {
@@ -71,6 +74,7 @@ namespace Noddsay.Gameplay
         {
             if(!active)return;
             Snapshot(true,reason);active=false;
+            if(live)live.Finish(reason=="INTERRUPTED" || reason=="ABORTED"?"INTERRUPTED":"FINISHED");
             if(items) { items.Used-=Used;items.Countered-=Countered;items.CounterFailed-=CounterFailed; }
         }
         void Snapshot(bool final,string reason)
