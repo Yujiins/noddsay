@@ -37,7 +37,7 @@ namespace Noddsay.Editor
         static string completedId;
         static float[] finishTimes;
         static Task flush;
-        static bool resilience,sawRetry;
+        static bool resilience,sawRetry,dashboard,dashboardPaused;
         static float beforePause,nextReport;
         static GameplayLogPlayReview() { EditorApplication.playModeStateChanged+=Changed; }
 
@@ -63,8 +63,9 @@ namespace Noddsay.Editor
             state=stroke=0;fixtures.Clear();fixturesRemoved=false;deadline=EditorApplication.timeSinceStartup+900;
             scene=Environment.GetEnvironmentVariable("NODDSAY_REVIEW_STAGE")??"Stage01_River";
             resilience=Environment.GetEnvironmentVariable("NODDSAY_REVIEW_MODE")=="RESILIENCE";
+            dashboard=Environment.GetEnvironmentVariable("NODDSAY_REVIEW_MODE")=="DASHBOARD";dashboardPaused=false;
             sawRetry=false;nextReport=0;
-            output=Path.GetFullPath("Artifacts/Gameplay222/"+(resilience?"Resilience":scene));Directory.CreateDirectory(output);
+            output=Path.GetFullPath((dashboard?"Artifacts/Dashboard248/":"Artifacts/Gameplay222/")+(resilience?"Resilience":scene));Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output,"status.txt"),"RUNNING\n");
             EditorApplication.update+=Tick;
         }
@@ -83,7 +84,17 @@ namespace Noddsay.Editor
                     if(flow.EditorPlaytestError!=null)throw new Exception(flow.EditorPlaytestError);
                     if(!flow.RaceRunning)return;
                     if(resilience) { beforePause=flow.Race.Elapsed;Time.timeScale=0;phaseAt=Time.realtimeSinceStartup;state=10;return; }
-                    phaseAt=Time.time;nextStroke=nextItem=Time.time+2;
+                    phaseAt=Time.time;nextStroke=Time.time+2;nextItem=Time.time+16;
+                    if(dashboard) {
+                        var router=flow.Stage.Router;var fake=flow.Stage.KeyboardSource;
+                        for(int slot=1;slot<=4;slot++) {
+                            fake.Input.Stroke(slot,StrokeDirection.Backward);
+                            int request=router.AllocateRequestId();
+                            router.Request(new MotionRequest{requestId=request,playerSlot=slot,team=slot<=2?Team.A:Team.B,motionCodes=new[]{MotionCode.Hula},windowMs=1200});
+                            if(slot==1 || slot==4)fake.Input.DetectGesture(slot,MotionCode.Hula);
+                            if(slot==3)router.Cancel(request);
+                        }
+                    }
                     // Deterministic item fixtures; consumption/effects/defence still use production methods.
                     for(int team=0;team<2;team++) {
                         var field=typeof(ItemInventory).GetField("heldItems",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
@@ -96,11 +107,12 @@ namespace Noddsay.Editor
                     state=2;return;
                 }
                 if(state==2) {
+                    if(dashboard && !dashboardPaused && flow.Race.Elapsed>12) {dashboardPaused=true;Time.timeScale=0;beforePause=Time.realtimeSinceStartup;state=20;return;}
                     if(Time.realtimeSinceStartup>=nextReport) {
                         nextReport=Time.realtimeSinceStartup+10;
                         var progress=new JArray();
                         for(int t=0;t<2;t++) { var boat=flow.Stage.Boat(t);var carpet=boat.GetComponent<DesertCarpetController>();
-                            progress.Add(new JObject { ["team"]=t+1,["position"]=boat.transform.position.ToString(),["speed"]=boat.Speed,["distance"]=carpet?carpet.CourseDistance:TropicalRiverCourse.Project(boat.Body.position).Distance,["finished"]=boat.HasFinished }); }
+                                progress.Add(new JObject { ["team"]=t+1,["position"]=boat.transform.position.ToString(),["speed"]=boat.Speed,["distance"]=carpet?carpet.CourseDistance:TropicalRiverCourse.Project(boat.Body.position).Distance,["progress"]=boat.Progress,["nextGate"]=boat.NextCheckpointDistance,["finished"]=boat.HasFinished }); }
                         File.WriteAllText(Path.Combine(output,"progress.json"),progress.ToString());
                         Capture(flow.Stage.Camera(0),Path.Combine(output,"progress.png"));
                     }
@@ -112,13 +124,22 @@ namespace Noddsay.Editor
                         Require(snapshot["itemEvents"].Any(e=>(string)e["eventType"]=="USE"),"actual item use recorded");
                         Require(snapshot["collisionEvents"].Any(),"actual physics/course collision recorded");
                         File.WriteAllText(Path.Combine(output,completedId+".expected.json"),snapshot.ToString());
+                        if(dashboard) {
+                            var live=flow.Race.GetComponent<LiveGameplayRecorder>().LastSnapshot;
+                            for(int t=0;t<2;t++) {var boat=flow.Stage.Boat(t);
+                                Require((int)live["seats"][t*2]["forward"]+(int)live["seats"][t*2]["backward"]==boat.LeftStrokes,"left seat matches actual accepted boat strokes");
+                                Require((int)live["seats"][t*2+1]["forward"]+(int)live["seats"][t*2+1]["backward"]==boat.RightStrokes,"right seat matches actual accepted boat strokes");}
+                            Require(live["requests"].Any(r=>(long)r["timedOut"]>0),"real request timeout recorded");
+                            Require(live["requests"].Any(r=>(long)r["recognized"]>0),"real request recognition recorded");
+                            File.WriteAllText(Path.Combine(output,completedId+".live.expected.json"),live.ToString());
+                        }
                         Capture(flow.Stage.Camera(Math.Max(0,flow.Race.Winner)),Path.Combine(output,"finish.png"));
                         flush=GameplayLogOutbox.FlushNowAsync();phaseAt=Time.realtimeSinceStartup;state=3;return;
                     }
                     Drive();return;
                 }
                 if(state==3) {
-                    if(GameplayLogOutbox.LastUploadedEventId!=completedId) {
+                    if(GameplayLogOutbox.LastUploadedEventId!=completedId || (dashboard && LiveGameplayOutbox.LastUploadedEventId!=completedId)) {
                         if(Time.realtimeSinceStartup-phaseAt>60)throw new Exception("HTTP upload not acknowledged: "+GameplayLogOutbox.LastResult);
                         return;
                     }
@@ -128,15 +149,17 @@ namespace Noddsay.Editor
                 if(state==4 && Time.realtimeSinceStartup-phaseAt>2) {
                     flow.Race.Abort();var record=flow.Race.Telemetry;
                     File.WriteAllText(Path.Combine(output,record.EventId+".expected.json"),record.LastSnapshot.ToString());
+                    if(dashboard)File.WriteAllText(Path.Combine(output,record.EventId+".live.expected.json"),flow.Race.GetComponent<LiveGameplayRecorder>().LastSnapshot.ToString());
                     completedId=record.EventId;phaseAt=Time.realtimeSinceStartup;state=5;return;
                 }
                 if(state==5) {
-                    if(GameplayLogOutbox.LastUploadedEventId!=completedId) {
+                    if(GameplayLogOutbox.LastUploadedEventId!=completedId || (dashboard && LiveGameplayOutbox.LastUploadedEventId!=completedId)) {
                         if(Time.realtimeSinceStartup-phaseAt>60)throw new Exception("Abort upload not acknowledged: "+GameplayLogOutbox.LastResult);
                         return;
                     }
                     Finish(null);
                 }
+                if(state==20 && Time.realtimeSinceStartup-beforePause>=5) {Time.timeScale=1;state=2;return;}
                 if(state==10 && Time.realtimeSinceStartup-phaseAt>=2) {
                     Require(Mathf.Abs(flow.Race.Elapsed-beforePause)<.02f,"pause must freeze the race clock");
                     Time.timeScale=1;phaseAt=Time.realtimeSinceStartup;state=11;return;
@@ -161,6 +184,11 @@ namespace Noddsay.Editor
             var stage=flow.Stage;var fake=stage.KeyboardSource;
             for(int team=0;team<2;team++) {
                 var boat=stage.Boat(team);if(boat.HasFinished)continue;
+                // Higher-speed tuning can carry an automatic driver outside a checkpoint gate.
+                // Use the normal SOS recovery back to an earned checkpoint; never award progress.
+                if(!boat.GetComponent<DesertCarpetController>() && TropicalRiverCourse.Project(boat.Body.position).Distance>boat.NextCheckpointDistance+14f && boat.CanEscape) {
+                    flow.Race.RequestEscape(team);continue;
+                }
                 var quiz=boat.GetComponent<SphinxQuizEncounter>();
                 if(quiz && quiz.State==SphinxQuizEncounter.QuizState.Answering) {
                     var code=quiz.CurrentQuestion.answer?MotionCode.CircleO:MotionCode.EscapeX;

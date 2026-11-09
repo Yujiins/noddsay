@@ -28,9 +28,22 @@ internal static class Program
     private static int checks, failures;
     private static void Check(bool ok, string name) { checks++; if (!ok) failures++; Console.WriteLine((ok ? "PASS " : "FAIL ") + name); }
     private static MotionRequest Request(int id, int slot = 1, Team team = Team.A, int ms = 3000) => new MotionRequest { requestId = id, playerSlot = slot, team = team, windowMs = ms, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } };
+    private static void RequestTelemetry()
+    {
+        float now=0;var source=new Probe();using var core=new VisionInputCore(()=>now);
+        core.SetRound(RoundState.Start);core.SetSource(source);var events=new List<string>();
+        core.RequestStarted+=r=>events.Add("start:"+r.requestId);
+        core.RequestResolved+=(r,result)=>events.Add(result+":"+r.requestId);
+        core.Request(Request(1));source.Gesture(1,MotionCode.Bow);source.Gesture(1,MotionCode.Bow);
+        core.Request(Request(2,ms:500));now=1;core.Tick();core.Tick();
+        core.Request(Request(3));core.Cancel(3);core.Cancel(3);
+        Check(string.Join(",",events)=="start:1,recognized:1,start:2,timedOut:2,start:3,cancelled:3","motion telemetry resolves each request exactly once with correct outcome");
+        core.Request(Request(4));core.SetRound(RoundState.End);
+        Check(events[events.Count-1]=="cancelled:4","round transition cancels pending request without counting failure");
+    }
     private static int Main()
     {
-        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); }
+        try { RequestTelemetry(); Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;

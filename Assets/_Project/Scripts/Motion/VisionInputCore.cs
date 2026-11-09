@@ -40,6 +40,8 @@ namespace Noddsay.Motion
         /// Consumers should observe this event rather than issuing a second request for their guide UI.
         /// </summary>
         public event Action RequestsChanged;
+        public event Action<MotionRequest> RequestStarted;
+        public event Action<MotionRequest, string> RequestResolved;
 
         /// <summary>
         /// Replaces the caller-owned list with defensive snapshots of the currently pending requests.
@@ -101,7 +103,7 @@ namespace Noddsay.Motion
             PollTracking(); // TrackingChanged is change-only; a quiet player is not disconnected.
             var expired = new List<int>();
             foreach (var pair in pending) if (clock() > pair.Value.Deadline) expired.Add(pair.Key);
-            foreach (int id in expired) { Cancel(id); RequestExpired?.Invoke(id); }
+            foreach (int id in expired) { Resolve(id, "timedOut"); RequestExpired?.Invoke(id); }
         }
 
         private void PollTracking()
@@ -171,6 +173,7 @@ namespace Noddsay.Motion
             Cancel(request.requestId);
             var copy = Copy(request);
             pending.Add(copy.requestId, new Pending { Request = copy, Deadline = clock() + copy.windowMs / 1000f });
+            RequestStarted?.Invoke(Copy(copy));
             foreach (var p in Players) if (Targets(copy, p.PlayerSlot)) Release(p);
             // Notify after dispatch: a source is allowed to answer synchronously, and gesture listeners
             // may issue the next request reentrantly. Observers always read the final pending state.
@@ -182,7 +185,14 @@ namespace Noddsay.Motion
             team = r.team, windowMs = r.windowMs, motionCodes = (MotionCode[])r.motionCodes.Clone() };
         public void Cancel(int requestId)
         {
-            if (!pending.Remove(requestId)) return;
+            if (!pending.TryGetValue(requestId, out var current)) return;
+            Resolve(requestId, clock() >= current.Deadline ? "timedOut" : "cancelled");
+        }
+        private void Resolve(int requestId, string result)
+        {
+            if (!pending.TryGetValue(requestId, out var current)) return;
+            pending.Remove(requestId);
+            RequestResolved?.Invoke(Copy(current.Request), result);
             try { Source?.Cancel(requestId); }
             finally { RequestsChanged?.Invoke(); }
         }
@@ -194,10 +204,10 @@ namespace Noddsay.Motion
         private void OnGesture(GestureEvent e)
         {
             if (e == null || !pending.TryGetValue(e.requestId, out var p)) return;
-            if (clock() > p.Deadline) { Cancel(e.requestId); RequestExpired?.Invoke(e.requestId); return; }
+            if (clock() > p.Deadline) { Resolve(e.requestId, "timedOut"); RequestExpired?.Invoke(e.requestId); return; }
             var r = p.Request;
             if (e.playerSlot != r.playerSlot || (r.playerSlot == 0 && e.team != r.team) || Array.IndexOf(r.motionCodes, e.motionCode) < 0) return;
-            Cancel(e.requestId);
+            Resolve(e.requestId, "recognized");
             GestureReceived?.Invoke(e);
         }
         private void OnTeamEscape(Team team)
