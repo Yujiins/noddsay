@@ -56,7 +56,7 @@ C#에서는 `MotionCode` 열거형으로 쓰고, 서버 모션 카탈로그(`GET
 
 | `MotionCode` | motionCode | motionId | 이름 | 대상 | 기획상 쓰임 |
 | --- | --- | --- | --- | --- | --- |
-| `EscapeX` | `ESCAPE_X` | `escape-x` | 탈출 X(팔 교차) | 한 사람 | 긴급 탈출(같은 팀 둘이 2초 유지) |
+| `EscapeX` | `ESCAPE_X` | `escape-x` | 탈출 X(팔 교차) | 한 사람 | 긴급 탈출(같은 팀 둘이 4초 안에 각자) |
 | `CrocClap` | `CROC_CLAP` | `croc-clap` | 악어박수 | 한 사람 | 악어 장애물 |
 | `DodgeLeft` | `DODGE_LEFT` | `dodge-left` | 왼쪽 피하기(본인 기준) | 한 사람 | 나무 · 줄기 · 덩굴 |
 | `DodgeRight` | `DODGE_RIGHT` | `dodge-right` | 오른쪽 피하기(본인 기준) | 한 사람 | 나무 · 줄기 · 덩굴 |
@@ -78,13 +78,13 @@ C#에서는 `MotionCode` 열거형으로 쓰고, 서버 모션 카탈로그(`GET
 | `StrokeDetected(StrokeEvent)` | 노 젓기 한 번마다 | 기존 `StrokeEvent`: `playerSlot`, `direction`(`Forward` · `Backward`), `intensity01`, `confidence01`, `capturedAtMs`, `sequence` |
 | `RowStateChanged(RowStateEvent)` | 노 젓기 상태가 바뀔 때(임시) | `playerSlot`, `state`(`Forward` · `Backward` · `None`), `capturedAtMs`, `sequence` |
 | `GestureDetected(GestureEvent)` | 요청한 모션을 감지했을 때(요청마다 한 번) | `requestId`, `motionCode`, `playerSlot`(한 사람) 또는 `team`(팀), `confidence01`, `capturedAtMs`, `sequence` |
-| `TeamEscapeDetected(Team)` | 요청 없이, 같은 팀 두 사람이 2초 안에 각자 탈출 X를 했을 때(선택 기능 `ITeamEscapeSource`) | `team` |
+| `TeamEscapeDetected(Team)` | 요청 없이, 같은 팀 두 사람이 4초 안에 각자 탈출 X를 했을 때(선택 기능 `ITeamEscapeSource`) | `team` |
 
 - `Status`(`MotionStatus`)는 이벤트가 아니라 언제든 읽는 값이다: `fps`(최근 1초에 처리한 카메라 장면 수), `people`(지금 잡힌 사람 수), `msPerFrame`(장면 하나 인식에 든 시간).
 - `StrokeEvent`는 기존 클래스를 그대로 쓴다. 스트로크 한 번마다 일정한 힘이 나가는 기획에 맞춘다. 카메라 쪽 스트로크 검출을 만드는 동안은 `RowStateChanged`(상태)로 대신 개발할 수 있다.
 - `intensity01`은 얕은 젓기를 구분하는 보정 값이다. 물리적인 힘이 아니다.
 - 미인식(`Lost`) 동안에는 새 `StrokeDetected`를 내지 않는다.
-- 탈출 X는 요청 없이 언제든 받는다(2026-11-06 팀 결정, S15P31A206-220). `ITeamEscapeSource`를 구현한 입력(카메라 · 개발용 키보드)은 판이 `Start`일 때 같은 팀 두 사람의 X가 2초(`TeamEscape.WindowMs`) 안에 모이면 `TeamEscapeDetected`를 한 번 낸다. 요청이 아니라서 노 젓기를 막지 않는다. X를 답으로 받는 요청(스핑크스 퀴즈 O/X)이 걸린 사람의 X는 그 요청 답으로만 쓴다. 한 번 낸 뒤에는 X를 풀었다가 다시 해야 다음으로 센다. 탈출할 수 있는지(쿨타임 20초 · 악어에 잡힘 · 퀴즈로 붙잡힘)는 게임(`RaceSession` → 보트)이 정한다.
+- 탈출 X는 요청 없이 언제든 받는다(2026-11-06 팀 결정, S15P31A206-220). `ITeamEscapeSource`를 구현한 입력(카메라 · 개발용 키보드)은 판이 `Start`일 때 같은 팀 두 사람의 X가 4초(`TeamEscape.WindowMs`, 2026-11-09 S15P31A206-254에 2초에서 늘림) 안에 모이면 `TeamEscapeDetected`를 한 번 낸다. 요청이 아니라서 노 젓기를 막지 않는다. X를 답으로 받는 요청(스핑크스 퀴즈 O/X)이 걸린 사람의 X는 그 요청 답으로만 쓴다. 한 번 낸 뒤에는 X를 풀었다가 다시 해야 다음으로 센다. 탈출할 수 있는지(쿨타임 20초 · 악어에 잡힘 · 퀴즈로 붙잡힘)는 게임(`RaceSession` → 보트)이 정한다.
 
 ```csharp
 namespace Noddsay.Motion
