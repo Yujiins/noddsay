@@ -35,7 +35,7 @@ git pull --ff-only origin feature/S15P31A206-144-item-use
 
 | 기능 | 현재 구현 | 확인할 점 |
 | --- | --- | --- |
-| 사용·소비 | 팀 2명 EAGLE 모션(노를 0.5초 쉬면 요청) 또는 HUD 슬롯 클릭 → `RaceItemEffects.TryUse(team)` → 효과 적용 성공 후 `ItemInventory.TryTakeOldest` | 어떤 보유 슬롯을 눌러도 가장 오래된 아이템부터 소비하는 FIFO 방식이다. 슬롯 선택 사용은 아니다. |
+| 사용·소비 | 팀 2명 EAGLE 상시 모션(요청 없음, 2초 안에 둘 다 · S15P31A206-250) 또는 HUD 슬롯 클릭 → `RaceItemEffects.TryUse(team)` → 효과 적용 성공 후 `ItemInventory.TryTakeOldest` | 어떤 보유 슬롯을 눌러도 가장 오래된 아이템부터 소비하는 FIFO 방식이다. 슬롯 선택 사용은 아니다. |
 | 날개 | 보트 모델·탑승자·노를 시각적으로 띄우고 자동 전진. 실제 Rigidbody·충돌체·카메라 타깃은 수면의 기존 보트에 유지 | 실제 비행·장애물 통과·무적은 없다. 조향은 가능하고 노 젓기로 추가 가속하지 않는다. |
 | 세이렌 | 상대 팀에 독립된 `StunSource.Siren` 기절을 3초 부여 | 기절 중 노 젓기·추진 제한을 적용한다. 관성·물살까지 완전히 고정하는 정지 시스템은 아니다. |
 | 기절 연출 | `StunDazeView`가 각 탑승자 머리 위의 별·새·고리를 표시 | `IsDazed`를 관찰한다. 악어 붙잡힘과 긴급 탈출 홀드는 기절 연출에서 제외한다. |
@@ -169,9 +169,9 @@ Unity 배치 실행의 시작 로그에는 `UnityEditor.Search.SearchDatabase`�
 
 | 항목 | 반영 내용 | 위치 |
 | --- | --- | --- |
-| 사용 모션 | 팀원 2명 모두 `EAGLE`(독수리) → `TryUse(team)`, 가장 오래된 아이템 소비. 클릭 불필요 | `RaceItemEffects.UpdateUseMotion`, `GameRules.itemUseMotion` |
-| 사용 요청 시점 | 아이템 보유 + 두 명 모두 0.5초 노를 안 저으면 3초 팀 요청. 기절·다른 요청·룰렛 중엔 요청하지 않음 | `itemUseIdleSeconds = 0.5`, `itemUseMotionWindowSeconds = 3` |
-| 중복 소비 방지 | 응답 1회 = 요청 소멸. 다음 아이템은 팀이 다시 노를 저은 뒤에만 요청 | `useArmed` |
+| 사용 모션 | 팀원 2명 모두 2초 안에 `EAGLE`(독수리) → `TryUse(team)`, 가장 오래된 아이템 소비. 클릭 불필요 | `RaceItemEffects.OnTeamMotion`, `GameRules.itemUseMotion` |
+| 사용 시점 | 요청 없이 상시(2026-11-09, S15P31A206-250). 노 젓기를 막지 않음. 룰렛·기절·번개 맞음·다른 동작 안내 중엔 무시 | `VisionInputRouter.TeamMotionReceived`. 예전 `itemUseIdleSeconds`·`itemUseMotionWindowSeconds` 삭제 |
+| 중복 소비 방지 | 계속 들고 있는 자세는 한 번. 다음은 한 사람이 0.8초 넘게 풀었다가 다시. 0.4초 쿨다운 | `TeamMotion.RearmMs`, `itemUseCooldownSeconds` |
 | 번개 방어 | 적중마다 5종 중 1종 무작위. 요청·안내·판정 모두 그 1종 | `LightningDefenceCode(team)` |
 | 번개 정지·실패 | 5초 정지(방어 성공 시 즉시 해제), 실패 시 3초 기절(세이렌 초·연출 동일) | `FailDefence`. `lightningMaximumHoldSeconds` 삭제 |
 | 슬롯 정책 | FIFO 유지(선택 사용 미확정). HUD 슬롯 클릭도 개발·키보드용으로 유지 | — |

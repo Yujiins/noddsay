@@ -8,8 +8,8 @@ namespace Noddsay.Nodleihi.UI
     /// <summary>
     /// A read-only presenter of the same requests used by camera/keyboard recognition.
     /// It lives outside camera cards so a real feed cannot hide the guidance.
-    /// Item use: when a team receives an item the use motion is shown once as a display-only hint (no request, rowing stays live);
-    /// the later use-motion requests of <see cref="RaceItemEffects"/> are recognised without showing the guide.
+    /// Item use: when a team receives an item the use motion is shown once as a display-only hint. The use motion itself is standing
+    /// (S15P31A206-250): nothing is requested, recognition does not depend on this hint and rowing stays live.
     /// </summary>
     public sealed class RaceMotionGuideOverlay : MonoBehaviour
     {
@@ -89,10 +89,9 @@ namespace Noddsay.Nodleihi.UI
                 MotionGuideCatalog.Entry chosen = null;
                 int oldestId = int.MaxValue;
                 var items = stageRoot ? stageRoot.Items : null;
-                int silent = items ? items.UseRequest(team) : 0; // the use motion is recognised without a guide after the pickup hint
                 foreach (var request in requests)
                 {
-                    if (!Targets(request, team) || request.requestId == silent) continue;
+                    if (!Targets(request, team)) continue;
                     // Choice encounters (for example O/X) present both alternatives in their own UI.
                     // Showing only the highest-priority alternative would suggest a single required answer.
                     if (request.motionCodes.Length != 1) continue;
@@ -118,7 +117,7 @@ namespace Noddsay.Nodleihi.UI
                 { current[team] = null; completed[team] = 0; displayedRequests[team].Clear(); view.Hide(); continue; }
                 bool continuesRequest = false;
                 foreach (var request in requests)
-                    if (Targets(request, team) && request.requestId != silent && System.Array.IndexOf(request.motionCodes, chosen.motion) >= 0
+                    if (Targets(request, team) && System.Array.IndexOf(request.motionCodes, chosen.motion) >= 0
                         && displayedRequests[team].Contains(request.requestId)) continuesRequest = true;
                 // Reusing the same motion name is not the same encounter. A same-frame cancellation
                 // followed by a fresh request must not inherit a former player's completion badge.
@@ -128,7 +127,7 @@ namespace Noddsay.Nodleihi.UI
                 int pending = 0, tracked = 0;
                 foreach (var request in requests)
                 {
-                    if (!Targets(request, team) || request.requestId == silent || System.Array.IndexOf(request.motionCodes, chosen.motion) < 0) continue;
+                    if (!Targets(request, team) || System.Array.IndexOf(request.motionCodes, chosen.motion) < 0) continue;
                     displayedRequests[team].Add(request.requestId);
                     pending |= request.playerSlot == 0 ? 3 : 1 << ((request.playerSlot - 1) % 2);
                 }

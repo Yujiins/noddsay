@@ -6,7 +6,7 @@
 ## 사용 흐름
 
 ```
-팀 2명 EAGLE(독수리) 모션 또는 HUD 슬롯 클릭(NodleihiFlow.UseItem) ─▶ RaceItemEffects.TryUse(team)
+팀 2명 EAGLE(독수리) 상시 모션(TeamMotionReceived) 또는 HUD 슬롯 클릭(NodleihiFlow.UseItem) ─▶ RaceItemEffects.TryUse(team)
    검증(경기 중·미완주·쿨다운) ─▶ 효과 적용(보트 API) ─▶ ItemInventory.TryTakeOldest ─▶ Used 이벤트 ─▶ HUD·서버 기록
 ```
 
@@ -17,14 +17,16 @@
 - 성공 시 `Used(team, item)`·`Struck(target, item)`·`Countered(team)` 이벤트가 정확히 한 번씩 난다. `NodleihiFlow`가 이를 받아
   `MatchService.ReportItem(itemId, counter)`로 기록한다. 서버 `itemId`는 `GameRules`의 `wingsItemId`·`sirenItemId`·`lightningArrowItemId`에
   넣는다. 비어 있으면 기록하지 않으며 임의 ID를 만들지 않는다. 키보드(시뮬레이션) 입력은 `ReportItem`이 자체적으로 무시한다.
-- 사용 모션(2026-11-05 확정): 팀원 **2명 모두** `EAGLE`(독수리)을 하면 가장 오래된 아이템을 쓴다. 슬롯 클릭은 필요 없다.
-  카메라는 요청된 모션만 판정하고 요청 중에는 그 팀의 노 젓기를 판정하지 않는다. 그래서 아이템을 가진 팀의 두 명이 `itemUseIdleSeconds`(0.5초)
-  동안 노를 젓지 않을 때만 `RaceItemEffects`가 팀 요청(`playerSlot = 0`, `EAGLE`, `itemUseMotionWindowSeconds` 3초)을 내고, 성공하면 `TryUse(team)`만 부른다.
-- 한 자세를 유지하거나 같은 결과가 반복돼도, 다음 아이템은 팀이 다시 노를 저은 뒤에만 요청하므로 두 개가 연속 소비되지 않는다. 기절·악어·탈출·번개 방어·
-  장애물 등 다른 요청이 그 팀에 걸려 있거나 룰렛 중이면 요청하지 않고, 걸린 요청은 취소한다. 노를 쉬면 최대 3초 동안 노 젓기 입력이 막히는 점은
-  이 방식의 한계다. 안내: 아이템을 얻을 때마다 `RaceMotionGuideOverlay`가 독수리 안내를 2.5초(`itemHintSeconds`) 표시만 하고(요청 아님, 노 젓기 유지),
-  그 뒤의 사용 요청은 안내 없이 판정한다. 다른 요청(장애물·번개 방어 등)이 있으면 그 안내가 우선한다.
-  HUD 슬롯은 보유 아이템을 `Art/UI/Items`의 아이콘으로 표시한다(`NodleihiFlow`의 아이템 아이콘 필드, 없으면 이름 표시). HUD 슬롯 클릭(개발·키보드용)도 같은 `TryUse`로 유지한다. 키보드 개발 플레이에서는 요청이 뜬 뒤 1팀 `H/J`, 2팀 `K/L`로 답한다.
+- 사용 모션(2026-11-05 확정, 2026-11-09 상시로 바꿈 · S15P31A206-250): 팀원 **2명 모두** 2초 안에 `EAGLE`(독수리)을 하면 가장 오래된 아이템을 쓴다.
+  슬롯 클릭은 필요 없다. 요청이 없어서 아이템을 들고 있어도 노 젓기가 막히지 않는다(예전 0.5초 쉬면 3초 요청 방식은 그동안 노 젓기를 막아
+  11-09 운영 기록에서 강 경기 노 젓기 약 82초가 무시됐다). 입력은 `VisionInputRouter.TeamMotionReceived(team, Eagle)`, 규칙은
+  [모션 신호 규격](../api/motion-signal-contract.md) 5항.
+- 한 자세를 계속 들고 있으면 한 번만 쓴다. 다음 아이템은 둘 중 한 사람이 0.8초 넘게 풀었다가 다시 해야 한다. 같은 결과가 0.4초
+  (`itemUseCooldownSeconds`) 안에 또 와도 하나만 쓴다. 룰렛 중, 기절 · 번개 맞음, 다른 동작 안내(장애물 · 악어 · 퀴즈 · 번개 방어)가 그 팀에 걸려 있으면
+  조용히 무시한다. 카메라도 요청이 걸린 사람의 독수리는 요청이 끝나고 1초 뒤까지 세지 않는다.
+- 안내: 아이템을 얻을 때마다 `RaceMotionGuideOverlay`가 독수리 안내를 2.5초(`itemHintSeconds`) 표시만 한다. 인식과는 상관없는 안내다.
+  다른 요청(장애물 · 번개 방어 등)이 있으면 그 안내가 우선한다.
+  HUD 슬롯은 보유 아이템을 `Art/UI/Items`의 아이콘으로 표시한다(`NodleihiFlow`의 아이템 아이콘 필드, 없으면 이름 표시). HUD 슬롯 클릭(개발·키보드용)도 같은 `TryUse`로 유지한다. 키보드 개발 플레이에서 모션으로 쓰려면 `FakeMotionSource`의 Simulated Gesture를 `Eagle`로 두고 1팀 `H/J`, 2팀 `K/L`을 2초 안에 누른다(요청이 걸린 자리는 그 요청 답이 먼저).
 
 ## 날개 — 시각 부양 + 자동 전진
 

@@ -12,6 +12,7 @@
 //   REQ    게임이 요청한 동작(요청 번호, 자리 · 0이면 팀, 팀, 동작, 창 ms) · GES 감지해 보낸 동작
 //   CANCEL 게임이 요청을 거둠(요청 번호, 요청부터 ms — 창 ms 이상이면 시간 초과, GES 바로 뒤면 성공해서 거둔 것)
 //   TRK    자리 상태 바뀜 · ROW 노 젓기 상태 바뀜 · ROUND 판 상태 · LOST 추적기가 사람을 놓침 · HL 웃음 하이라이트
+//   TEAMX  요청 없는 팀 탈출 X(팀 1 · 2) · TEAM 요청 없는 팀 동작(팀 1 · 2, 동작 — 지금은 아이템 쓰는 독수리, S15P31A206-250)
 //   RACE   경기 출발(begin) · 끝(end,completed|aborted)
 using System;
 using System.Diagnostics;

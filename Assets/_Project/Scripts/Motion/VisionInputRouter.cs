@@ -32,6 +32,8 @@ namespace Noddsay.Motion
         public event Action<int> RequestExpired { add => Core.RequestExpired += value; remove => Core.RequestExpired -= value; }
         /// <summary>Both rowers of a team showed the escape X; no request needed (S15P31A206-220).</summary>
         public event Action<Team> TeamEscapeReceived { add => Core.TeamEscapeReceived += value; remove => Core.TeamEscapeReceived -= value; }
+        /// <summary>Both rowers of a team showed a standing team motion (the item use Eagle); no request needed, rowing never pauses (S15P31A206-250).</summary>
+        public event Action<Team, MotionCode> TeamMotionReceived { add => Core.TeamMotionReceived += value; remove => Core.TeamMotionReceived -= value; }
         /// <summary>Pending motion prompts changed; the UI reads a snapshot without owning inference requests.</summary>
         public event Action RequestsChanged { add => Core.RequestsChanged += value; remove => Core.RequestsChanged -= value; }
         public event Action<MotionRequest> RequestStarted { add => Core.RequestStarted += value; remove => Core.RequestStarted -= value; }

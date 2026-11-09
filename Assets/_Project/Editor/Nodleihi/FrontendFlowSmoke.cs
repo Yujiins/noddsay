@@ -331,7 +331,7 @@ namespace Noddsay.Nodleihi.Editor
                         Check(itemUsesSeen > 0, "items were spent through the HUD slots and applied by the stage (" + itemUsesSeen + " uses, " + itemStrikesSeen + " hits)");
                         Check(itemConsumeMismatches == 0, "every accepted use removed exactly one item from that team's inventory");
                         Check(itemHintFrames > 0, "a pickup shows the use-motion (EAGLE) hint (" + itemHintFrames + " frames)");
-                        Check(useGuideLeaks == 0, "later use-motion requests are recognised without showing the guide (" + useGuideLeaks + " leaks)");
+                        Check(useGuideLeaks == 0, "the Eagle guide only appears as the pickup hint; the use motion is standing (" + useGuideLeaks + " leaks)");
                         Check(itemIconFrames > 0 && itemIconMisses == 0, "held items show their icons in the HUD slots (" + itemIconFrames + " frames, " + itemIconMisses + " misses)");
                         Check(itemLightningSeen == 0 || itemCountersSeen > 0, "lightning hits were defended through the router (" + itemCountersSeen + " of " + itemLightningSeen + ")");
                         Check(Stage.Items != null && !Stage.Items.IsLightningStruck(0) && !Stage.Items.IsLightningStruck(1), "no team stays struck once the race is over");
@@ -442,7 +442,7 @@ namespace Noddsay.Nodleihi.Editor
             return true;
         }
 
-        /// <summary>Item HUD probe: the pickup hint of the guide overlay, silent use requests, and the slot icon of a held item.</summary>
+        /// <summary>Item HUD probe: the pickup hint of the guide overlay (the only Eagle guide since the use motion is standing), and the slot icon of a held item.</summary>
         private static void ProbeItemHud(int team, ItemInventory inventory)
         {
             if (inventory == null || flow.Current != NodleihiPage.Race) return;
@@ -452,7 +452,7 @@ namespace Noddsay.Nodleihi.Editor
             var items = Stage.Items;
             bool hint = flow.raceMotionGuide && flow.raceMotionGuide.IsShowingItemHint(team);
             if (eagle && hint && inventory.LastAwardedAt > raceStartedAt) itemHintFrames++;
-            if (eagle && !hint && items != null && items.UseRequest(team) > 0) useGuideLeaks++;
+            if (eagle && !hint) useGuideLeaks++; // S15P31A206-250: nothing requests the use motion, so an Eagle guide is the pickup hint or a leak
             if (inventory.Count == 0) return;
             var icon = flow.Find<Button>(NodleihiPage.Race, "Item" + team + "_0").transform.Find("Icon");
             var image = icon ? icon.GetComponent<UnityEngine.UI.Image>() : null;
