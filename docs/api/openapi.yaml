@@ -2250,7 +2250,7 @@ paths:
       summary: 개발자 경기 목록·집계
       security:
       - WebSessionCookie: []
-      description: Explicit developer_accounts grant required (403 otherwise). 3-second polling; stale threshold 15 seconds. Default recent 7 days,
+      description: Explicit developer or manager grant required (403 otherwise). 3-second polling; stale threshold 15 seconds. Default recent 7 days,
         all modes at API level (web defaults CAMERA). Max 5000 matches before state filter, else 422 NARROW_DATE_RANGE. Stats cover all filtered
         games, independent of pagination. Cache-Control no-store.
       parameters:
@@ -2409,6 +2409,317 @@ paths:
           $ref: '#/components/responses/Error422'
         '429':
           $ref: '#/components/responses/Error429'
+  /web/developer/access:
+    get:
+      tags:
+      - DeveloperAccess
+      operationId: getDeveloperAccess
+      summary: 로그인 계정의 개발자 권한 조회
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: &access_id002
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - canViewDashboard
+                - canManageDevelopers
+                properties:
+                  canViewDashboard: &access_id001
+                    type: boolean
+                  canManageDevelopers: *access_id001
+              example:
+                canViewDashboard: true
+                canManageDevelopers: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /web/developer/members:
+    get:
+      tags:
+      - DeveloperAccess
+      operationId: listDeveloperMembers
+      summary: 관리자 전용 팀원 검색 및 권한 보유자 목록
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: *access_id002
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - total
+                - offset
+                - limit
+                properties:
+                  items:
+                    type: array
+                    items: &access_id003
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - userId
+                      - email
+                      - displayName
+                      - enabled
+                      - developer
+                      - manager
+                      properties:
+                        userId: &access_id005
+                          type: string
+                          format: uuid
+                        email: *access_id002
+                        displayName: *access_id002
+                        enabled: *access_id001
+                        developer: *access_id001
+                        manager: *access_id001
+                  total:
+                    type: integer
+                    minimum: 0
+                  offset:
+                    type: integer
+                    minimum: 0
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 50
+              example:
+                items:
+                - &access_id004
+                  userId: 10000000-0000-0000-0000-000000000001
+                  email: teammate@example.test
+                  displayName: 팀원
+                  enabled: true
+                  developer: true
+                  manager: false
+                total: 1
+                offset: 0
+                limit: 20
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - &access_id006
+        name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          default: 0
+      - &access_id007
+        name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: email
+        in: query
+        schema:
+          type: string
+          maxLength: 254
+        description: Exact normalized email. Blank or omitted lists only developers/managers.
+  /web/developer/members/{userId}:
+    post:
+      tags:
+      - DeveloperAccess
+      operationId: changeDeveloperAccess
+      summary: 관리자 전용 개발자 권한 부여·회수
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: *access_id002
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - member
+                - changed
+                properties:
+                  member: *access_id003
+                  changed: *access_id001
+              example:
+                member: *access_id004
+                changed: true
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: *access_id005
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: *access_id002
+      - name: Origin
+        in: header
+        required: true
+        schema: *access_id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - developer
+              - expectedDeveloper
+              properties:
+                developer: *access_id001
+                expectedDeveloper: *access_id001
+            example:
+              developer: true
+              expectedDeveloper: false
+      description: Manager cookie session required. Manager accounts protected (409). Disabled accounts cannot be
+        granted. Target is locked; duplicate desired state succeeds with changed=false and no extra audit event. Revocation
+        is checked on every dashboard request.
+  /web/developer/access-events:
+    get:
+      tags:
+      - DeveloperAccess
+      operationId: listDeveloperAccessEvents
+      summary: 관리자 전용 권한 변경 이력
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: *access_id002
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - total
+                - offset
+                - limit
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - id
+                      - actorUserId
+                      - actorEmail
+                      - targetUserId
+                      - targetEmail
+                      - action
+                      - createdAt
+                      properties:
+                        id:
+                          type: integer
+                          format: int64
+                        actorUserId:
+                          type: string
+                          format: uuid
+                          nullable: true
+                        actorEmail:
+                          type: string
+                          nullable: true
+                        targetUserId:
+                          type: string
+                          format: uuid
+                          nullable: true
+                        targetEmail:
+                          type: string
+                          nullable: true
+                        action:
+                          type: string
+                          enum:
+                          - DEVELOPER_GRANTED
+                          - DEVELOPER_REVOKED
+                          - MANAGER_BOOTSTRAPPED
+                        createdAt:
+                          type: string
+                          format: date-time
+                  total:
+                    type: integer
+                    minimum: 0
+                  offset:
+                    type: integer
+                    minimum: 0
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 50
+              example:
+                items: []
+                total: 0
+                offset: 0
+                limit: 20
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - *access_id006
+      - *access_id007
+
 components:
   securitySchemes:
     BearerAuth:
