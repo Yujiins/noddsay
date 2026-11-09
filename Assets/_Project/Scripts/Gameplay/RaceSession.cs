@@ -72,6 +72,7 @@ namespace Noddsay.Gameplay
         public RaceState State { get; private set; } = RaceState.Idle;
         public RaceStageRoot Stage => stage;
         public GameplayLogRecorder Telemetry { get; private set; }
+        public Guid EventId { get; private set; }
         /// <summary>The shared rules asset of this race (null in a bare stage).</summary>
         public GameRules Rules => rules;
         public bool IsRacing => State == RaceState.Racing;
@@ -186,8 +187,11 @@ namespace Noddsay.Gameplay
             startedAt = Time.time;
             HasAppliedStroke = false;
             State = RaceState.Racing;
+            var local = AppSession.LocalGame;
+            var candidate = local != null && local.Phase == Noddsay.Networking.LocalPlayPhase.Playing ? local.EventId : Guid.Empty;
+            EventId = candidate != Guid.Empty && candidate != EventId ? candidate : Guid.NewGuid();
             Telemetry.Begin(this);
-            if (stage.CameraSource) stage.CameraSource.BeginRace(); // 카메라: 웃음 하이라이트 담기 · 인식 요약 시작(카메라 입력일 때만)
+            if (stage.CameraSource) stage.CameraSource.BeginRace(EventId); // 경기/카메라/실시간 로그 공통 ID
             return true;
         }
 
