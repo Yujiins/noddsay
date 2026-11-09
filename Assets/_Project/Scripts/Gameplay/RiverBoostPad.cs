@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Noddsay.Gameplay
 {
-    /// <summary>A water-surface speed field. Gold follows the river; red pushes upstream.</summary>
+    /// <summary>A water-surface speed field. Green follows the river; red pushes upstream.</summary>
     [ExecuteAlways, DisallowMultipleComponent, RequireComponent(typeof(BoxCollider))]
     public sealed class RiverBoostPad : MonoBehaviour
     {
