@@ -31,4 +31,25 @@ namespace Noddsay.Motion
         /// <summary>Both rowers' X must fall within this many milliseconds of each other.</summary>
         public const long WindowMs = 2000;
     }
+
+    /// <summary>
+    /// Optional addition to v0.1 (S15P31A206-250): standing team motions need no request and never pause rowing. Today only
+    /// <see cref="MotionCode.Eagle"/> (the item use motion). Raised once, on Unity's main thread, when both rowers of a team show
+    /// the motion within <see cref="TeamMotion.WindowMs"/> during the Start round. What it does (spend an item or nothing) is
+    /// the game's decision.
+    /// </summary>
+    public interface ITeamMotionSource
+    {
+        event Action<Team, MotionCode> TeamMotionDetected;
+    }
+
+    public static class TeamMotion
+    {
+        /// <summary>Both rowers' poses must fall within this many milliseconds of each other.</summary>
+        public const long WindowMs = 2000;
+        /// <summary>A pose only counts as a new one after the rower held no such pose for this long (one held pose = one use).</summary>
+        public const long RearmMs = 800;
+        /// <summary>A rower's pose does not count while any request targets that rower, nor for this long after (defence poses look alike).</summary>
+        public const long AfterRequestMs = 1000;
+    }
 }

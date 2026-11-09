@@ -30,7 +30,7 @@ internal static class Program
     private static MotionRequest Request(int id, int slot = 1, Team team = Team.A, int ms = 3000) => new MotionRequest { requestId = id, playerSlot = slot, team = team, windowMs = ms, motionCodes = new[] { MotionCode.Bow, MotionCode.DodgeLeft } };
     private static int Main()
     {
-        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); }
+        try { Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); CameraEagleChecks.Run(Check); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;

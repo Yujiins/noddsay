@@ -420,40 +420,42 @@ namespace Noddsay.Editor
                     due = strikeAt + rules.LightningDefenseWindowSeconds + rules.SirenStunSeconds + .4f; stage++; break;
                 case 14:
                     Check(!b.IsStunned && !b.IsDazed && b.TryStroke(KeyboardRowingBoat.OarSide.Left), "A-5 the failure stun ends after the siren's seconds and rowing returns");
-                    // A-1 use motion: both rowers' use pose spends the oldest item; nothing is clicked.
+                    // A-1 standing use motion (S15P31A206-250): both rowers' use pose spends the oldest item; nothing is requested or clicked.
                     Place(a, quietStart); Place(b, quietStart + 8f);
                     Grant(0, RaceItemType.Wings); Grant(0, RaceItemType.Siren);
                     heldBeforeMotion = Inventory(0).Count; usedBeforeMotion = usedEvents;
-                    due = Time.time + rules.ItemUseIdleSeconds + .4f; stage++; break;
+                    due = Time.time + 1f; stage++; break;
                 case 15:
-                    requestId = items.UseRequest(0);
                     router.CopyPendingRequestsTo(pending);
-                    var use = pending.FirstOrDefault(r => r.requestId == requestId);
-                    Check(use != null && use.playerSlot == 0 && use.team == Team.A && use.motionCodes.Length == 1 && use.motionCodes[0] == rules.ItemUseMotion
-                        && use.windowMs == Mathf.RoundToInt(rules.ItemUseMotionWindowSeconds * 1000f), "A-1 a resting team holding an item is asked for the team use motion");
+                    Check(!pending.Any(r => r.playerSlot == 0 ? r.team == Team.A : r.playerSlot <= 2),
+                        "A-1 a resting team holding an item is asked for nothing (the use motion is standing)");
+                    fake.Input.Row(1, RowState.Forward);
+                    Check(fake.Input.GetRow(1) == RowState.Forward, "A-1 holding an item never pauses rowing input");
+                    fake.Input.Row(1, RowState.None);
                     fake.Input.DetectGesture(1, MotionCode.Peek); fake.Input.DetectGesture(2, MotionCode.Peek);
                     Check(usedEvents == usedBeforeMotion && Inventory(0).Count == heldBeforeMotion, "A-1 another motion does not use an item");
                     fake.Input.DetectGesture(1, rules.ItemUseMotion);
-                    Check(usedEvents == usedBeforeMotion && Inventory(0).Count == heldBeforeMotion && router.IsRequestPending(requestId), "A-1 one rower's use motion alone uses nothing");
+                    Check(usedEvents == usedBeforeMotion && Inventory(0).Count == heldBeforeMotion, "A-1 one rower's use motion alone uses nothing");
                     fake.Input.DetectGesture(2, rules.ItemUseMotion);
-                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1 && a.IsWingsGranted && items.NextItem(0) == RaceItemType.Siren
-                        && !router.IsRequestPending(requestId), "A-1 both rowers' use motion spends exactly the oldest item once through TryUse");
+                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1 && a.IsWingsGranted && items.NextItem(0) == RaceItemType.Siren,
+                        "A-1 both rowers' use motion spends exactly the oldest item once through TryUse");
                     fake.Input.DetectGesture(1, rules.ItemUseMotion); fake.Input.DetectGesture(2, rules.ItemUseMotion);
-                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1, "A-1 a repeated use-motion event spends nothing more");
+                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1, "A-1 a repeated use motion inside the use cooldown spends nothing more");
                     a.StopWings(); Place(a, quietStart); // the flight was checked above; keep the team resting in the quiet stretch, clear of team B
-                    due = Time.time + rules.ItemUseIdleSeconds + rules.ItemUseCooldownSeconds + .6f; stage++; break;
+                    due = Time.time + rules.ItemUseCooldownSeconds + .3f; stage++; break;
                 case 16:
-                    Check(items.UseRequest(0) == 0 && usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1,
-                        "A-1 a held pose is not asked again until the team rows: the next item is kept");
-                    router.ReportApplied(0, AppliedInput.Forward, false); // what the boat driver reports for a real stroke
-                    due = Time.time + 1.2f + rules.ItemUseIdleSeconds; stage++; break;
+                    requestId = router.AllocateRequestId();
+                    Check(router.Request(new MotionRequest { requestId = requestId, playerSlot = 0, team = Team.A, motionCodes = new[] { MotionCode.Bow }, windowMs = 4000 }),
+                        "A-1 an obstacle prompt for the team is accepted");
+                    fake.Input.DetectGesture(1, rules.ItemUseMotion); fake.Input.DetectGesture(2, rules.ItemUseMotion);
+                    Check(usedEvents == usedBeforeMotion + 1 && Inventory(0).Count == heldBeforeMotion - 1 && router.IsRequestPending(requestId),
+                        "A-1 the use motion during another motion prompt uses nothing and leaves that prompt alone");
+                    router.Cancel(requestId);
+                    due = Time.time + .2f; stage++; break;
                 case 17:
-                    requestId = items.UseRequest(0);
-                    if (requestId <= 0) { router.CopyPendingRequestsTo(pending); Note($"no use request: stunned={a.IsStunned}, wings={a.IsWingsGranted}, next={items.NextItem(0)}, pending={string.Join(",", pending.Select(r => r.requestId + ":" + r.playerSlot + "/" + r.team + "/" + string.Join("+", r.motionCodes)))}"); }
-                    Check(requestId > 0 && router.IsRequestPending(requestId), "A-1 after rowing and resting again the team is asked for the next item");
                     fake.Input.DetectGesture(1, rules.ItemUseMotion); fake.Input.DetectGesture(2, rules.ItemUseMotion);
                     Check(usedEvents == usedBeforeMotion + 2 && Inventory(0).Count == heldBeforeMotion - 2 && b.IsStunnedBy(KeyboardRowingBoat.StunSource.Siren),
-                        "A-1 the second use motion spends the siren once");
+                        "A-1 once the prompt is gone the next use motion spends the siren once");
                     due = Time.time + rules.SirenStunSeconds + .3f; stage++; break;
                 case 18:
                     b.SetCrocodileHeld(true);
