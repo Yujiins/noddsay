@@ -17,6 +17,7 @@ x-backend:
   - S15P31A206-216
   - S15P31A206-217
   - S15P31A206-221
+  - S15P31A206-247
   auth:
     tokenStorage: PostgreSQL SHA-256 digests of random opaque tokens; no Redis
     accessTtlDefault: PT15M
@@ -42,7 +43,7 @@ x-backend:
     externalHttps: 443
 info:
   title: noddsay 로컬 4인 API
-  version: 0.9.0
+  version: 0.10.0
   description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적, 개발용 경기·아이템·충돌 로그 및 선택적 카메라 진단을 서버와 통신한다. 이전 온라인 방·경기·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
 servers:
 - url: https://api.example.invalid/api/v1
@@ -61,6 +62,7 @@ tags:
 - name: DesktopLaunch
 - name: CameraDiagnostics
 - name: GameplayLogs
+- name: DeveloperGameplay
 paths:
   /users/me/gameplay-logs/{eventId}:
     put:
@@ -2194,6 +2196,530 @@ paths:
               $ref: '#/components/schemas/DesktopExchangeRequest'
             example:
               codeVerifier: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  /users/me/gameplay-live/{eventId}:
+    put:
+      tags:
+      - GameplayLogs
+      operationId: submitLiveGameplay
+      summary: 경기 누적 실시간 스냅샷 저장
+      description: Bearer owner only. Normal 3-second upload. Lower sequence is ignored; equal identical sequence is idempotent, different body
+        is 409. At most 4 updates/second (FINISHED exempt), 30 new recent sessions/minute/account. Unknown content version 409. Maximum 64 KiB.
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveGameplaySnapshot'
+      responses:
+        '200':
+          description: Success
+          headers: &dashboardPath001
+            X-Request-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveGameplayReceipt'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /web/developer/games:
+    get:
+      tags:
+      - DeveloperGameplay
+      operationId: listDeveloperGames
+      summary: 개발자 경기 목록·집계
+      security:
+      - WebSessionCookie: []
+      description: Explicit developer or manager grant required (403 otherwise). 3-second polling; stale threshold 15 seconds. Default recent 7 days,
+        all modes at API level (web defaults CAMERA). Max 5000 matches before state filter, else 422 NARROW_DATE_RANGE. Stats cover all filtered
+        games, independent of pagination. Cache-Control no-store.
+      parameters:
+      - &dashboardPath002
+        name: since
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: Inclusive start; default now minus 7 days.
+      - &dashboardPath003
+        name: until
+        in: query
+        schema:
+          type: string
+          format: date-time
+        description: Exclusive end; default now plus 5 minutes.
+      - &dashboardPath004
+        name: mapId
+        in: query
+        schema:
+          type: string
+        description: Exact match; omit for all.
+      - &dashboardPath005
+        name: version
+        in: query
+        schema:
+          type: string
+        description: Exact clientVersion match.
+      - &dashboardPath006
+        name: mode
+        in: query
+        schema:
+          type: string
+          enum:
+          - CAMERA
+          - KEYBOARD
+          - AUTOMATED_TEST
+        description: Exact match; omit for all.
+      - &dashboardPath007
+        name: state
+        in: query
+        schema:
+          type: string
+          enum:
+          - PLAYING
+          - PAUSED
+          - STALE
+          - FINISHED
+          - INTERRUPTED
+        description: Exact match; omit for all.
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success
+          headers: *dashboardPath001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeveloperGameListing'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /web/developer/games/{userId}/{eventId}:
+    get:
+      tags:
+      - DeveloperGameplay
+      operationId: getDeveloperGame
+      summary: 개발자 경기 상세
+      security:
+      - WebSessionCookie: []
+      description: Explicit developer grant; userId selects the original owner. Cache-Control no-store.
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          headers: *dashboardPath001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeveloperGame'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /web/developer/games.csv.zip:
+    get:
+      tags:
+      - DeveloperGameplay
+      operationId: exportDeveloperGames
+      summary: 개발자 CSV ZIP 다운로드
+      security:
+      - WebSessionCookie: []
+      description: Same filters as list; all pages in one consistent DB snapshot. 7 UTF-8 BOM CSVs plus export.json. Empty telemetry stays missing;
+        formula-leading text escaped. Explicit developer grant, no-store.
+      parameters:
+      - *dashboardPath002
+      - *dashboardPath003
+      - *dashboardPath004
+      - *dashboardPath005
+      - *dashboardPath006
+      - *dashboardPath007
+      responses:
+        '200':
+          description: games, seats, motion_requests, team_results, item_events, collision_events, game_rules CSVs and export.json.
+          headers: *dashboardPath001
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+  /web/developer/access:
+    get:
+      tags:
+      - DeveloperAccess
+      operationId: getDeveloperAccess
+      summary: 로그인 계정의 개발자 권한 조회
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: &access_id002
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - canViewDashboard
+                - canManageDevelopers
+                properties:
+                  canViewDashboard: &access_id001
+                    type: boolean
+                  canManageDevelopers: *access_id001
+              example:
+                canViewDashboard: true
+                canManageDevelopers: false
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /web/developer/members:
+    get:
+      tags:
+      - DeveloperAccess
+      operationId: listDeveloperMembers
+      summary: 관리자 전용 팀원 검색 및 권한 보유자 목록
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: *access_id002
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - total
+                - offset
+                - limit
+                properties:
+                  items:
+                    type: array
+                    items: &access_id003
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - userId
+                      - email
+                      - displayName
+                      - enabled
+                      - developer
+                      - manager
+                      properties:
+                        userId: &access_id005
+                          type: string
+                          format: uuid
+                        email: *access_id002
+                        displayName: *access_id002
+                        enabled: *access_id001
+                        developer: *access_id001
+                        manager: *access_id001
+                  total:
+                    type: integer
+                    minimum: 0
+                  offset:
+                    type: integer
+                    minimum: 0
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 50
+              example:
+                items:
+                - &access_id004
+                  userId: 10000000-0000-0000-0000-000000000001
+                  email: teammate@example.test
+                  displayName: 팀원
+                  enabled: true
+                  developer: true
+                  manager: false
+                total: 1
+                offset: 0
+                limit: 20
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - &access_id006
+        name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          default: 0
+      - &access_id007
+        name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: email
+        in: query
+        schema:
+          type: string
+          maxLength: 254
+        description: Exact normalized email. Blank or omitted lists only developers/managers.
+  /web/developer/members/{userId}:
+    post:
+      tags:
+      - DeveloperAccess
+      operationId: changeDeveloperAccess
+      summary: 관리자 전용 개발자 권한 부여·회수
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: *access_id002
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - member
+                - changed
+                properties:
+                  member: *access_id003
+                  changed: *access_id001
+              example:
+                member: *access_id004
+                changed: true
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: *access_id005
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: *access_id002
+      - name: Origin
+        in: header
+        required: true
+        schema: *access_id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - developer
+              - expectedDeveloper
+              properties:
+                developer: *access_id001
+                expectedDeveloper: *access_id001
+            example:
+              developer: true
+              expectedDeveloper: false
+      description: Manager cookie session required. Manager accounts protected (409). Disabled accounts cannot be
+        granted. Target is locked; duplicate desired state succeeds with changed=false and no extra audit event. Revocation
+        is checked on every dashboard request.
+  /web/developer/access-events:
+    get:
+      tags:
+      - DeveloperAccess
+      operationId: listDeveloperAccessEvents
+      summary: 관리자 전용 권한 변경 이력
+      security:
+      - WebSessionCookie: []
+      responses:
+        '200':
+          description: 'Success; Cache-Control: no-store'
+          headers:
+            X-Request-Id:
+              schema: *access_id002
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - total
+                - offset
+                - limit
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - id
+                      - actorUserId
+                      - actorEmail
+                      - targetUserId
+                      - targetEmail
+                      - action
+                      - createdAt
+                      properties:
+                        id:
+                          type: integer
+                          format: int64
+                        actorUserId:
+                          type: string
+                          format: uuid
+                          nullable: true
+                        actorEmail:
+                          type: string
+                          nullable: true
+                        targetUserId:
+                          type: string
+                          format: uuid
+                          nullable: true
+                        targetEmail:
+                          type: string
+                          nullable: true
+                        action:
+                          type: string
+                          enum:
+                          - DEVELOPER_GRANTED
+                          - DEVELOPER_REVOKED
+                          - MANAGER_BOOTSTRAPPED
+                        createdAt:
+                          type: string
+                          format: date-time
+                  total:
+                    type: integer
+                    minimum: 0
+                  offset:
+                    type: integer
+                    minimum: 0
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 50
+              example:
+                items: []
+                total: 0
+                offset: 0
+                limit: 20
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      parameters:
+      - *access_id006
+      - *access_id007
+
 components:
   securitySchemes:
     BearerAuth:
@@ -2388,6 +2914,357 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    LiveSeat:
+      type: object
+      additionalProperties: false
+      required:
+      - slot
+      - forward
+      - backward
+      - rejected
+      - present
+      properties:
+        slot:
+          type: integer
+          minimum: 1
+          maximum: 4
+        forward: &dashboardSchema001
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        backward: *dashboardSchema001
+        rejected:
+          type: object
+          additionalProperties: false
+          required:
+          - STUNNED
+          - COOLDOWN
+          - AIRBORNE
+          - COURSE_BLOCKED
+          - ESCAPE_HELD
+          properties:
+            STUNNED: *dashboardSchema001
+            COOLDOWN: *dashboardSchema001
+            AIRBORNE: *dashboardSchema001
+            COURSE_BLOCKED: *dashboardSchema001
+            ESCAPE_HELD: *dashboardSchema001
+        present:
+          type: boolean
+          nullable: true
+    LiveMotionRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - motion
+      - target
+      - targetId
+      - asked
+      - recognized
+      - timedOut
+      - cancelled
+      - pending
+      properties:
+        motion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        target:
+          type: string
+          enum:
+          - slot
+          - team
+        targetId:
+          type: integer
+          minimum: 1
+          maximum: 4
+        asked: *dashboardSchema001
+        recognized: *dashboardSchema001
+        timedOut: *dashboardSchema001
+        cancelled: *dashboardSchema001
+        pending: *dashboardSchema001
+      description: asked = recognized + timedOut + cancelled + pending. team targetId is 1 or 2; slot targetId is 1..4. Groups are unique by motion/target/targetId.
+    LiveTeam:
+      type: object
+      additionalProperties: false
+      required:
+      - teamId
+      - progress
+      - itemsUsed
+      - obstacleCollisions
+      - terrainCollisions
+      properties:
+        teamId:
+          type: integer
+          minimum: 1
+          maximum: 2
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        itemsUsed: *dashboardSchema001
+        obstacleCollisions: *dashboardSchema001
+        terrainCollisions: *dashboardSchema001
+    LiveGameplaySnapshot:
+      type: object
+      additionalProperties: false
+      required:
+      - schema
+      - sequence
+      - state
+      - startedAt
+      - mapId
+      - mapName
+      - mapVersion
+      - rulesVersion
+      - clientVersion
+      - inputMode
+      - elapsedMs
+      - motionCollected
+      - seats
+      - requests
+      - teams
+      properties:
+        schema:
+          type: integer
+          enum:
+          - 1
+        sequence: *dashboardSchema001
+        state:
+          type: string
+          enum:
+          - PLAYING
+          - PAUSED
+          - FINISHED
+          - INTERRUPTED
+        startedAt:
+          type: string
+          format: date-time
+        mapId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        mapName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        mapVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        rulesVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        clientVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        inputMode:
+          type: string
+          enum:
+          - CAMERA
+          - KEYBOARD
+          - AUTOMATED_TEST
+        elapsedMs:
+          type: integer
+          minimum: 0
+          maximum: 86400000
+        motionCollected:
+          type: boolean
+        seats:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/LiveSeat'
+        requests:
+          type: array
+          nullable: true
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/LiveMotionRequest'
+        teams:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/LiveTeam'
+      description: Cumulative snapshot, max 64 KiB. Seats and teams are ordered by ID. When motionCollected=false, requests and every present must
+        be null. Sequence, elapsed time and cumulative counters cannot decrease; terminal states cannot reopen. Metadata is immutable. No raw frames,
+        images, or joint coordinates.
+    LiveGameplayReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - eventId
+      - sequence
+      - stored
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        sequence: *dashboardSchema001
+        stored:
+          type: boolean
+    DeveloperGame:
+      type: object
+      additionalProperties: true
+      required:
+      - userId
+      - eventId
+      - mapId
+      - mapName
+      - mapVersion
+      - clientVersion
+      - inputMode
+      - startedAt
+      - receivedAt
+      - state
+      - elapsedMs
+      - live
+      - result
+      properties:
+        userId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        mapId:
+          type: string
+        mapName:
+          type: string
+        mapVersion:
+          type: string
+        clientVersion:
+          type: string
+        inputMode:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        receivedAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum:
+          - PLAYING
+          - PAUSED
+          - STALE
+          - FINISHED
+          - INTERRUPTED
+        elapsedMs:
+          type: integer
+          minimum: 0
+          maximum: 86400000
+        live:
+          type: object
+          nullable: true
+          description: LiveGameplaySnapshot or null for legacy games.
+        result:
+          type: object
+          nullable: true
+          description: Immutable gameplay result or null until received. List omits itemEvents, collisionEvents and rules; detail includes them.
+      description: Detail additionally includes teams from gameplay_team_results. STALE means no snapshot for 15 seconds, not a completed game.
+    DeveloperGameStats:
+      type: object
+      additionalProperties: false
+      required:
+      - games
+      - telemetryGames
+      - motionGames
+      - finishedTeams
+      - totalTeams
+      - finishTimeTotalMs
+      - forward
+      - backward
+      - recognized
+      - timedOut
+      - mapName
+      - mapVersion
+      - clientVersion
+      - averageFinishMs
+      properties:
+        games:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        telemetryGames:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        motionGames:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        finishedTeams:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        totalTeams:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        finishTimeTotalMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        forward:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        backward:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        recognized:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        timedOut:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        mapName:
+          type: string
+        mapVersion:
+          type: string
+        clientVersion:
+          type: string
+        averageFinishMs:
+          type: number
+          nullable: true
+          minimum: 0
+    DeveloperGameListing:
+      type: object
+      additionalProperties: false
+      required:
+      - serverTime
+      - total
+      - activeCount
+      - games
+      - stats
+      properties:
+        serverTime:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        activeCount:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        games:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeveloperGame'
+        stats:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeveloperGameStats'
     CameraStateSeconds:
       type: object
       required:

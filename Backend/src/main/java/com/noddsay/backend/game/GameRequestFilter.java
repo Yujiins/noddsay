@@ -7,9 +7,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class GameRequestFilter extends OncePerRequestFilter {
     private final ApiErrorWriter errors;
     public GameRequestFilter(ApiErrorWriter errors) { this.errors=errors; }
-    @Override protected boolean shouldNotFilter(HttpServletRequest r) { return !(r.getServletPath().startsWith("/api/v1/users/me/progress-events/") || r.getServletPath().startsWith("/api/v1/users/me/gameplay-logs/")) || !"PUT".equals(r.getMethod()); }
+    @Override protected boolean shouldNotFilter(HttpServletRequest r) { return !(r.getServletPath().startsWith("/api/v1/users/me/progress-events/") || r.getServletPath().startsWith("/api/v1/users/me/gameplay-logs/") || r.getServletPath().startsWith("/api/v1/users/me/gameplay-live/")) || !"PUT".equals(r.getMethod()); }
     @Override protected void doFilterInternal(HttpServletRequest r,HttpServletResponse response,FilterChain chain) throws IOException,ServletException {
-        int limit=r.getServletPath().startsWith("/api/v1/users/me/gameplay-logs/") ? 2*1024*1024 : 16384;
+        int limit=r.getServletPath().startsWith("/api/v1/users/me/gameplay-logs/") ? 2*1024*1024 : r.getServletPath().startsWith("/api/v1/users/me/gameplay-live/") ? 65536 : 16384;
         if(r.getContentLengthLong()>limit) { errors.write(r,response,413,"PAYLOAD_TOO_LARGE","요청 크기를 줄여주세요.");return; }
         byte[] bytes=r.getInputStream().readNBytes(limit+1);
         if(bytes.length>limit) { errors.write(r,response,413,"PAYLOAD_TOO_LARGE","요청 크기를 줄여주세요.");return; }
