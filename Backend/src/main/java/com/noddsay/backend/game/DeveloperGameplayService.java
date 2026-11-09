@@ -14,10 +14,11 @@ import static com.noddsay.backend.game.GameSupport.*;
 @Service
 public class DeveloperGameplayService {
     private final GameSupport g;
-    public DeveloperGameplayService(GameSupport g) { this.g=g; }
+    private final com.noddsay.backend.auth.DeveloperAccessService access;
+    public DeveloperGameplayService(GameSupport g,com.noddsay.backend.auth.DeveloperAccessService access) { this.g=g; this.access=access; }
     public record Filter(String since,String until,String mapId,String version,String mode,String state) {}
     public void requireDeveloper(UUID id) {
-        if(g.db.queryForList("SELECT 1 FROM noddsay.developer_accounts WHERE user_id=?",id).isEmpty()) throw error(403,"DEVELOPER_REQUIRED");
+        access.requireDeveloper(id);
     }
     private Instant time(String value,Instant fallback) {
         try { return value==null || value.isBlank()?fallback:OffsetDateTime.parse(value).toInstant(); }

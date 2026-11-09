@@ -48,6 +48,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/web/game-launches/*").permitAll()
                         // Cookie-session and developer grant checked by every dashboard controller action.
                         .requestMatchers(HttpMethod.GET, "/api/v1/web/developer/**").permitAll()
+                        // WebAuthFilter checks CSRF/Origin; service checks and locks the manager's session and grant.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/web/developer/members/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/game-launches", "/api/v1/web/game-launches/*/approve",
                                 "/api/v1/web/game-launches/*/cancel", "/api/v1/auth/desktop/launches/*/bind", "/api/v1/auth/desktop/launches/*/exchange").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/auth/register", "/api/v1/web/auth/login", "/api/v1/web/auth/logout",
