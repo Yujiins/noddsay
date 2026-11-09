@@ -48,7 +48,7 @@ namespace Noddsay.Gameplay
         private float splashEntrySpeed = 6f;
         [SerializeField, Min(0.2f), Tooltip("A boat that has come to rest out of the water (on a rock beside the plunge pool, say) returns to its checkpoint after this long.")]
         private float strandedRecoverySeconds = 1.2f;
-        [Header("Bouncing off banks and walls")]
+        [Header("Bouncing off banks, walls and rocks (no stun since S15P31A206-255: the crew rows again at once)")]
         [SerializeField, Range(0f, 1f), Tooltip("Fraction of the approach speed thrown back along the wall normal.")]
         private float wallBounce = 0.55f;
         [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed along the wall lost in the scrape.")]
@@ -61,8 +61,6 @@ namespace Noddsay.Gameplay
         private float wallReboundSeconds = 0.9f;
         [SerializeField, Min(0f), Tooltip("Yaw kick at full speed, turning the nose away from the wall.")]
         private float wallHitTurnDegrees = 50f;
-        [SerializeField, Min(0f), Tooltip("Strokes are ignored for this long after a bounce, so the boat is not rowed straight back in.")]
-        private float wallHitStunSeconds = 0.35f;
         [Header("Ducking under low logs (hold S)")]
         [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed through the log thrown back upstream when the rowers hit it upright.")]
         private float logBounce = 0.45f;
@@ -497,20 +495,23 @@ namespace Noddsay.Gameplay
         }
 
         /// <summary>
-        /// The hull hit a bank, a wall or a rock. The physics solver already stopped the boat at the
-        /// surface; this throws part of the approach speed back along the wall normal, scrubs some of
-        /// the speed along the wall, kicks the nose away from the contact and blocks strokes briefly,
-        /// so the boat visibly bounces off and slows instead of sticking to the wall.
+        /// A course motor (the desert carpet) hit a lane edge or an obstacle and bounced off it: counted for the HUD flash and the
+        /// camera shake only. No stun since S15P31A206-255, so the crew rows again at once.
         /// </summary>
         public void ReportCourseCollision()
         {
             if (CourseMotor == null || !enabled || HasFinished || Time.time < wallHitImmunityUntil) return;
-            stunnedUntil = Time.time + wallHitStunSeconds;
             wallHitImmunityUntil = Time.time + .25f;
             LastWallHitTime = Time.time;
             WallHits++;
         }
 
+        /// <summary>
+        /// The hull hit a bank, a wall or a rock. The physics solver already stopped the boat at the
+        /// surface; this throws part of the approach speed back along the wall normal, scrubs some of
+        /// the speed along the wall and kicks the nose away from the contact, so the boat visibly bounces
+        /// off instead of sticking to the wall. Strokes stay live (no stun, S15P31A206-255).
+        /// </summary>
         private void Bounce(Collision collision)
         {
             if (CourseMotor != null) return;
@@ -542,10 +543,8 @@ namespace Noddsay.Gameplay
             Vector3 spin = body.angularVelocity;
             spin.y = lever * wallHitTurnDegrees * Mathf.Deg2Rad * Mathf.Clamp01(approach / maximumSpeed);
             body.angularVelocity = spin;
-            stunnedUntil = Mathf.Max(stunnedUntil, Time.time + wallHitStunSeconds);
             wallHitImmunityUntil = Time.time + 0.25f;
             wallReboundUntil = Time.time + wallReboundSeconds;
-            pendingLeft = pendingRight = 0;
             LastWallHitTime = Time.time;
             WallHits++;
         }

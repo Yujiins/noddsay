@@ -11,7 +11,7 @@ namespace Noddsay.Desert
         public bool CanRow => !IsQuizHeld;
         public float Distance => loopTravel;
         public Vector3 CourseForward => DesertOasisSurface.Tangent(CourseDistance);
-        public Vector3 Velocity => transform.forward * Speed;
+        public Vector3 Velocity => transform.forward * Speed + knock;
         public float SurfaceHeight => DesertOasisSurface.Height(CourseDistance);
         public Camera followCamera;
         [Range(1, 2)] public int playerNumber = 1;
@@ -42,6 +42,19 @@ namespace Noddsay.Desert
         [SerializeField, Min(0f)] private float forwardDrag = 0.35f; // 0.55 → 0.35 on 2026-11-08 (S15P31A206-226): steady rowing reaches top speed, same as the river raft
         [SerializeField, Min(0f)] private float restingDeceleration = 0.3f;
         [SerializeField, Min(0f)] private float turnDrag = 2.5f;
+        [Header("Bouncing off lane edges and obstacles (S15P31A206-255, like the river raft; no stun)")]
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the approach speed thrown back along the wall normal.")]
+        private float wallBounce = 0.55f;
+        [SerializeField, Range(0f, 1f), Tooltip("Fraction of the speed along the wall lost in the scrape.")]
+        private float wallFriction = 0.5f;
+        [SerializeField, Min(0f), Tooltip("Slower approaches slide along the wall instead of bouncing.")]
+        private float wallBounceMinimumSpeed = 0.5f;
+        [SerializeField, Min(0f), Tooltip("A bounce pushes the carpet off the wall at least this fast (never faster than it arrived).")]
+        private float wallReboundMinimumSpeed = 3f;
+        [SerializeField, Min(0f), Tooltip("Decay per second of the knock-back that carries the rebound away from the wall (3 m/s travels about 2 m).")]
+        private float knockDrag = 1.5f;
+        [SerializeField, Min(0f), Tooltip("The nose turns away from the wall until it runs along it (plus 10 degrees), at most this far, so rowing on does not ram the wall again.")]
+        private float wallHitTurnDegrees = 60f;
         [Header("Paddle stroke: reach to the catch, drive back, lift out, recover")]
         [SerializeField, Min(.1f)] private float strokeSeconds = .7f;
         // Kept within the riders' reach: the hands stay on the shaft through the whole stroke.
@@ -76,6 +89,10 @@ namespace Noddsay.Desert
         private Vector3 startPosition;
         private Quaternion leftRest, rightRest;
         private float yaw, turnVelocity;
+        // Planar knock-back after a bounce, on top of the rowing speed along the heading; it decays with knockDrag.
+        private Vector3 knock;
+        // Sum of the away-from-obstacle normals met in one MoveSafely call.
+        private Vector3 contactNormal;
         private float leftAt = -100, rightAt = -100, startedAt = -1, finishedAt;
         private float leftDirection = 1, rightDirection = 1;
         private readonly RaycastHit[] hits = new RaycastHit[128];
@@ -130,6 +147,7 @@ namespace Noddsay.Desert
             IsQuizHeld = held;
             if (!held) return;
             Speed = turnVelocity = 0;
+            knock = Vector3.zero;
             leftAt = rightAt = -100;
             leftFrom = rightFrom = leftPose = rightPose = default;
         }
@@ -160,7 +178,7 @@ namespace Noddsay.Desert
 
         public void Step(float boostSpeed, bool stopped, bool followRoute)
         {
-            if (stopped) { Speed = turnVelocity = 0; return; }
+            if (stopped) { Speed = turnVelocity = 0; knock = Vector3.zero; return; }
             if (boostSpeed > 0) Speed = boostSpeed;
             if (followRoute && figureEight) SteerAlongLoop();
             Move();
@@ -224,7 +242,9 @@ namespace Noddsay.Desert
             // Match the river boat's drag and full stop; slope only changes the carpet's height/pitch.
             Speed *= Mathf.Exp(-forwardDrag * dt);
             Speed = Mathf.MoveTowards(Speed, 0, restingDeceleration * dt);
-            Vector3 move = Quaternion.Euler(0, yaw, 0) * Vector3.forward * Speed * dt;
+            knock *= Mathf.Exp(-knockDrag * dt);
+            if (knock.sqrMagnitude < 0.0025f) knock = Vector3.zero;
+            Vector3 move = (Quaternion.Euler(0, yaw, 0) * Vector3.forward * Speed + knock) * dt;
             Vector3 next = body.position + move;
             if (figureEight)
             {
@@ -237,7 +257,7 @@ namespace Noddsay.Desert
             if (Mathf.Abs(offset) > DesertCourse.HalfWidth - 2.5f)
             {
                 next.x = center + Mathf.Sign(offset) * (DesertCourse.HalfWidth - 2.5f);
-                Speed *= 0.65f;
+                BounceOff(-Vector3.right * Mathf.Sign(offset));
                 BoundaryHits++;
                 GameplayLogRecorder.Touch(raceBoat,null,"TERRAIN","desert-course-boundary");
             }
@@ -277,9 +297,12 @@ namespace Noddsay.Desert
                         < Vector3.ProjectOnPlane(roadEdge - next, Vector3.up).sqrMagnitude)
                         roadEdge = shoreEdge;
                 }
+                Vector3 away = Vector3.ProjectOnPlane(roadEdge - next, Vector3.up);
                 next = roadEdge;
                 // Where the sand dips into the pond the edge only guides the carpet, so cutting the bend slides on into the water.
-                if (!(nearWater && DesertOasisSurface.PondMeasure(body.position) <= PondBasin)) Speed *= 0.65f;
+                // Elsewhere the carpet bounces back off the lane edge instead of losing speed against it (S15P31A206-255).
+                if (!(nearWater && DesertOasisSurface.PondMeasure(body.position) <= PondBasin))
+                    BounceOff(away.sqrMagnitude > 1e-6f ? away : -right * Mathf.Sign(offset));
                 BoundaryHits++;
                 GameplayLogRecorder.Touch(raceBoat,null,"TERRAIN",onShore?"desert-shore-boundary":"desert-course-boundary");
             }
@@ -344,11 +367,13 @@ namespace Noddsay.Desert
                         || bounds.max.y <= position.y + 0.3f || bounds.min.y >= HullCenter(position, rotation).y) continue;
                     Vector3 escape = HorizontalBoxEscape(position, rotation, bounds);
                     blocked = true;
+                    contactNormal += escape.normalized;
                     GameplayLogRecorder.Touch(raceBoat,other.transform);
                     if (apply) position += escape;
                     continue;
                 }
                 blocked = true;
+                contactNormal += flat.normalized;
                 GameplayLogRecorder.Touch(raceBoat,other.transform);
                 if (apply) position += flat.normalized * (depth / flat.magnitude + CollisionSkin);
             }
@@ -374,6 +399,7 @@ namespace Noddsay.Desert
         {
             Vector3 position = body.position, move = target - position;
             bool blocked = false;
+            contactNormal = Vector3.zero;
             // Recover a loaded/rotated overlap before casting; a cast cannot reliably escape an initial overlap.
             for (int i = 0; i < 6; i++)
             {
@@ -383,9 +409,10 @@ namespace Noddsay.Desert
             Vector3 probe = position;
             if (Separate(ref probe, rotation, false))
             {
+                // Hold this frame's turn but keep the turn going: after a bounce off a lane edge the nose must still swing away
+                // once the knock-back has moved the hull clear (zeroing it pinned the carpet nose-first on the edge, S15P31A206-255).
                 rotation = body.rotation;
                 yaw = rotation.eulerAngles.y;
-                turnVelocity = 0;
                 blocked = true;
             }
             for (int pass = 0; pass < 2 && move.sqrMagnitude > 0.000001f; pass++)
@@ -406,15 +433,53 @@ namespace Noddsay.Desert
                 }
                 if (wall == Vector3.zero) { position += move; break; }
                 GameplayLogRecorder.Touch(raceBoat,contact.transform);
+                contactNormal += wall;
                 float travel = Mathf.Clamp(nearest - CollisionSkin, 0, length);
                 position += move / length * travel;
                 move = Vector3.ProjectOnPlane(move * (1 - travel / length), wall);
                 blocked = true;
             }
-            if (blocked) { if (Mathf.Abs(Speed) > .1f && raceBoat) raceBoat.ReportCourseCollision(); Speed = 0; ObstacleHits++; }
+            if (blocked)
+            {
+                bool moving = Mathf.Abs(Speed) > .1f || knock.sqrMagnitude > .01f;
+                // Bounce back off a rock or chest like the river raft instead of stopping dead (S15P31A206-255).
+                BounceOff(contactNormal);
+                if (moving && raceBoat) raceBoat.ReportCourseCollision();
+                ObstacleHits++;
+            }
             body.MovePosition(position);
             body.MoveRotation(rotation);
             return position;
+        }
+
+        /// <summary>
+        /// The carpet hit a lane edge or an obstacle (S15P31A206-255): like the river raft it bounces off instead of stopping or losing
+        /// speed against the wall. Part of the approach speed is thrown back along <paramref name="away"/> (the wall normal, pointing back
+        /// onto the course), part of the speed along the wall is kept and the nose turns away from the wall. A slow approach only slides
+        /// along. No stun: the crew can row again at once.
+        /// </summary>
+        private void BounceOff(Vector3 away)
+        {
+            away = Vector3.ProjectOnPlane(away, Vector3.up);
+            if (away.sqrMagnitude < 1e-6f) { Speed = 0; knock = Vector3.zero; return; }
+            away.Normalize();
+            Vector3 heading = Quaternion.Euler(0, yaw, 0) * Vector3.forward;
+            Vector3 velocity = heading * Speed + knock;
+            float approach = -Vector3.Dot(velocity, away);
+            if (approach <= 0f) return; // already moving off the wall
+            Vector3 along = velocity + away * approach;
+            bool bounce = approach >= wallBounceMinimumSpeed;
+            float rebound = bounce ? Mathf.Max(approach * wallBounce, Mathf.Min(wallReboundMinimumSpeed, approach)) : 0f;
+            Vector3 next = away * rebound + along * (bounce ? 1f - wallFriction : 1f);
+            // The part along the heading stays rowing speed (never backwards); the rest is knock-back that decays.
+            Speed = Mathf.Max(0f, Vector3.Dot(next, heading));
+            knock = next - heading * Speed;
+            if (!bounce) return;
+            // Turn the nose until it runs along the wall: the turn the drag lets turnVelocity integrate to is the angle into the wall + 10.
+            float into = Mathf.Asin(Mathf.Clamp(-Vector3.Dot(heading, away), -1f, 1f)) * Mathf.Rad2Deg;
+            float side = Vector3.Cross(heading, away).y;
+            if (into > 0f && Mathf.Abs(side) > .05f)
+                turnVelocity = Mathf.Sign(side) * Mathf.Min(into + 10f, wallHitTurnDegrees) * Mathf.Max(turnDrag, .1f);
         }
 
         private static float Pulse(float at)
@@ -495,6 +560,7 @@ namespace Noddsay.Desert
             }
             body.rotation = Quaternion.Euler(pitch, yaw, 0);
             Speed = turnVelocity = 0;
+            knock = Vector3.zero;
             leftAt = rightAt = -100;
             leftFrom = rightFrom = leftPose = rightPose = default;
             startedAt = -1;
@@ -538,6 +604,7 @@ namespace Noddsay.Desert
             body.position = DesertOasisSurface.Position(loopPrevious) + DesertLoopCourse.Right(loopPrevious) * lane + Vector3.up * .8f;
             body.rotation = Quaternion.LookRotation(forward, Vector3.up);
             Speed = turnVelocity = 0;
+            knock = Vector3.zero;
         }
 
         private void OnGUI()
