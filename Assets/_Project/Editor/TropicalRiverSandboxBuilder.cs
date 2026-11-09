@@ -829,8 +829,9 @@ namespace Noddsay.Editor
             // leaves the 5.2 m hull more than 2 m of clearance on the centreline.
             // Five evenly spaced slots up the climb, each a lateral fraction of the half-width; an empty slot
             // stays clear. The fourth slot (right bank, three quarters up) is empty because its boulder sat on
-            // the right lane of the hand-placed boost row there (S15P31A206-154).
-            float?[] lateral = { -0.72f, 0.75f, -0.7f, null, -0.74f };
+            // the right lane of the hand-placed boost row there (S15P31A206-154). Only the middle slot keeps
+            // its boulder; the others crowded both banks of the climb (S15P31A206-256).
+            float?[] lateral = { null, null, -0.7f, null, null };
             for (int i = 0; i < lateral.Length; i++)
             {
                 if (lateral[i] == null) continue;
