@@ -3,6 +3,7 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
 import re
 
 import yaml
@@ -107,7 +108,7 @@ def check_surface():
             require("X-Request-Id" in response.get("headers", {}), "Missing request ID")
             if code == "204":
                 require("content" not in response, "204 must not have a body")
-    require(len(ops) == 36, "Expected 36 active operations")
+    require(len(ops) == 38, "Expected 38 active operations")
     require(len(ops) == sum(method in METHODS for item in SPEC["paths"].values() for method in item), "Duplicate operation IDs")
     for path, method, operation in ops.values():
         require(not path.startswith(("/rooms", "/races", "/leaderboards")) and "/versions/" not in path, "Retired path exposed")
@@ -172,9 +173,33 @@ def check_flow():
         require(achievement["achievedAt"] is not None if achievement["progressValue"] == achievement["targetValue"] else achievement["achievedAt"] is None, "Achievement status mismatch")
 
 
+def check_camera_contract():
+    fixture = json.loads((ROOT / "Backend/src/test/resources/camera-summary-v1.json").read_text(encoding="utf-8"))
+    schema_path = ("components", "schemas", "CameraLogSummary")
+    require(fixture == SPEC["components"]["schemas"]["CameraLogSummary"]["example"], "Camera HTTP fixture / OpenAPI sample drift")
+    validator(schema_path).validate(fixture)
+    extended = deepcopy(fixture)
+    extended["futureMetric"] = {"sampleCount": 42}
+    validator(schema_path).validate(extended)
+    cases = []
+    wrong_version = deepcopy(fixture); wrong_version["schema"] = 2; cases.append(wrong_version)
+    missing_seat = deepcopy(fixture); missing_seat["seats"].pop(); cases.append(missing_seat)
+    invalid_smile = deepcopy(fixture); invalid_smile["highlight"]["teams"][0]["peakSmileScore"] = 2.1; cases.append(invalid_smile)
+    negative_timeout = deepcopy(fixture); negative_timeout["requests"][0]["timedOut"] = -1; cases.append(negative_timeout)
+    for case in cases:
+        try:
+            validator(schema_path).validate(case)
+        except ValidationError:
+            continue
+        raise ValueError("Invalid camera summary accepted by OpenAPI")
+    operation = operations()["submitCameraLog"][2]
+    require("multipart/form-data" in operation["requestBody"]["content"], "Camera upload must be multipart")
+    require(set(operation["responses"]) >= {"200", "201", "400", "401", "409", "410", "413", "429", "503"}, "Camera retry/error contract incomplete")
+
+
 def check_links():
     count = 0
-    for relative in ("README.md", "docs/README.md", "docs/api/local4-api-contract.md", "docs/planning/mvp-scope.md"):
+    for relative in ("README.md", "docs/README.md", "docs/api/local4-api-contract.md", "docs/api/camera-logs.md", "docs/planning/mvp-scope.md"):
         path = ROOT / relative
         for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
             if "://" in target or target.startswith("#"):
@@ -190,6 +215,7 @@ if __name__ == "__main__":
     operation_count = check_surface()
     negative_count = check_rejected_inputs()
     check_flow()
+    check_camera_contract()
     links = check_links()
     print(f"PASS: OpenAPI 3.0.3; {operation_count} operations; {examples} examples; {negative_count} rejected inputs; sample flow; {links} local links.")
     print("Contract validation only: no server, Unity build, or physical gameplay tested.")

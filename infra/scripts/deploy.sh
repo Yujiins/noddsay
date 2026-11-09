@@ -61,6 +61,9 @@ main() {
         case "$name" in "$project" | "$project"[-_]*) ;; *) fail "compose uses $name outside $project" ;; esac
     done
     old=$(docker image inspect -f '{{.Id}}' "$image:latest" 2>/dev/null || true)
+    # With Docker's containerd image store, once the build moves :latest the old image has no name left and can no
+    # longer be tagged by ID. Name it first; :previous may take it below.
+    [ -z "$old" ] || docker tag "$image:latest" "$image:build-base"
     # Build while the old API keeps serving.
     docker compose build
     new=$(docker image inspect -f '{{.Id}}' "$image:latest")
@@ -68,11 +71,14 @@ main() {
     # :deployed is the last image that passed readiness; :previous is the good image before it, kept for rollback.
     # Failed or identical (cached) builds never move :previous.
     if [ -n "$good" ] && [ "$good" != "$new" ]; then
-        docker tag "$good" "$image:previous"
+        docker tag "$image:deployed" "$image:previous"
     elif [ -z "$good" ] && [ -n "$old" ] && [ "$old" != "$new" ] \
         && ! docker image inspect "$image:previous" >/dev/null 2>&1; then
-        docker tag "$old" "$image:previous"
+        docker tag "$image:build-base" "$image:previous"
     fi
+    # The helper name is no longer needed. If the running API's image has no other name, Docker refuses and the
+    # name stays until the next run moves it.
+    [ -z "$old" ] || docker image rm "$image:build-base" >/dev/null 2>&1 || true
     # Creates the DB of a new stack for the backup; an existing DB is not changed before it.
     docker compose up -d --wait --no-recreate db
     # Back up right before Flyway migrates on start.

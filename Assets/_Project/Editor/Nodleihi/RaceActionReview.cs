@@ -20,7 +20,7 @@ namespace Noddsay.Nodleihi.Editor
         public const string DirectoryPath = "Artifacts/RaceActions";
         public const string Report = DirectoryPath + "/review.txt";
         private const string Key = "Noddsay.RaceActionReview";
-        private static bool active, soloStrokeSent, soloCaptured, soloReviewed;
+        private static bool active, soloStrokeSent, soloCaptured, soloReviewed, countdownCaptured;
         private static int step, tutorial, pairs;
         private static double entered;
         private static float nextStroke, boostAt;
@@ -80,7 +80,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             if (change == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(Key, false))
             {
-                SessionState.SetBool(Key, false); active = true; soloStrokeSent = soloCaptured = soloReviewed = false; step = tutorial = pairs = 0;
+                SessionState.SetBool(Key, false); active = true; soloStrokeSent = soloCaptured = soloReviewed = countdownCaptured = false; step = tutorial = pairs = 0;
                 entered = EditorApplication.timeSinceStartup; EditorApplication.update += Tick;
             }
             if (change == PlayModeStateChange.ExitingPlayMode && active) Finish("Play interrupted");
@@ -100,6 +100,7 @@ namespace Noddsay.Nodleihi.Editor
                 if (EditorApplication.timeSinceStartup - entered > 90) throw new TimeoutException("step " + step);
                 if (!flow) flow = Object.FindAnyObjectByType<NodleihiFlow>();
                 if (!flow || EditorApplication.timeSinceStartup - entered < .7) return;
+                if (flow.GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }) return;
                 switch (step)
                 {
                     case 0:
@@ -116,13 +117,23 @@ namespace Noddsay.Nodleihi.Editor
                         if (flow.Current != NodleihiPage.Character) return;
                         Next(); break;
                     case 3:
-                        foreach (int choice in new[] { 1, 0, 3, 5 }) { Click(NodleihiPage.Character, "Card" + choice); Click(NodleihiPage.Character, "Confirm"); }
+                        foreach (int choice in new[] { 1, 0, 3, 5 }) Click(NodleihiPage.Character, "Card" + choice);
                         Click(NodleihiPage.Character, "Map");
+                        flow.TickCharacterMapTransition(2);
                         Assert(flow.Current == NodleihiPage.Map, "map navigation succeeds");
-                        Click(NodleihiPage.Map, "Begin"); Next(); break;
+                        var map = flow.pages[(int)NodleihiPage.Map].GetComponent<Noddsay.Nodleihi.MapSelection.MapSelectionPresentation>();
+                        if (map) { map.cards[0].onClick.Invoke(); map.Tick(2); }
+                        else Click(NodleihiPage.Map, "River");
+                        Next(); break;
                     case 4:
+                        if (flow.Current == NodleihiPage.Map)
+                        {
+                            var begin = flow.Find<Button>(NodleihiPage.Map, "Begin");
+                            if (begin.interactable) begin.onClick.Invoke();
+                            return;
+                        }
                         if (!flow.StageReady) return;
-                        for (int p = 0; p < 4; p++) Click(NodleihiPage.Tutorial, "Mark" + p);
+                        Assert(flow.tutorialPresentation.next.interactable, "tutorial advances without player gestures");
                         Next(); break;
                     case 5:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
@@ -134,7 +145,12 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(flow.pages[(int)NodleihiPage.Camera].GetComponentsInChildren<CameraPlayerDivider>().Length == 2, "two camera dividers visible before docking");
                         Click(NodleihiPage.Camera, "CheckPractice"); Next(); break;
                     case 7:
-                        if (!flow.RaceRunning) return;
+                        if (!flow.RaceRunning)
+                        {
+                            if (!countdownCaptured && flow.raceStartSignal && flow.raceStartSignal.Remaining == 2)
+                            { Capture("countdown-hud"); countdownCaptured = true; }
+                            return;
+                        }
                         Assert(flow.CameraDocked, "camera cards dock before race");
                         Next(); break;
                     case 8:
@@ -166,7 +182,7 @@ namespace Noddsay.Nodleihi.Editor
                             if (!soloCaptured)
                             {
                                 Assert(flow.Race.ComboCount(0) == 7, "seven charges remain after an accepted solo stroke and partner timeout");
-                                Assert(flow.Find<RaceComboView>(NodleihiPage.Race, "Gauge0").valueLabel.text.StartsWith("7"), "HUD keeps seven charges after solo rowing");
+                                Assert(flow.Find<RaceComboView>(NodleihiPage.Race, "Gauge0").valueLabel.text == "SYNC", "HUD shows SYNC while seven charges are retained after solo rowing");
                                 Capture("combo-seven-maintained");
                                 soloCaptured = true; nextStroke = Time.time + .2f; return;
                             }
@@ -187,6 +203,7 @@ namespace Noddsay.Nodleihi.Editor
                     case 10:
                         Assert(flow.Stage.Boat(0).Speed > 7.5f, "MAX accelerates physical raft above normal speed");
                         Assert(flow.Find<RaceComboView>(NodleihiPage.Race, "Gauge0").ring.GlowVisibility > .9f, "MAX fades in rainbow aura for the boosted team");
+                        Assert(flow.Find<RaceComboView>(NodleihiPage.Race, "Gauge0").valueLabel.text == "MAX", "fully charged SYNC switches to MAX during boost");
                         Assert(flow.Find<RaceComboView>(NodleihiPage.Race, "Gauge1").ring.GlowVisibility == 0, "other team's gauge stays unlit");
                         Capture("combo-max"); Next(); break;
                     case 11:

@@ -11,21 +11,24 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class AuthService {
     private final AuthRepository repository;
     private final AuthInput input;
     private final SignupEmailVerification signup;
+    private final LoginFailureLimiter loginFailures;
     private final PasswordEncoder passwords;
+    private final LoginPasswordVerifier loginPasswords;
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final Duration accessTtl;
     private final Duration refreshTtl;
     private final String dummyHash;
 
-    public AuthService(AuthRepository repository, AuthInput input, PasswordEncoder passwords,
-            PlatformTransactionManager transactionManager, Clock clock, SignupEmailVerification signup,
+    public AuthService(AuthRepository repository, AuthInput input, PasswordEncoder passwords, LoginPasswordVerifier loginPasswords,
+            PlatformTransactionManager transactionManager, Clock clock, SignupEmailVerification signup, LoginFailureLimiter loginFailures,
             @Value("${app.auth.access-ttl:PT15M}") Duration accessTtl,
             @Value("${app.auth.refresh-ttl:P7D}") Duration refreshTtl) {
         if (accessTtl.isNegative() || accessTtl.isZero() || refreshTtl.compareTo(accessTtl) < 0) {
@@ -34,7 +37,9 @@ public class AuthService {
         this.repository = repository;
         this.input = input;
         this.signup = signup;
+        this.loginFailures = loginFailures;
         this.passwords = passwords;
+        this.loginPasswords = loginPasswords;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.accessTtl = accessTtl;
@@ -59,25 +64,57 @@ public class AuthService {
     }
 
     public AuthDtos.AuthSession login(AuthDtos.LoginRequest request) {
+        try (var login = prepareLogin(request)) {
+            return transactions.execute(status -> login.complete());
+        }
+    }
+
+    // Never suspend an outer transaction here: it would still hold its connection while hashing.
+    PasswordLogin prepareLogin(AuthDtos.LoginRequest request) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Password verification must run outside a transaction");
+        }
         String email = input.email(request.email());
         String password = AuthInput.password(request.password());
-        var account = repository.accountByEmail(email);
-        // Run the same expensive password check even when the email does not exist.
-        boolean matches = passwords.matches(password, account.map(AuthRepository.Account::passwordHash).orElse(dummyHash));
-        if (!matches || account.isEmpty()) {
-            throw new ApiException(401, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.");
+        var attempt = loginFailures.begin(email);
+        try {
+            var account = repository.accountByEmail(email);
+            // The query has returned its connection before the expensive password check starts.
+            boolean matches = loginPasswords.matches(password, account.map(AuthRepository.Account::passwordHash).orElse(dummyHash));
+            if (!matches || account.isEmpty()) throw invalidCredentials();
+            return new PasswordLogin(account.get(), attempt);
+        } catch (RuntimeException | Error error) {
+            if (error instanceof ApiException api && "INVALID_CREDENTIALS".equals(api.code())) attempt.failed();
+            attempt.close();
+            throw error;
         }
-        return transactions.execute(status -> {
-            var current = repository.lockAccount(account.get().user().userId());
-            // A reset may have committed during the expensive password check. Never turn an old password
-            // into a session for the new credential version.
-            if (current.credentialVersion() != account.get().credentialVersion()
-                    || !java.util.Objects.equals(current.passwordHash(), account.get().passwordHash())) {
-                throw new ApiException(401, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다.");
+    }
+
+    // Request-scoped, server-only proof. No raw password or externally reusable token is retained.
+    final class PasswordLogin implements AutoCloseable {
+        private final AuthRepository.Account checked;
+        private final LoginFailureLimiter.Attempt attempt;
+        private boolean completed, closed;
+        private PasswordLogin(AuthRepository.Account checked, LoginFailureLimiter.Attempt attempt) {
+            this.checked = checked; this.attempt = attempt;
+        }
+        AuthDtos.AuthSession complete() {
+            if (closed || completed || !TransactionSynchronizationManager.isActualTransactionActive()) {
+                throw new IllegalStateException("Login completion requires an unused proof and an active transaction");
+            }
+            completed = true;
+            var current = repository.lockAccount(checked.user().userId());
+            // A reset may have committed while hashing. Recheck under the account lock before issuing anything.
+            if (current.credentialVersion() != checked.credentialVersion()
+                    || !java.util.Objects.equals(current.passwordHash(), checked.passwordHash())) {
+                attempt.failed();
+                throw invalidCredentials();
             }
             requireEnabled(current.enabled());
-            return createSession(current.user().userId());
-        });
+            return createSession(current, current.credentialVersion());
+        }
+        @Override public void close() { closed = true; attempt.close(); }
+        @Override public String toString() { return "PasswordLogin[redacted]"; }
     }
 
     // Caller participates in the account/identity transaction; social login uses the same token lifecycle.
@@ -180,6 +217,7 @@ public class AuthService {
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
     private static void requireEnabled(boolean enabled) { if (!enabled) throw disabled(); }
     private static ApiException disabled() { return new ApiException(403, "ACCOUNT_DISABLED", "사용할 수 없는 계정입니다."); }
+    private static ApiException invalidCredentials() { return new ApiException(401, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 올바르지 않습니다."); }
     private static ApiException invalidRefresh() { return new ApiException(401, "REFRESH_TOKEN_INVALID", "다시 로그인해주세요."); }
     private static ApiException unauthenticated() { return new ApiException(401, "AUTHENTICATION_REQUIRED", "인증이 필요합니다."); }
     private record RefreshResult(AuthDtos.AuthSession session, ApiException error) {

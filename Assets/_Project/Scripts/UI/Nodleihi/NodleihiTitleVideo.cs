@@ -11,6 +11,8 @@ namespace Noddsay.Nodleihi
         public VideoClip clip;
         public Texture2D poster;
         public RawImage surface;
+        [Tooltip("Use editable menu artwork over the title movie instead of its baked button hit areas.")]
+        public bool useAuthoredMenu;
         private VideoPlayer player;
         public bool IsPlaying => player && player.isPlaying;
 
@@ -86,9 +88,9 @@ namespace Noddsay.Nodleihi
             player.clip = video; player.playOnAwake = false; player.isLooping = true;
             player.renderMode = VideoRenderMode.APIOnly; player.audioOutputMode = VideoAudioOutputMode.None;
 
-            // The movie contains the visual menu. Retain buttons/listeners, with transparent hit areas.
+            // Only the legacy movie uses transparent hit areas for its baked controls.
+            if (controller.useAuthoredMenu) return;
             HitArea(page, "Start", 438, 523, 415, 91);
-            HitArea(page, "Ranking", 462, 620, 356, 63);
             HitArea(page, "Sound", 1124, 27, 65, 65);
             HitArea(page, "Settings", 1197, 27, 65, 65);
             var sound = page.transform.Find("Sound");

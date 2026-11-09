@@ -83,6 +83,9 @@ namespace Noddsay.UI.Flow
             while (!op.isDone) yield return null;
 
             scene = NewestLoadedScene(stage.sceneName);
+            // Hide the stand-alone debug panels before the loaded scene gets its first GUI frame.
+            var loadedRoot = RaceStageRoot.FindIn(scene);
+            if (loadedRoot != null) loadedRoot.SetDebugOverlay(false);
             if (version != loadVersion)
             {
                 // Unload() was called while the scene streamed in: drop it right away.
@@ -165,12 +168,21 @@ namespace Noddsay.UI.Flow
         {
             if (!IsLoaded && !IsLoading) return;
             bool wasLoading = IsLoading;
+            // Scene unloading is asynchronous. Release capture and input before returning to a tutorial/menu.
+            if (Root != null)
+            {
+                if (Root.Race != null) Root.Race.Abort();
+                Root.SetDebugOverlay(false);
+                if (Root.Router != null) Root.Router.MotionSourceComponent = null;
+                if (Root.Feed != null) Root.Feed.enabled = false;
+                if (Root.CameraSource != null) Root.CameraSource.enabled = false;
+                if (Root.KeyboardSource != null) Root.KeyboardSource.enabled = false;
+            }
             loadVersion++;
             IsLoaded = false;
             // A load in flight finishes on its own and unloads the scene it brought in (see Load); IsLoading stays true until then.
             if (wasLoading) { cancelled = true; RestoreHomeCamera(); Root = null; Unloaded?.Invoke(); return; }
             IsLoading = false;
-            if (Root != null && Root.Race != null) Root.Race.Abort();
             Root = null;
             for (int i = 0; i < 2; i++) { Boats[i] = null; Cameras[i] = null; }
             UnloadScene();

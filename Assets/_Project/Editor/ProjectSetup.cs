@@ -113,6 +113,8 @@ namespace Noddsay.Editor
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = true;
+            // One game per PC: a second start (e.g. 게임 시작 pressed again) brings the running window to the front.
+            PlayerSettings.forceSingleInstance = true;
             // Windows Mono support ships with this Editor; no IL2CPP C++ toolchain is required.
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
         }

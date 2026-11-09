@@ -13,6 +13,9 @@ namespace Noddsay.Nodleihi.UI
         public RaceHudLayoutSettings settings;
         public RaceActionStyle actionStyle;
         public RectTransform page, cameraCard, combo, comboGraphic, sos, headerBottom;
+        public RaceActionGraphic comboVisual;
+        public SosCooldownGraphic sosVisual;
+        public RectTransform sosAccent;
         public bool rightTeam;
         public Vector3 comboScale = Vector3.one, sosScale = Vector3.one;
         private readonly Vector3[] corners = new Vector3[4];
@@ -26,82 +29,80 @@ namespace Noddsay.Nodleihi.UI
             if (!settings || !page || !cameraCard || !combo || !sos) return;
             // An unloaded prefab's screen-space Canvas has zero scale until it is rendered.
             if (Mathf.Abs(page.lossyScale.x) < .0001f || Mathf.Abs(page.lossyScale.y) < .0001f) return;
-            Rect frame = Bounds(cameraCard), viewport = page.rect;
-            float left = rightTeam ? viewport.center.x + settings.centreInset : viewport.xMin + settings.edgeInset;
-            float right = rightTeam ? viewport.xMax - settings.edgeInset : viewport.center.x - settings.centreInset;
-            left=Mathf.Max(left,frame.xMin);right=Mathf.Min(right,frame.xMax);
-            float top = headerBottom ? Bounds(headerBottom).yMin - settings.cameraGap : viewport.yMax - settings.edgeInset;
-            // Reserve the MAX aura too, including its animated wisps. The same clearance is kept
-            // at 0/10 and MAX so charging the gauge never makes the buttons jump.
-            float glow = actionStyle && actionStyle.maxGlowEnabled ? actionStyle.maxGlowSpread * 1.1f + 4 : 4;
-            Rect comboBox = BaseBounds(combo, comboScale, comboGraphic, glow);
-            Rect sosBox = BaseBounds(sos, sosScale, sos, 2);
-            Vector2 comboSize = comboBox.size, sosSize = sosBox.size;
-            Vector2 comboOffset = BaseBounds(combo, comboScale, null, 0).min - comboBox.min;
-            Vector2 sosOffset = BaseBounds(sos, sosScale, null, 0).min - sosBox.min;
-            float rowWidth = comboSize.x + sosSize.x + settings.actionGap;
-            float rowHeight = Mathf.Max(comboSize.y, sosSize.y);
-            // A very tall preview must reserve a readable action row above it. Keep its
-            // horizontal extent and bottom anchor; ApplyCameraFeed refits the live UV crop.
-            float widthFit=Mathf.Min(1,Mathf.Max(0,right-left)/rowWidth);
-            float allowedCameraTop=top-settings.cameraGap-rowHeight*widthFit;
-            float desiredCameraHeight=Mathf.Max(settings.minimumCameraHeight,allowedCameraTop-frame.yMin);
-            if(frame.height>desiredCameraHeight+.01f)
-            {
-                float beforeBottom=frame.yMin;
-                float yScale=frame.height/Mathf.Max(.01f,cameraCard.rect.height);
-                cameraCard.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,desiredCameraHeight/Mathf.Max(.01f,yScale));
-                frame=Bounds(cameraCard);
-                var offset=cameraCard.parent.InverseTransformVector(page.TransformVector(Vector3.up*(beforeBottom-frame.yMin)));
-                cameraCard.anchoredPosition+=new Vector2(offset.x,offset.y);frame=Bounds(cameraCard);
-            }
+            Rect frame = Bounds(cameraCard);
             float rowBottom = frame.yMax + settings.cameraGap;
-            float rowScale = Mathf.Min(1, (right - left) / rowWidth, Mathf.Max(0, top - rowBottom) / rowHeight);
-
-            // Always one horizontal row, even for portrait webcams. Scale the pair together.
-            float scale = Mathf.Max(.01f, rowScale);
-            float width = rowWidth * scale;
-            float x = Mathf.Clamp(frame.center.x-width*.5f, left, Mathf.Max(left, right-width));
-            var firstSize = rightTeam ? sosSize : comboSize;
-            var secondSize = rightTeam ? comboSize : sosSize;
-            Place(rightTeam ? sos : combo, rightTeam ? sosScale : comboScale, scale,
-                new Vector2(x, rowBottom+(rowHeight-firstSize.y)*scale*.5f), rightTeam ? sosOffset : comboOffset);
-            x += (firstSize.x+settings.actionGap)*scale;
-            Place(rightTeam ? combo : sos, rightTeam ? comboScale : sosScale, scale,
-                new Vector2(x, rowBottom+(rowHeight-secondSize.y)*scale*.5f), rightTeam ? comboOffset : sosOffset);
+            float top = headerBottom ? Bounds(headerBottom).yMin - settings.cameraGap : page.rect.yMax - settings.edgeInset;
+            var comboBody = BodyBounds(combo, comboScale, true);
+            var sosBody = BodyBounds(sos, sosScale, true);
+            float bodyWidth = comboBody.width + sosBody.width;
+            float bodyHeight = Mathf.Max(comboBody.height, sosBody.height);
+            // Shrink the two icons together only when necessary. Gaps remain in canvas units.
+            // Never resize the camera here: the preview owns its aspect-preserving geometry.
+            float fit = Mathf.Min(1, Mathf.Max(0, frame.width - settings.actionGap) / Mathf.Max(.01f, bodyWidth),
+                Mathf.Max(0, top - rowBottom) / Mathf.Max(.01f, bodyHeight));
+            fit = Mathf.Max(.01f, fit);
+            float rowWidth = bodyWidth * fit + settings.actionGap;
+            float x = rightTeam ? frame.xMax - rowWidth : frame.xMin;
+            // Align the visible bottoms, with SYNC on the team's outside edge.
+            Place(rightTeam ? sos : combo, rightTeam ? sosScale : comboScale, fit, new Vector2(x, rowBottom));
+            x += (rightTeam ? sosBody.width : comboBody.width) * fit + settings.actionGap;
+            Place(rightTeam ? combo : sos, rightTeam ? comboScale : sosScale, fit, new Vector2(x, rowBottom));
         }
 
-        private void Place(RectTransform target, Vector3 authoredScale, float fit, Vector2 paddedMin, Vector2 offset)
+        private void Place(RectTransform target, Vector3 authoredScale, float fit, Vector2 bodyMin)
         {
             Vector3 scale = authoredScale * fit;
             if ((target.localScale - scale).sqrMagnitude > .000001f) target.localScale = scale;
-            Rect bounds = Bounds(target);
-            Vector2 delta = paddedMin + offset * fit - bounds.min;
+            Vector2 delta = bodyMin - BodyBounds(target, scale, false).min;
             if (delta.sqrMagnitude < .000001f) return;
             Vector3 local = target.parent.InverseTransformVector(page.TransformVector(delta));
             target.anchoredPosition += new Vector2(local.x, local.y);
         }
 
-        private Rect BaseBounds(RectTransform target, Vector3 scale, RectTransform graphic, float padding)
+        private Rect BodyBounds(RectTransform target, Vector3 scale, bool unpositioned)
         {
-            var matrix = page.worldToLocalMatrix * target.parent.localToWorldMatrix * Matrix4x4.TRS(Vector3.zero, target.localRotation, scale);
-            Rect raw = TransformBounds(target, matrix);
-            if (!graphic) return raw;
-            Rect visual = TransformBounds(graphic, matrix * target.worldToLocalMatrix * graphic.localToWorldMatrix);
-            return Rect.MinMaxRect(Mathf.Min(raw.xMin, visual.xMin-padding), Mathf.Min(raw.yMin, visual.yMin-padding),
-                Mathf.Max(raw.xMax, visual.xMax+padding), Mathf.Max(raw.yMax, visual.yMax+padding));
+            var rootMatrix = unpositioned
+                ? page.worldToLocalMatrix * target.parent.localToWorldMatrix * Matrix4x4.TRS(Vector3.zero, target.localRotation, scale)
+                : page.worldToLocalMatrix * target.localToWorldMatrix;
+            RectTransform graphic = target;
+            Rect body = target.rect;
+            if (target == combo && comboGraphic)
+            {
+                graphic = comboGraphic;
+                body = comboVisual ? comboVisual.LayoutBounds : graphic.rect;
+            }
+            else if (target == sos)
+            {
+                if (sosVisual) { graphic = sosVisual.rectTransform; body = sosVisual.LayoutBounds; }
+            }
+            var matrix = rootMatrix * target.worldToLocalMatrix * graphic.localToWorldMatrix;
+            Rect bounds = TransformBounds(body, matrix);
+            if (target == sos)
+            {
+                var accent = sosAccent;
+                if (accent)
+                {
+                    var icon = TransformBounds(accent.rect, rootMatrix * target.worldToLocalMatrix * accent.localToWorldMatrix);
+                    bounds = Rect.MinMaxRect(Mathf.Min(bounds.xMin, icon.xMin), Mathf.Min(bounds.yMin, icon.yMin),
+                        Mathf.Max(bounds.xMax, icon.xMax), Mathf.Max(bounds.yMax, icon.yMax));
+                }
+            }
+            return bounds;
         }
 
-        private Rect TransformBounds(RectTransform target, Matrix4x4 matrix)
+        private Rect TransformBounds(Rect rect, Matrix4x4 matrix)
         {
-            target.GetLocalCorners(corners);
+            corners[0] = new Vector3(rect.xMin, rect.yMin);
+            corners[1] = new Vector3(rect.xMin, rect.yMax);
+            corners[2] = new Vector3(rect.xMax, rect.yMax);
+            corners[3] = new Vector3(rect.xMax, rect.yMin);
             Vector2 min = matrix.MultiplyPoint3x4(corners[0]), max = min;
-            for (int i=1; i<corners.Length; i++)
+            for (int i = 1; i < corners.Length; i++)
             {
                 Vector2 point = matrix.MultiplyPoint3x4(corners[i]);
                 min = Vector2.Min(min, point); max = Vector2.Max(max, point);
             }
-            return Rect.MinMaxRect(min.x,min.y,max.x,max.y);
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         private Rect Bounds(RectTransform target)

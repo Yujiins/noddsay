@@ -13,12 +13,26 @@ x-backend:
   - S15P31A206-134
   - S15P31A206-126
   - S15P31A206-201
+  - S15P31A206-215
+  - S15P31A206-216
+  - S15P31A206-217
+  - S15P31A206-221
   auth:
     tokenStorage: PostgreSQL SHA-256 digests of random opaque tokens; no Redis
     accessTtlDefault: PT15M
     absoluteSessionTtlDefault: P7D
     requestBodyMaxBytes: 16384
-    requestsPerIpPerMinuteDefault: 60
+    rateLimits:
+      policy: ../development/request-limits.md
+      authIpPerMinute: 600
+      webAuthSubjectPerMinute: 60
+      webReadSubjectPerMinute: 120
+      webReadIpPerMinute: 3000
+      webUnverifiedIpPerMinute: 120
+      loginFailuresPerEmailPerMinute: 10
+      subject: validated account UUID or DB-validated anonymous web session
+      window: single-process fixed minute; resets on restart
+    requestsPerIpPerMinuteDefault: 600
   framework: Spring Boot 4.1.2 (Spring MVC)
   java: 21
   database: PostgreSQL 18.6
@@ -28,8 +42,8 @@ x-backend:
     externalHttps: 443
 info:
   title: noddsay 로컬 4인 API
-  version: 0.8.0
-  description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적 요약만 서버와 통신한다. 방·경기 로그·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
+  version: 0.9.0
+  description: 한 계정·한 노트북의 4인 로컬 게임. 계정, 콘텐츠, 업적, 개발용 경기·아이템·충돌 로그 및 선택적 카메라 진단을 서버와 통신한다. 이전 온라인 방·경기·랭킹·사진 API는 종료되었다. 배포 여부는 MR/릴리스에서 별도로 확인한다.
 servers:
 - url: https://api.example.invalid/api/v1
   description: 문서용 자리표시자. 실제 배포 주소 아님.
@@ -45,7 +59,199 @@ tags:
 - name: Achievements
 - name: WebAuth
 - name: DesktopLaunch
+- name: CameraDiagnostics
+- name: GameplayLogs
 paths:
+  /users/me/gameplay-logs/{eventId}:
+    put:
+      operationId: submitGameplayLog
+      tags: [GameplayLogs]
+      summary: 개발용 로컬 경기 결과·아이템·충돌 로그 저장
+      description: 'JSON 최대 2MiB. 계정/경기 UUID별 불변 기록. 동일 내용 재전송은 200 duplicate, 변경 재전송은 409. 새 기록은 계정당 분당 60건. CSV는 개발자 DB 도구로 내보낸다. 자세한 계약은 gameplay-logs.md 참조.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameplayLog'
+      responses:
+        '200':
+          description: 최초 저장 또는 동일 내용 재전송
+          headers:
+            X-Request-Id:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [eventId, stored, duplicate]
+                properties:
+                  eventId: {type: string, format: uuid}
+                  stored: {type: boolean}
+                  duplicate: {type: boolean}
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /users/me/camera-logs/{eventId}:
+    put:
+      operationId: submitCameraLog
+      tags:
+      - CameraDiagnostics
+      summary: 경기 카메라 진단 요약 및 선택적 gzip 원본 저장
+      description: '로그인한 앱의 카메라 입력 경기마다 늘 수집(2026-11-06 변경, 끄기 설정 없음). 업적과 같은 eventId지만 수신 순서는 독립. 원본은 최초 수신 후 90일 이내 EC2 보관, 서버 반납 후 미보존. 요약만 먼저 보낸 뒤 원본 추가 가능. 재시도는 동일 gzip 바이트를 사용. 실제
+        지표 계산은 Unity, 조회는 SSH. 자세한 계약: camera-logs.md.'
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        example: 67df4934-f509-4e01-a6de-784bfc5aa310
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - summary
+              properties:
+                summary:
+                  $ref: '#/components/schemas/CameraLogSummary'
+                log:
+                  type: string
+                  format: binary
+                  description: 'gzip 최대 5MiB, 해제 최대 50MiB. #meta JSON(schema/eventId) + 규격 CSV 헤더. filename 무시.'
+              additionalProperties: false
+            encoding:
+              summary:
+                contentType: application/json
+              log:
+                contentType: application/gzip
+      responses:
+        '201':
+          description: 새 진단 저장
+          headers: &camera_id001
+            X-Request-Id: &camera_id002
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraLogReceipt'
+              example:
+                stored: true
+                duplicate: false
+                logStored: true
+        '200':
+          description: 동일 재시도 또는 누락 원본 추가
+          headers: *camera_id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraLogReceipt'
+              example:
+                stored: false
+                duplicate: true
+                logStored: true
+        '400':
+          description: 잘못된 multipart/요약/gzip 또는 eventId 불일치
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 인증 필요
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 사용 불가 계정
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'IDEMPOTENCY_CONFLICT: 같은 ID에 다른 요약 또는 gzip'
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: 'CAMERA_LOG_EXPIRED: 만료된 요약에 최초 원본 추가 불가'
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: PAYLOAD_TOO_LARGE 또는 CAMERA_LOG_EXPANSION_LIMIT
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: part 또는 요청의 Content-Type 오류
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 'CAMERA_LOG_RATE_LIMITED: 계정별 60초 창 10회'
+          headers:
+            X-Request-Id: *camera_id002
+            Retry-After:
+              schema:
+                type: integer
+                example: 60
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: CAMERA_STORAGE_FULL/CAMERA_STORAGE_UNAVAILABLE/SERVICE_UNAVAILABLE
+          headers:
+            X-Request-Id: *camera_id002
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /users/me/progress-events/{eventId}:
     put:
       operationId: submitProgressEvent
@@ -885,6 +1091,7 @@ paths:
       tags:
       - WebAuth
       summary: 웹 세션 확인 및 익명 CSRF 컨텍스트 발급
+      description: 인증 POST 한도와 별도로 검증된 계정·익명 세션당 120회/분, IP 전체 3000회/분 제한을 적용한다. 유효한 세션이 없으면 익명 DB 행 생성 전에 IP당 120회/분으로 제한한다. 같은 계정의 여러 브라우저는 개인 조회 한도를 공유한다.
       security: []
       responses:
         '200':
@@ -1017,7 +1224,7 @@ paths:
       operationId: requestPasswordReset
       tags: [WebAuth]
       summary: 비밀번호 재설정 인증번호 요청
-      description: 계정 종류와 관계없이 204로 요청을 접수한다. DB 큐 작업자가 활성 이메일 가입 계정에만 SMTP 발송한다. 인증번호는 요청부터 5분, 재요청은 60초 간격·주소당 시간당 5회. 접수는 이전 번호·증표를 무효화하며 제한으로 거절하면 보존한다. 계정 존재 여부에 관계없이 소진된 공통 하루 한도는 429 EMAIL_DAILY_LIMIT_REACHED이며 요청·검증 자체는 발송량을 차감하지 않는다. 접수 뒤 SMTP 실패·대기 중 한도 소진은 운영 로그로 확인하며 자동 재발송하지 않는다.
+      description: 활성 비밀번호 계정의 발송 대기열 등록에 성공하면 빈 202 Accepted를 반환한다. SMTP 발송·수신 완료를 보장하지 않는다. 이메일 검증·메일 설정 확인 후, 일일 한도·주소별 재발송 제한·요청 행 변경 전에 계정을 조회한다. 미가입은 404 PASSWORD_RESET_ACCOUNT_NOT_FOUND, 비활성은 403 ACCOUNT_DISABLED, 활성 Google 전용은 409 PASSWORD_RESET_GOOGLE_ONLY다. 비활성 검사를 먼저 하며 이 오류들은 기존 요청·주소별 횟수·일일 한도를 변경하지 않는다. 인증 IP 전체 600회/분과 검증된 계정·익명 세션별 60회/분 제한은 다른 인증 요청과 합산하며 오류에도 적용된다. 일반 웹 GET은 별도 조회 한도다. DB 작업자가 발송 직전 계정 상태를 재확인한다. 인증번호는 요청부터 5분, 재요청은 60초 간격·주소당 시간당 5회다. 접수는 이전 번호·증표를 무효화하며 제한으로 거절하면 보존한다. 발송 가능한 계정에 소진된 일일 한도는 429 EMAIL_DAILY_LIMIT_REACHED이며 실제 SMTP 시도만 발송량을 차감한다. 접수 뒤 SMTP 실패·대기 중 한도 소진은 운영 로그로 확인하며 자동 재발송하지 않는다.
       security: [{WebSessionCookie: []}]
       parameters:
       - {name: Origin, in: header, required: true, schema: {type: string}}
@@ -1034,15 +1241,48 @@ paths:
                 email: {type: string, format: email, maxLength: 254}
             example: {email: player@example.com}
       responses:
-        '204':
-          description: 요청 접수 완료. 가입 여부·실제 발송 여부를 노출하지 않는 빈 응답.
+        '202':
+          description: 활성 비밀번호 계정의 발송 대기열 등록 완료. 빈 본문이며 실제 발송·수신 완료를 의미하지 않는다.
           headers:
             X-Request-Id: {schema: {type: string}}
             Cache-Control: {schema: {type: string, example: no-store}}
         '400': {$ref: '#/components/responses/Error400'}
         '401': {$ref: '#/components/responses/Error401'}
-        '403': {$ref: '#/components/responses/Error403'}
-        '409': {$ref: '#/components/responses/Error409'}
+        '403':
+          description: ACCOUNT_DISABLED는 비활성 계정(비밀번호 유무와 무관). WEB_REQUEST_FORBIDDEN은 Origin·CSRF 오류. 오류 코드를 구분한다.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                disabled:
+                  value: {code: ACCOUNT_DISABLED, message: 사용할 수 없는 계정입니다., requestId: req-example-001, details: []}
+                forbidden:
+                  value: {code: WEB_REQUEST_FORBIDDEN, message: 요청 출처 또는 CSRF 토큰을 확인해주세요., requestId: req-example-001, details: []}
+        '404':
+          description: PASSWORD_RESET_ACCOUNT_NOT_FOUND. 가입되지 않은 이메일. 요청 행·발송 한도 불변.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {code: PASSWORD_RESET_ACCOUNT_NOT_FOUND, message: 가입되지 않은 이메일이에요. 회원가입 후 이용해주세요., requestId: req-example-001, details: []}
+        '409':
+          description: PASSWORD_RESET_GOOGLE_ONLY는 활성 Google 전용 계정. ALREADY_AUTHENTICATED는 로그인된 요청 세션. 오류 코드를 구분한다.
+          headers:
+            X-Request-Id: {schema: {type: string}}
+            Cache-Control: {schema: {type: string, example: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                googleOnly:
+                  value: {code: PASSWORD_RESET_GOOGLE_ONLY, message: Google로 가입한 계정이에요. Google로 로그인해주세요., requestId: req-example-001, details: []}
+                authenticated:
+                  value: {code: ALREADY_AUTHENTICATED, message: 이미 로그인되어 있습니다., requestId: req-example-001, details: []}
         '413': {$ref: '#/components/responses/Error413'}
         '415': {$ref: '#/components/responses/Error415'}
         '422': {$ref: '#/components/responses/Error422'}
@@ -1214,6 +1454,7 @@ paths:
       tags:
       - WebAuth
       summary: 이메일 웹 로그인 및 쿠키 회전
+      description: 인증 IP 전체 600회/분과 검증된 계정·익명 세션별 60회/분 한도를 적용한다. 입력 검증 후 정규화한 대상 이메일의 실패·진행 중 로그인 합계가 10회/분이면 429 RATE_LIMITED를 반환한다. 웹·네이티브·IP·세션을 바꿔도 대상 이메일의 실패 한도는 공유하며 성공은 이전 실패를 초기화하지 않는다. 일반 웹 GET은 인증 한도를 소모하지 않는다.
       security:
       - WebSessionCookie: []
       responses:
@@ -1659,6 +1900,7 @@ paths:
       tags:
       - DesktopLaunch
       summary: 자기 브라우저의 실행 상태와 확인 코드 조회
+      description: 인증 POST 한도와 별도로 검증된 계정·익명 세션당 120회/분, IP 전체 3000회/분 제한을 적용한다. 같은 계정의 여러 브라우저는 개인 조회 한도를 공유하지만 실행 요청 소유권은 해당 브라우저로 제한된다. 429에서는 Retry-After만큼 대기하고 완료·취소·만료 시 폴링을 종료한다.
       security:
       - WebSessionCookie: []
       responses:
@@ -2146,6 +2388,457 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    CameraStateSeconds:
+      type: object
+      required:
+      - forward
+      - backward
+      - none
+      properties:
+        forward:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        backward:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        none:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+      additionalProperties: true
+    CameraStateEntries:
+      type: object
+      required:
+      - forward
+      - backward
+      - none
+      properties:
+        forward:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        backward:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        none:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+      additionalProperties: true
+    CameraDeviceMetrics:
+      type: object
+      required:
+      - name
+      - width
+      - height
+      - fps
+      - frameCount
+      - cameraDownMs
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        width:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 16384
+        height:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 16384
+        fps:
+          type: number
+          minimum: 0
+          maximum: 1000
+        frameCount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        cameraDownMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 86400000
+      additionalProperties: true
+    CameraPerfMetrics:
+      type: object
+      required:
+      - inferMsAvg
+      - gameFpsAvg
+      properties:
+        inferMsAvg:
+          type: number
+          minimum: 0
+          maximum: 86400000
+        gameFpsAvg:
+          type: number
+          minimum: 0
+          maximum: 10000
+      additionalProperties: true
+    CameraSeatMetrics:
+      type: object
+      required:
+      - slot
+      - presentFrames
+      - presentRatio
+      - lostCount
+      - rowSeconds
+      - rowEntries
+      - forwardToBackwardFlips
+      - sustainedBackwardCount
+      properties:
+        slot:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4
+        presentFrames:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        presentRatio:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        lostCount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        rowSeconds:
+          $ref: '#/components/schemas/CameraStateSeconds'
+        rowEntries:
+          $ref: '#/components/schemas/CameraStateEntries'
+        forwardToBackwardFlips:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        sustainedBackwardCount:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+      additionalProperties: true
+    CameraRequestMetrics:
+      type: object
+      required:
+      - motion
+      - target
+      - targetId
+      - asked
+      - recognized
+      - timedOut
+      - cancelled
+      - trackingLostTimeouts
+      - medianMs
+      - p90Ms
+      properties:
+        motion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        target:
+          type: string
+          enum:
+          - slot
+          - team
+        targetId:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 4
+        asked:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        recognized:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        timedOut:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        cancelled:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        trackingLostTimeouts:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000
+        medianMs:
+          type: number
+          minimum: 0
+          maximum: 86400000
+          nullable: true
+        p90Ms:
+          type: number
+          minimum: 0
+          maximum: 86400000
+          nullable: true
+      additionalProperties: true
+      description: asked=recognized+timedOut+cancelled. 성공률 분모에서 cancelled 제외. trackingLostTimeouts<=timedOut. 성공 0건이면 medianMs/p90Ms는 null, 이외에는
+        0<=medianMs<=p90Ms<=durationMs. team targetId는 1~2.
+    CameraHighlightTeam:
+      type: object
+      required:
+      - team
+      - clipSeconds
+      - smileMoments
+      - smileSeconds
+      - peakSmileScore
+      properties:
+        team:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 2
+        clipSeconds:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        smileMoments:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 2147483647
+        smileSeconds:
+          type: number
+          minimum: 0
+          maximum: 86400.01
+        peakSmileScore:
+          type: number
+          minimum: 0
+          maximum: 2
+      additionalProperties: true
+    CameraLogSummary:
+      type: object
+      required:
+      - schema
+      - eventId
+      - clientVersion
+      - mapId
+      - mapVersion
+      - rulesVersion
+      - startedAt
+      - durationMs
+      - endReason
+      - camera
+      - perf
+      - seats
+      - requests
+      - highlight
+      properties:
+        schema:
+          type: integer
+          enum:
+          - 1
+        eventId:
+          type: string
+          format: uuid
+        clientVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        mapId:
+          type: string
+          minLength: 1
+          maxLength: 128
+        mapVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        rulesVersion:
+          type: string
+          minLength: 1
+          maxLength: 128
+        startedAt:
+          type: string
+          format: date-time
+        durationMs:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 86400000
+        endReason:
+          type: string
+          enum:
+          - completed
+          - aborted
+        camera:
+          $ref: '#/components/schemas/CameraDeviceMetrics'
+        perf:
+          $ref: '#/components/schemas/CameraPerfMetrics'
+        seats:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CameraSeatMetrics'
+        requests:
+          type: array
+          minItems: 0
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/CameraRequestMetrics'
+        highlight:
+          type: object
+          required:
+          - teams
+          properties:
+            teams:
+              type: array
+              minItems: 2
+              maxItems: 2
+              items:
+                $ref: '#/components/schemas/CameraHighlightTeam'
+          additionalProperties: true
+      additionalProperties: true
+      description: 경기 출발~종료/중단만 집계. 준비/튜토리얼/결과/일시정지 제외. unknown 필드는 JSONB 보존. 슬롯/팀/요청 대상 중복 금지. 자세한 측정·교차 필드 검증은 camera-logs.md 참고. UTF-8 JSON 최대
+        16384 bytes.
+      example:
+        schema: 1
+        eventId: 67df4934-f509-4e01-a6de-784bfc5aa310
+        clientVersion: 0.9.3
+        mapId: tropical-river
+        mapVersion: 1.0.0
+        rulesVersion: 1.0.0
+        startedAt: '2026-11-05T15:47:07+09:00'
+        durationMs: 420000
+        endReason: completed
+        camera:
+          name: HD Pro Webcam C920
+          width: 800
+          height: 448
+          fps: 29.6
+          frameCount: 12000
+          cameraDownMs: 1500
+        perf:
+          inferMsAvg: 21.4
+          gameFpsAvg: 47.0
+        seats:
+        - slot: 1
+          presentFrames: 11760
+          presentRatio: 0.98
+          lostCount: 3
+          rowSeconds:
+            forward: 155
+            backward: 3
+            none: 250
+          rowEntries:
+            forward: 12
+            backward: 3
+            none: 14
+          forwardToBackwardFlips: 2
+          sustainedBackwardCount: 1
+        - slot: 2
+          presentFrames: 12000
+          presentRatio: 1
+          lostCount: 0
+          rowSeconds:
+            forward: 160
+            backward: 0
+            none: 258.5
+          rowEntries:
+            forward: 10
+            backward: 0
+            none: 11
+          forwardToBackwardFlips: 0
+          sustainedBackwardCount: 0
+        - slot: 3
+          presentFrames: 11400
+          presentRatio: 0.95
+          lostCount: 4
+          rowSeconds:
+            forward: 150
+            backward: 5
+            none: 240
+          rowEntries:
+            forward: 13
+            backward: 2
+            none: 14
+          forwardToBackwardFlips: 1
+          sustainedBackwardCount: 1
+        - slot: 4
+          presentFrames: 11880
+          presentRatio: 0.99
+          lostCount: 1
+          rowSeconds:
+            forward: 170
+            backward: 0
+            none: 245
+          rowEntries:
+            forward: 14
+            backward: 0
+            none: 15
+          forwardToBackwardFlips: 0
+          sustainedBackwardCount: 0
+        requests:
+        - motion: BOW
+          target: slot
+          targetId: 1
+          asked: 12
+          recognized: 10
+          timedOut: 1
+          cancelled: 1
+          trackingLostTimeouts: 1
+          medianMs: 1900
+          p90Ms: 2600
+        - motion: EAGLE
+          target: team
+          targetId: 1
+          asked: 4
+          recognized: 0
+          timedOut: 3
+          cancelled: 1
+          trackingLostTimeouts: 1
+          medianMs: null
+          p90Ms: null
+        highlight:
+          teams:
+          - team: 1
+            clipSeconds: 9.8
+            smileMoments: 4
+            smileSeconds: 12.6
+            peakSmileScore: 1.7
+          - team: 2
+            clipSeconds: 6.9
+            smileMoments: 2
+            smileSeconds: 7.4
+            peakSmileScore: 1.2
+    CameraLogReceipt:
+      type: object
+      required:
+      - stored
+      - duplicate
+      - logStored
+      properties:
+        stored:
+          type: boolean
+        duplicate:
+          type: boolean
+        logStored:
+          type: boolean
+      additionalProperties: false
     ProgressReceipt:
       type: object
       additionalProperties: false
@@ -2169,6 +2862,80 @@ components:
           type: array
           items:
             type: string
+    GameplayLog:
+      type: object
+      additionalProperties: false
+      required: [schema, clientVersion, mapId, mapName, mapVersion, rulesVersion, startedAt, endedAt, inputMode, playDurationMs, pausedDurationMs, endReason, winnerTeam, rules, teams, itemEvents, collisionEvents]
+      properties:
+        schema: {type: integer, enum: [1]}
+        clientVersion: {type: string, minLength: 1, maxLength: 128}
+        mapId: {type: string, minLength: 1, maxLength: 128}
+        mapName: {type: string, minLength: 1, maxLength: 128}
+        mapVersion: {type: string, minLength: 1, maxLength: 128}
+        rulesVersion: {type: string, minLength: 1, maxLength: 128}
+        startedAt: {type: string, format: date-time}
+        endedAt: {type: string, format: date-time}
+        inputMode: {type: string, enum: [CAMERA, KEYBOARD, AUTOMATED_TEST]}
+        playDurationMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        pausedDurationMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        endReason: {type: string, enum: [COMPLETED, ABORTED, TIME_LIMIT, GRACE_TIMEOUT, INTERRUPTED]}
+        winnerTeam: {type: integer, nullable: true, minimum: 1, maximum: 2}
+        rules:
+          type: object
+          minProperties: 1
+          maxProperties: 64
+          description: 실제 플레이 당시 수치 스냅샷. 키는 영문자로 시작하는 영숫자/밑줄 64자 이내.
+          additionalProperties: {type: number, minimum: 0, maximum: 86400000}
+        teams:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [teamId, characterIds, completed, finishTimeMs, result]
+            properties:
+              teamId: {type: integer, minimum: 1, maximum: 2}
+              characterIds:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items: {type: string, nullable: true, minLength: 1, maxLength: 64}
+              completed: {type: boolean}
+              finishTimeMs: {type: integer, format: int64, nullable: true, minimum: 0, maximum: 86400000}
+              result: {type: string, enum: [WIN, LOSS, DRAW, DNF]}
+        itemEvents:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, relatedUseId, elapsedMs, actorTeam, targetTeam, itemId, itemName, eventType, effectType, effectDurationMs]
+            properties:
+              id: {type: string, format: uuid}
+              relatedUseId: {type: string, format: uuid, nullable: true}
+              elapsedMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+              actorTeam: {type: integer, minimum: 1, maximum: 2}
+              targetTeam: {type: integer, minimum: 1, maximum: 2}
+              itemId: {type: string, minLength: 1, maxLength: 128}
+              itemName: {type: string, minLength: 1, maxLength: 128}
+              eventType: {type: string, enum: [USE, COUNTER_SUCCESS, COUNTER_FAILED]}
+              effectType: {type: string, minLength: 1, maxLength: 128}
+              effectDurationMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        collisionEvents:
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, elapsedMs, teamId, category, targetCode, targetName]
+            properties:
+              id: {type: string, format: uuid}
+              elapsedMs: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+              teamId: {type: integer, minimum: 1, maximum: 2}
+              category: {type: string, enum: [OBSTACLE, TERRAIN]}
+              targetCode: {type: string, minLength: 1, maxLength: 128}
+              targetName: {type: string, minLength: 1, maxLength: 128}
     ProgressEvent:
       type: object
       additionalProperties: false

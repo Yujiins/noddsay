@@ -229,7 +229,7 @@ namespace Noddsay.UI.Flow.Screens
             if (s.pendingSide >= 0 && elapsed - s.pendingTime > syncWindow) { s.pendingSide = -1; Miss(team); }
             if (s.boostTimer > 0f) { s.boostTimer -= dt; if (s.boostTimer <= 0f) s.combo = 0; }
             if (s.slowTimer > 0f) s.slowTimer -= dt;
-            s.velocity = boat.Speed / 7.5f * maxSpeed; // 물결 애니메이션용 상대 속도
+            s.velocity = boat.Speed / 8f * maxSpeed; // 물결 애니메이션용 상대 속도
             s.progress = boat.Progress;
 
             int checkpoint = Mathf.FloorToInt(s.progress * 8f);

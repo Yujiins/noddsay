@@ -85,6 +85,25 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 
 캐릭터 선택 촬영 공간·우승 연출 RenderTexture 카메라는 각 컴포넌트(`NodleihiCharacterPreview`, `NodleihiVictoryStage`)가 수명을 관리하며 화면 비활성화 시 해제한다. 결과 사진은 메모리 이미지이며 다운로드 버튼을 누를 때만 `Application.persistentDataPath/NodleihiPhotos`에 PNG로 쓴다.
 
+## 캐릭터 선택 UI 에셋
+
+`Screens/02_Character.prefab`은 실제 Bootstrap → Frontend와 UI 작업 씬이 함께 참조하는 최종 캐릭터 선택 화면이다. 제품에서는 맵 선택의 씬 월드를 그대로 배경으로 사용하고, 독립 작업 씬에서는 같은 `MapSelectionWorld` 프리팹을 생성해 블러를 적용한다. `CharacterSelectionWorld`는 페이지가 보일 때만 배경 카메라·RenderTexture를 유지하고, 편집 모드에서는 같은 월드를 촬영한 `CharacterSelection/MapOverviewFallback.png`를 표시한다. 왼쪽 파란 기운·오른쪽 붉은 기운은 중앙으로 갈수록 빠지며 가운데 14%에는 적용하지 않는다. 번개는 수직에 가까운 대각선, 두꺼운 밝은 중심선·금빛 잔광·상하단 꺾임·네 개의 짧은 불꽃으로 표시한다. VS·반복 안내는 표시하지 않는다. 좌상단은 맵 선택과 같은 위치·서체로 작은 `캐릭터 선택`, 큰 `누구와 함께할까요?`를 표시한다. 중앙은 108×108 정사각 썸네일 2열×4행이며 하나의 중립적인 밝은 패널로 묶는다. 양쪽 플레이어와 팀 제목은 중앙 쪽으로 65px씩 모았다. 노란 타원 후광 대신 `CharacterPreview.shader`가 실제 모델 윤곽에 얇은 빛과 뒤 그림자를 합성한다. `CharacterPreviewEffects`는 폭 128px·미리보기 비율에 맞춘 RenderTexture 두 장을 재사용해 그림자를 부드럽게 만들고, 화면을 나갈 때 재질과 함께 해제한다. 모델 발 위치에는 부드러운 타원 그림자를 표시하며 플레이어 자리의 클릭 배경은 모든 상태에서 투명하다. 빈 자리에는 머리·몸통·팔다리를 부드러운 거리장 합집합으로 이어 관절이 자연스러운 2등신 실루엣을 표시한다. 주요 동작은 Hyper Casual UI yellow, 보조 동작은 맵 선택과 같은 `PackButtonCream` 머티리얼, 비활성 버튼은 전용 회색 재질을 사용한다.
+
+`noddsay > UI > Apply Character Hyper Casual UI`는 기존 캐릭터·3D 미리보기·버튼 연결을 유지하며 `CharacterSelectionLayout`의 배치를 적용한다. 수동 배치 후에는 이 메뉴가 위치를 기본값으로 다시 맞추므로 프리팹에서 직접 편집한다. 전체 화면 생성 도구도 같은 설정을 호출한다. 카드·버튼의 hover/press는 `MapButtonFeedback`, 1P~4P 줄무늬 토큰과 0.38초 낙하·착지는 `CharacterPlayerToken`, 세션 상태 연결은 `CharacterSelectionPresentation`이 담당한다. 64×64 토큰은 **썸네일 정중앙에만** 표시하고 입력을 가리지 않는다. 1P~4P 글자는 폰트의 줄 높이가 아닌 실제 글자 메시 경계의 중심으로 정렬한다.
+
+썸네일을 한 번 누르면 현재 빈 자리에 바로 배정하고 다음 플레이어로 넘어간다. 선택된 썸네일을 다시 누르면 해당 자리와 캐릭터 ID를 비우고, 다음 선택은 비워진 자리에 들어간다. 플레이어 자리를 누른 뒤 다른 썸네일을 고르면 즉시 교체한다. 별도의 `선택 완료` 버튼은 표시하지 않으며 중앙 목록 아래에는 `랜덤`만 둔다. 배정된 썸네일의 초상화·그라데이션 배경은 `SelectedThumbnail.mat`으로 흑백 처리하고 토큰은 컬러를 유지한다. 해제·교체한 이전 카드는 즉시 컬러로 복원된다. 네 명 모두 선택해야 우하단 맵 선택하기가 활성화되며, 하나라도 해제하면 다시 잠긴다. 네 자리가 찼을 때는 선택된 썸네일을 해제하거나 플레이어 자리를 먼저 눌러 교체할 수 있다. 랜덤은 서로 다른 네 캐릭터를 한 번에 배정한다. 처음으로는 좌하단에 둔다.
+
+팀 위의 `TEAM 1`, `TEAM 2` 옆에는 게임의 크림색 버튼과 맞춘 둥근 배지·통통한 연필 `CharacterTeamEditIcon`을 표시한다. 배지의 시각적 지름과 세로 중심은 팀명 글자 메시의 실제 높이·중심에 맞추며 클릭 영역은 36px로 유지한다. `CharacterTeamHeader`의 입력창에서 팀명을 바꿀 수 있으며 Enter·포커스 이동으로 반영하고 Escape로 취소한다. 빈 이름은 기본 팀명으로 돌아간다. 최대 12자의 이름은 `MatchSession`이 소유하므로 맵 왕복·재선택·결과 화면에서도 유지된다. 실제 캐릭터 이름은 카탈로그의 아론·오키·폴리·트리티·페피·포돈·피기·헤미를 사용한다.
+
+`noddsay > Character Selection > Open UI workspace`는 빌드에 포함되지 않는 `Scenes/Sandbox/Sandbox_CharacterSelection_UI.unity`를 연다. 같은 `NodleihiUIRoot`와 캐릭터 페이지 프리팹을 참조하는 별도 편집·실행 씬이며, Play하면 캐릭터 선택부터 시작한다. 캐릭터 페이지를 Prefab Mode로 열어 편집하면 제품 Frontend에도 반영된다. 기존 Frontend를 복사하거나 제품 Canvas를 추가하지 않는다.
+
+현재 썸네일은 사용자 제공 일러스트를 바탕으로 built-in imagegen에서 투명 배경을 정리한 `CharacterSelection/ConceptFacesClean.png`를 사용한다. `CharacterSelectionConcepts`가 각 머리의 개별 영역을 Sprite로 나누어 이웃 캐릭터의 귀 등이 섞이지 않게 한다. `CharacterSelectionLayout`은 비율을 유지한 122px 초상화를 마스크 없이 배치해 모자·귀·머리카락이 108px 정사각 카드 밖으로 조금 나오게 한다. `CharacterThumbnailGradient`가 카드별 고유 색을 밝은 상단에서 짙은 하단으로 연결하며 확정 시 그라데이션까지 흑백으로 바뀐다. 원본 참고 화면은 `ConceptRoster.png`, 생성 프롬프트와 방식은 로컬 `Artifacts/Character150/portrait-cleanup-generation.md`에 기록했다. 기존 모델 촬영 메뉴와 `Portraits/Face01~08.png`는 대안 에셋으로 남긴다. 배경 재질은 `CharacterSelection/Backdrop.mat`이며 `CharacterSelectionBackdrop.blurRadius`로 블러, `_SceneBrightness`로 밝기, `_AuraStrength`·`_Blue`·`_Red`로 양끝 기운을 조정한다. 3D 모델·텍스트·썸네일에는 블러가 적용되지 않는다.
+
+3D 미리보기는 240×265 영역에 같은 높이 비율(.88)과 발 기준선(.035)을 사용해 넓은 캐릭터도 작아지거나 떠 보이지 않게 한다. 선택하면 약 .7초 동안 360도 회전한 뒤 원래 방향으로 정착하며 드래그하면 회전을 중단한다. 넓은 미리보기의 입력은 해당 플레이어 자리 안으로 제한한다. 3D 미리보기와 얼굴 촬영은 같은 `CharacterStudio.shader`를 사용한다. 원본 노멀맵(.65 강도)을 유지하고, 보조광과 환경광을 보완해 이전보다 부드러운 명암으로 표면 디테일을 살린다. 맵 조명·환경광·후처리의 영향을 받지 않는다. 선택 화면에서만 복제한 재질을 쓰며 원본 게임 캐릭터 재질은 수정하지 않는다. 화면을 나가면 미리보기 재질과 RenderTexture를 해제한다. 포돈은 팔을 내린 자세에서 UV 경계의 서로 다른 뼈 가중치 때문에 틈이 벌어져, `CharacterSelectionSkinning`이 같은 위치 정점의 가중치를 맞춘 `Char06PreviewSkin.asset`을 선택용 모델에 연결한다. 정점 위치·UV·노멀·삼각형·바인드 포즈와 원본 FBX/경기용 모델은 유지한다. 생성 중 임시로 켠 Read/Write와 Humanoid 임포트 설정은 원본 메타 바이트로 복원한다.
+
+150 작업에서 Frontend Play로 순차 4인 선택, 중복 방지, 재선택, 랜덤 배치, 맵 버튼 활성화, 맵 왕복 시 선택 유지, 타이틀 복귀를 검증했다. 레이아웃 변경 후에는 토큰 소유자·낙하/착지·실제 렌더 메시·중복 제거·복귀 시 애니메이션 재실행 방지, 8개 카드의 GraphicRaycaster 클릭 영역, 초기화 시 토큰 숨김도 확인했다. 실행 화면과 결과는 로컬 `Artifacts/Character150/`에 저장한다.
+
+맵 선택하기는 `NodleihiFlow.CharacterTransition`에서 1.02초 동안 연결한다. 캐릭터 UI는 처음 .30초에 사라지고, .72초 동안 배경 블러·팀 색·번개가 원래 3D 영상으로 풀린다. 마지막 영상은 다운샘플 블러가 아닌 원본 카메라 RenderTexture를 사용한다. `CharacterSelectionWorld.TransferTo`가 같은 월드·카메라·RenderTexture의 소유권을 `MapSelectionPresentation`에 넘겨 중간 검은 화면이나 카메라 리셋을 피한다. 이어 .30초 동안 맵 UI와 기존 좌측 내비게이션 블러가 나타난다. 전환 중에는 선택·배경 조작을 막고 unscaled time을 사용하며, 다른 페이지로 이동하거나 Flow가 비활성화되면 알파·입력 상태를 복원한다. 페이지 전환은 먼저 이전 페이지를 끈 다음 새 페이지를 켜므로 맵에서 캐릭터로 돌아올 때도 같은 씬 월드의 카메라가 정상적으로 유지된다.
 ## 경기 순위 HUD 편집
 
 `Screens/06_Race.prefab`의 `Rank0`, `Rank1`은 배경 없이 숫자와 작은 영문 접미사만 표시한다.
@@ -120,7 +139,7 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
   전체 검사와 같은 준비·자동 출발·첫 입력/HUD 검사를 실행하고 전 코스 주행 전에 끝낸다.
   별도 보고서 `Artifacts/Frontend195/preparation-smoke.txt`를 사용한다. 최신 인트로 `05b07ab` 병합 후 148개가 통과했다.
 
-- `noddsay > Product > Wire Stage Root (open stage scene)`: 저장된 입력 rig·뗏목·카메라로 `RaceStageRoot`/`RaceSession` 참조를 갱신한다(`Setup Vision Race`도 호출). `Bake Frontend Controls`: 계정 없는 시작·설정 컨트롤을 프리팹에 저장. `Set Build Scenes`: Bootstrap·Frontend·Stage01_River.
+- `noddsay > Product > Wire Stage Root (open stage scene)`: 저장된 입력 rig·뗏목·카메라로 `RaceStageRoot`/`RaceSession` 참조를 갱신한다(`Setup Vision Race`도 호출). `Bake Frontend Controls`: 계정 없는 시작·설정 컨트롤을 프리팹에 저장. `Set Build Scenes`: Bootstrap·Frontend·Stage01_River와 `StageCatalog`에 등록된 맵(Stage02_Desert 등).
 - `noddsay > Product > Run Frontend Flow Smoke (Bootstrap)` (파일 자동화 `flow-smoke`, 결과 `flow-report`): Bootstrap에서 Play를 시작해 계정 없이 시작 → 4인 선택 → 맵 → 튜토리얼 4단계(가짜 소스→라우터) → 카메라 확인 → 카운트다운 중 인식 소실 취소 → 실제 입력 경로로 전 코스 자동 주행(통나무 숙이기 요청 응답, 걸림 SOS 응답, 악어 잡힘 중 좌석별 `CrocClap` 요청 응답과 노 젓기 억제 확인) → 결과 → 다시하기 ×3 → 선택으로를 검사한다. 악어 검사는 두 팀 각각의 잡힘·탈출, 잡힌 동안의 위치 고정, 한 팀 탈출이 다른 팀 잡힘을 풀지 않음, 공유 악어 한 마리, HUD 잡힘 알림, 다시하기 후 숨김·초기화를 본다. 리스너 하나·경기 카메라 둘·EventSystem 하나·웹캠 소유자 하나·재로드 후 인벤토리/상자 초기화를 확인한다. 보고서는 `Artifacts/Frontend195/flow-smoke.txt`.
 - 순수 C#: `dotnet run --project tests/MotionSignal/MotionSignal.Tests.csproj -c Release`(라우터·가짜 소스·`RaceOutcome`·악어 규칙 및 실제 카메라 판정의 합성 관절 회귀 검사).
 - 기존 도구: `Review Vision Race`, `Use Camera Module / Use Keyboard Fake`, 수면 부스터·아이템 검사는 `Stage01_River`를 열고 그대로 쓴다. 경기 씬 저장 기본 입력은 키보드이며 제품 로드 시 `AppBootstrap.inputMode`에 따라 소스를 바꾼다.

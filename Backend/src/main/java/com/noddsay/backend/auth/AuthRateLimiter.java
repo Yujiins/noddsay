@@ -14,13 +14,13 @@ public class AuthRateLimiter {
     private static final int MAX_KEYS = 10_000;
     private record Window(long minute, int count) {}
 
-    public AuthRateLimiter(Clock clock, @Value("${app.auth.requests-per-minute:60}") int limit) {
+    public AuthRateLimiter(Clock clock, @Value("${app.auth.requests-per-minute:600}") int limit) {
         if (limit < 1) throw new IllegalArgumentException("Auth request limit must be positive");
         this.clock = clock;
         this.limit = limit;
     }
 
-    // Single-process protection for the MVP; never trust client-supplied forwarding headers.
+    // Bounded, single-process fixed windows. Callers supply a trusted IP or a server-validated subject.
     public synchronized boolean allow(String remoteAddress) {
         long minute = clock.instant().getEpochSecond() / 60;
         var window = windows.get(remoteAddress);

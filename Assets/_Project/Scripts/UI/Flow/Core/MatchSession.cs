@@ -24,6 +24,22 @@ namespace Noddsay.UI.Flow
         public readonly int[] picks = { -1, -1, -1, -1 };
         public string mapId = "river";
         public string mapName = "강";
+        public const int TeamNameLimit = 12;
+        private readonly string[] teamNames = { "TEAM 1", "TEAM 2" };
+
+        public string GetTeamName(int team) => teamNames[Mathf.Clamp(team, 0, TeamCount - 1)];
+        public void SetTeamName(int team, string value)
+        {
+            if (team < 0 || team >= TeamCount) return;
+            var clean = new System.Text.StringBuilder();
+            foreach (char c in value ?? "")
+            {
+                if (char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_') clean.Append(c);
+                if (clean.Length == TeamNameLimit) break;
+            }
+            string name = clean.ToString().Trim();
+            teamNames[team] = name.Length == 0 ? "TEAM " + (team + 1) : name;
+        }
 
         /// <summary>팀별 완주 시간(초). -1이면 완주 못 함.</summary>
         public readonly float[] finishTimes = { -1f, -1f };

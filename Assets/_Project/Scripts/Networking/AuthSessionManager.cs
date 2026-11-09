@@ -48,16 +48,24 @@ namespace Noddsay.Networking
             }
             finally { gate.Release(); }
         }
+        // Raised once per explicit logout with the user id that signed out (any thread). Per-account local data
+        // such as the camera diagnostics queue is deleted here; token loss or expiry does not raise it.
+        public event Action<string> SignedOut;
         public async Task LogoutAsync(CancellationToken ct = default)
         {
             await gate.WaitAsync(ct).ConfigureAwait(false);
+            string user = null;
             try
             {
-                string refresh; lock (sync) refresh = current?.refreshToken;
+                string refresh; lock (sync) { refresh = current?.refreshToken; user = current?.user?.userId; }
                 Clear();
                 if (refresh != null) await auth.LogoutAsync(refresh, ct).ConfigureAwait(false);
             }
-            finally { gate.Release(); }
+            finally
+            {
+                gate.Release();
+                if (user != null) try { SignedOut?.Invoke(user); } catch (Exception) { }
+            }
         }
         public Task<User> GetMeAsync(CancellationToken ct = default) => SendAsync<User>("GET", "/users/me", cancellation: ct);
 
@@ -91,17 +99,55 @@ namespace Noddsay.Networking
             }
             finally { gate.Release(); }
         }
+
+        // Website 게임 시작 handoff (DesktopLaunchClient). The session changes only when the exchange succeeds, so an
+        // approval that is still pending (409) leaves the current state as it was.
+        internal async Task<User> ExchangeDesktopLaunchAsync(string path, string verifier, CancellationToken ct)
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var session = await api.SendAsync<AuthSession>("POST", path, new DesktopExchangeRequest { codeVerifier = verifier }, cancellation: ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                Clear(); Set(session); return CurrentUser;
+            }
+            finally { gate.Release(); }
+        }
         public async Task<T> SendAsync<T>(string method, string path, object body = null, string idempotencyKey = null,
             string raceToken = null, CancellationToken cancellation = default)
         {
-            string access; long version;
-            lock (sync) { access = current?.accessToken; version = identityVersion; }
-            if (access == null) throw Required();
+            if (CurrentAccess(out _) == null) throw Required();
             // Preserve the exact request values across an authentication retry.
             object snapshot = body == null ? null : JToken.FromObject(body);
+            return await SendAuthorizedAsync((access, ct) => api.SendAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, ct), cancellation).ConfigureAwait(false);
+        }
+
+        // Caller-built body (camera diagnostics multipart). content() must build a fresh body for every attempt.
+        public Task<T> SendContentAsync<T>(string method, string path, Func<System.Net.Http.HttpContent> content, CancellationToken cancellation = default)
+            => SendAuthorizedAsync((access, ct) => api.SendContentAsync<T>(method, path, content, access, cancellation: ct), cancellation);
+
+        // Capture the owner and bearer atomically: a queued play must never use another account's token.
+        public Task<T> SendForUserAsync<T>(string userId,string method,string path,object body,CancellationToken cancellation=default)
+        {
+            lock(sync)
+            {
+                if(current?.user?.userId!=userId) throw Required();
+                return SendAsync<T>(method,path,body,cancellation:cancellation);
+            }
+        }
+
+        private string CurrentAccess(out long version)
+        {
+            lock (sync) { version = identityVersion; return current?.accessToken; }
+        }
+
+        private async Task<T> SendAuthorizedAsync<T>(Func<string, CancellationToken, Task<T>> send, CancellationToken cancellation)
+        {
+            string access = CurrentAccess(out long version);
+            if (access == null) throw Required();
             try
             {
-                return await SendBoundAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, version, cancellation).ConfigureAwait(false);
+                return await SendBoundAsync(send, access, version, cancellation).ConfigureAwait(false);
             }
             catch (ApiException e) when (e.StatusCode == 401 && e.Error?.code == "ACCESS_TOKEN_EXPIRED")
             {
@@ -122,14 +168,14 @@ namespace Noddsay.Networking
                     access = current.accessToken;
                 }
                 finally { gate.Release(); }
-                return await SendBoundAsync<T>(method, path, snapshot, access, idempotencyKey, raceToken, version, cancellation).ConfigureAwait(false);
+                return await SendBoundAsync(send, access, version, cancellation).ConfigureAwait(false);
             }
         }
-        private async Task<T> SendBoundAsync<T>(string method, string path, object body, string access, string key, string raceToken, long version, CancellationToken ct)
+        private async Task<T> SendBoundAsync<T>(Func<string, CancellationToken, Task<T>> send, string access, long version, CancellationToken ct)
         {
             try
             {
-                var result = await api.SendAsync<T>(method, path, body, access, key, raceToken, ct).ConfigureAwait(false);
+                var result = await send(access, ct).ConfigureAwait(false);
                 CheckIdentity(version); return result;
             }
             catch (ApiException e) when ((e.StatusCode == 401 && e.Error?.code != "ACCESS_TOKEN_EXPIRED") || e.Error?.code == "ACCOUNT_DISABLED")

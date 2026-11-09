@@ -46,7 +46,14 @@ namespace Noddsay.Networking
             http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false });
             http.Timeout = TimeSpan.FromSeconds(30);
         }
-        public async Task<T> SendAsync<T>(string method, string path, object body = null, string accessToken = null,
+        public Task<T> SendAsync<T>(string method, string path, object body = null, string accessToken = null,
+            string idempotencyKey = null, string raceToken = null, CancellationToken cancellation = default)
+            => SendContentAsync<T>(method, path,
+                body == null ? null : () => new StringContent(JsonConvert.SerializeObject(body, JsonSettings), Encoding.UTF8, "application/json"),
+                accessToken, idempotencyKey, raceToken, cancellation);
+
+        // Same as SendAsync with a caller-built body (e.g. multipart upload). content() is called once per request.
+        public async Task<T> SendContentAsync<T>(string method, string path, Func<HttpContent> content, string accessToken = null,
             string idempotencyKey = null, string raceToken = null, CancellationToken cancellation = default)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -60,7 +67,7 @@ namespace Noddsay.Networking
                 if (accessToken != null) request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 if (idempotencyKey != null) request.Headers.Add("Idempotency-Key", Guid.Parse(idempotencyKey).ToString());
                 if (raceToken != null) request.Headers.Add("X-Race-Token", raceToken);
-                if (body != null) request.Content = new StringContent(JsonConvert.SerializeObject(body, JsonSettings), Encoding.UTF8, "application/json");
+                if (content != null) request.Content = content();
                 using (var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation).ConfigureAwait(false))
                 {
                     if ((int)response.StatusCode == 204) return default;

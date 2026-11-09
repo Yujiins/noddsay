@@ -22,6 +22,26 @@ static class Program
         checks += await GoogleAuthChecks.Run();
         checks += await Local4ApiChecks.Run();
         checks += await ProgressQueueChecks.Run();
+        checks += await DesktopLaunchChecks.Run();
+        string immutableLog="{\"startedAt\":\"2026-11-06T08:14:17.5103201+00:00\",\"endedAt\":\"2026-11-06T04:14:19.5168872-04:00\"}";
+        Check(GameplayLogJson.Parse(immutableLog).ToString(Formatting.None)==immutableLog,"disk retry preserves timestamp strings and offsets exactly");
+        int ownerRequests=0;
+        using(var api=new ApiClient("https://api.example/api/v1",new Fake((request,ct)=>
+        {
+            if(request.RequestUri.AbsolutePath.EndsWith("/login"))return Task.FromResult(Json(Session("owner")));
+            ownerRequests++;
+            Check(request.Headers.Authorization.Parameter=="accessowner","owner-bound log uses captured account token");
+            return Task.FromResult(Json(new {stored=true}));
+        })))
+        {
+            var auth=new AuthSessionManager(api,new MemoryRefreshTokenStore());
+            await auth.LoginAsync(new LoginRequest());
+            try { await auth.SendForUserAsync<object>("other","PUT","/users/me/gameplay-logs/test",new {});throw new Exception("wrong owner sent"); }
+            catch(ApiException e) when(e.StatusCode==401) { checks++; }
+            Check(ownerRequests==0,"wrong owner never reaches HTTP transport");
+            await auth.SendForUserAsync<object>("u","PUT","/users/me/gameplay-logs/test",new {});
+            Check(ownerRequests==1,"matching owner sends once");
+        }
         Check(AccountInput.Password(new string('a',12)) && AccountInput.Password(new string(' ',12)),"server password policy has no invented composition rule");
         Check(!AccountInput.Password(new string('a',11)) && !AccountInput.Password(new string('a',129)),"password length boundaries");
         Check(AccountInput.Password(string.Concat(System.Linq.Enumerable.Repeat("😀",12))) && !AccountInput.Password("\ud800"),"password counts codepoints and rejects malformed surrogate");

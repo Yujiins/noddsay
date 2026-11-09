@@ -4,19 +4,21 @@ using System.Collections.Generic;
 namespace Noddsay.Motion
 {
     /// <summary>Deterministic substitute for unfinished inference, shared by FakeMotionSource and tests.</summary>
-    public sealed class ManualMotionSource : IMotionSource
+    public sealed class ManualMotionSource : IMotionSource, ITeamEscapeSource
     {
         private readonly Func<long> captureClock;
         private readonly TrackingState[] tracking = { TrackingState.Lost, TrackingState.Lost, TrackingState.Lost, TrackingState.Lost };
         private readonly Dictionary<int, MotionRequest> requests = new Dictionary<int, MotionRequest>();
         private readonly Dictionary<int, Dictionary<MotionCode, int>> teamGestureProgress = new Dictionary<int, Dictionary<MotionCode, int>>();
         private readonly RowState[] rows = new RowState[4];
+        private readonly long[] escapeSeenAt = { long.MinValue, long.MinValue, long.MinValue, long.MinValue };
         private long sequence;
         public RoundState Round { get; private set; } = RoundState.Ready;
         public event Action<StrokeEvent> StrokeDetected;
         public event Action<RowStateEvent> RowStateChanged;
         public event Action<GestureEvent> GestureDetected;
         public event Action<TrackingEvent> TrackingChanged;
+        public event Action<Team> TeamEscapeDetected;
         public MotionStatus Status { get { int n = 0; foreach (var t in tracking) if (t == TrackingState.Tracked) n++; return new MotionStatus(0, n, 0); } }
         public ManualMotionSource(Func<long> captureClock) { this.captureClock = captureClock ?? throw new ArgumentNullException(nameof(captureClock)); }
         public TrackingState GetTracking(int slot) => slot >= 1 && slot <= 4 ? tracking[slot - 1] : TrackingState.Lost;
@@ -27,6 +29,7 @@ namespace Noddsay.Motion
             if (state != TrackingState.Tracked)
             {
                 Row(slot, RowState.None);
+                escapeSeenAt[slot - 1] = long.MinValue;
                 foreach (var r in requests.Values)
                     if (r.playerSlot == 0 && (slot - 1) / 2 == (int)r.team) teamGestureProgress.Remove(r.requestId);
             }
@@ -63,6 +66,7 @@ namespace Noddsay.Motion
             if (state == RoundState.Start) return;
             requests.Clear();
             teamGestureProgress.Clear();
+            for (int i = 0; i < escapeSeenAt.Length; i++) escapeSeenAt[i] = long.MinValue;
             for (int slot = 1; slot <= 4; slot++) Row(slot, RowState.None);
         }
         public void DetectFirstRequestedGesture()
@@ -103,6 +107,8 @@ namespace Noddsay.Motion
                 || !Enum.IsDefined(typeof(MotionCode), motionCode)) return 0;
             int completed = 0;
             Team team = (Team)((playerSlot - 1) / 2);
+            // An X that a pending request accepts (the sphinx quiz answer) answers that request, not the standing team escape.
+            bool requestedX = motionCode == MotionCode.EscapeX && RequestedCode(playerSlot, MotionCode.EscapeX) == MotionCode.EscapeX;
             // Gesture callbacks can cancel requests; iterate a snapshot and recheck each ID.
             foreach (var request in new List<MotionRequest>(requests.Values))
             {
@@ -131,7 +137,24 @@ namespace Noddsay.Motion
                     confidence01 = 1, capturedAtMs = captureClock(), sequence = ++sequence
                 });
             }
+            if (motionCode == MotionCode.EscapeX && !requestedX && StandingEscape(playerSlot)) completed++;
             return completed;
+        }
+
+        /// <summary>
+        /// Escape X without a request (S15P31A206-220): both rowers of a team within TeamEscape.WindowMs raise
+        /// TeamEscapeDetected once; each X counts toward one team escape only.
+        /// </summary>
+        private bool StandingEscape(int playerSlot)
+        {
+            long now = captureClock();
+            int partner = playerSlot % 2 == 1 ? playerSlot + 1 : playerSlot - 1;
+            escapeSeenAt[playerSlot - 1] = now;
+            if (GetTracking(partner) != TrackingState.Tracked || escapeSeenAt[partner - 1] == long.MinValue
+                || now - escapeSeenAt[partner - 1] > TeamEscape.WindowMs) return false;
+            escapeSeenAt[playerSlot - 1] = escapeSeenAt[partner - 1] = long.MinValue;
+            TeamEscapeDetected?.Invoke((Team)((playerSlot - 1) / 2));
+            return true;
         }
     }
 }

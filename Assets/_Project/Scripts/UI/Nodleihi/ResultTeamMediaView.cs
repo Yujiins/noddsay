@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Noddsay.Motion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -16,16 +17,16 @@ namespace Noddsay.Nodleihi.UI
         public TMP_Text page, empty;
         public Button previous, next, save;
         private readonly List<Memory> memories = new List<Memory>();
-        private Texture2D playback;
-        private int index, frame = -1, generation;
-        private double started;
+        private CameraMotionSource cameraSource;
+        private HighlightPlayer player;
+        private int index, generation;
         private bool saving;
         public int Count => memories.Count;
         public int SelectedIndex => index;
         public event Action<string> Saved;
         private sealed class Memory
         {
-            public SmileClip clip;
+            public bool highlight;
             public Texture2D photo;
         }
         private void Awake()
@@ -34,34 +35,44 @@ namespace Noddsay.Nodleihi.UI
             next.onClick.AddListener(() => Select(index + 1));
             save.onClick.AddListener(Save);
         }
-        public void Populate(IReadOnlyList<SmileClip> clips, IReadOnlyList<Texture2D> photos, IReadOnlyList<int> photoTeams)
+        public void Populate(CameraMotionSource source, IReadOnlyList<Texture2D> photos, IReadOnlyList<int> photoTeams)
         {
             Clear();
-            if (clips != null) foreach (var clip in clips)
-                if (clip.TeamIndex == teamIndex) memories.Add(new Memory { clip = clip });
-            for (int i = 0; i < photos.Count; i++)
-                if (photoTeams[i] == teamIndex) memories.Add(new Memory { photo = photos[i] });
+            cameraSource = source;
+            // The shared camera owns recording, team crop/mirroring, replay textures and MP4 encoding.
+            player = cameraSource ? cameraSource.PlayHighlight(teamIndex) : null;
+            if (player && player.Texture) memories.Add(new Memory { highlight = true });
+            if (photos != null && photoTeams != null)
+                for (int i = 0; i < Mathf.Min(photos.Count, photoTeams.Count); i++)
+                    if (photoTeams[i] == teamIndex && photos[i]) memories.Add(new Memory { photo = photos[i] });
             Select(0);
         }
         public void Select(int value)
         {
-            ReleaseTexture(); index = Mathf.Clamp(value, 0, Mathf.Max(0, Count - 1));
+            index = Mathf.Clamp(value, 0, Mathf.Max(0, Count - 1));
             picture.gameObject.SetActive(Count > 0); empty.gameObject.SetActive(Count == 0);
             if (Count > 0)
             {
                 var item = memories[index];
-                if (item.clip != null)
+                if (item.highlight)
                 {
-                    playback = new Texture2D(item.clip.Width, item.clip.Height, TextureFormat.RGBA32, false) { name = "Team " + (teamIndex + 1) + " memory replay" };
-                    picture.texture = playback; started = Time.realtimeSinceStartupAsDouble; Update();
+                    if (!player || !player.IsPlaying) player = cameraSource ? cameraSource.PlayHighlight(teamIndex) : null;
+                    if (!player || !player.Texture)
+                    {
+                        // The source may have reset since the result opened. Keep photographs usable.
+                        ReleasePlayer(); memories.RemoveAt(index); Select(index); return;
+                    }
+                    picture.texture = player.Texture;
                 }
-                else picture.texture = item.photo;
+                else { ReleasePlayer(); picture.texture = item.photo; }
                 Fit(picture.texture);
             }
+            else ReleasePlayer();
             RefreshControls();
         }
         private void Fit(Texture texture)
         {
+            if (!texture || !picture || !picture.transform.parent) return;
             var bounds = ((RectTransform)picture.transform.parent).rect.size;
             float aspect = texture.width / (float)Mathf.Max(1, texture.height);
             picture.rectTransform.sizeDelta = new Vector2(Mathf.Min(bounds.x, bounds.y * aspect), Mathf.Min(bounds.y, bounds.x / aspect));
@@ -75,12 +86,11 @@ namespace Noddsay.Nodleihi.UI
         }
         private void Update()
         {
-            if (!playback || index >= Count) return;
-            var clip = memories[index].clip;
-            int current = (int)((Time.realtimeSinceStartupAsDouble - started) * clip.FramesPerSecond) % clip.Frames.Length;
-            if (current == frame) return;
-            frame = current; playback.SetPixels32(clip.Frames[current]); playback.Apply(false, false);
+            if (!player || index >= Count || !memories[index].highlight) return;
+            // Resolution changes can replace the source's RenderTexture between clips.
+            if (picture.texture != player.Texture) { picture.texture = player.Texture; Fit(picture.texture); }
         }
+        private void OnRectTransformDimensionsChange() { if (picture) Fit(picture.texture); }
         private async void Save() => await SaveAsync(Path.Combine(Application.persistentDataPath, "NodleihiMemories"));
         public async Task<string> SaveAsync(string directory)
         {
@@ -89,10 +99,21 @@ namespace Noddsay.Nodleihi.UI
             saving = true; RefreshControls();
             try
             {
-                Directory.CreateDirectory(directory);
-                string path = Path.Combine(directory, "team" + (teamIndex + 1) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + (item.clip != null ? ".gif" : ".png"));
-                if (item.clip != null) await Task.Run(() => AnimatedGifWriter.Write(path, item.clip));
-                else { var bytes = item.photo.EncodeToPNG(); await Task.Run(() => File.WriteAllBytes(path, bytes)); }
+                string path;
+                if (item.highlight)
+                {
+                    var completion = new TaskCompletionSource<string>();
+                    if (cameraSource) cameraSource.SaveHighlight(teamIndex, saved => completion.TrySetResult(saved));
+                    else completion.TrySetResult(null);
+                    path = await completion.Task;
+                    if (string.IsNullOrEmpty(path)) throw new IOException(HighlightSaver.LastError ?? "하이라이트를 저장하지 못했어요.");
+                }
+                else
+                {
+                    Directory.CreateDirectory(directory);
+                    path = Path.Combine(directory, "team" + (teamIndex + 1) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".png");
+                    var bytes = item.photo.EncodeToPNG(); await Task.Run(() => File.WriteAllBytes(path, bytes));
+                }
                 if (this && version == generation) Saved?.Invoke((teamIndex + 1) + "팀 추억을 저장했어요: " + path);
                 return path;
             }
@@ -106,13 +127,19 @@ namespace Noddsay.Nodleihi.UI
         }
         public void Clear()
         {
-            generation++; saving = false; ReleaseTexture(); memories.Clear(); index = 0;
+            generation++; saving = false; ReleasePlayer(); cameraSource = null; memories.Clear(); index = 0;
             if (picture) picture.gameObject.SetActive(false);
             if (empty) empty.gameObject.SetActive(true);
             if (page) RefreshControls();
         }
-        private void ReleaseTexture() { if (picture) picture.texture = null; if (playback) Destroy(playback); playback = null; frame = -1; }
-        private void OnDisable() { generation++; saving = false; ReleaseTexture(); }
-        private void OnDestroy() => ReleaseTexture();
+        private void ReleasePlayer()
+        {
+            if (picture) picture.texture = null;
+            // Stop only this album's player. The other team must keep playing.
+            if (player) player.Stop();
+            player = null;
+        }
+        private void OnDisable() => Clear();
+        private void OnDestroy() => ReleasePlayer();
     }
 }

@@ -33,6 +33,8 @@ namespace Noddsay.Gameplay
         [Header("Finish reaction")]
         [SerializeField,Tooltip("Orbit toward the smiling rowers after this boat finishes, while its opponents may still be racing.")]
         private bool showFinishReaction=true;
+        [SerializeField, Tooltip("Optional landmark to frame on approach and briefly after crossing the river finish.")]
+        private Transform finishLandmark;
         [SerializeField, Min(0f)] private float splashShakeAmplitude = 0.45f;
         [SerializeField, Min(0.05f)] private float splashShakeSeconds = 0.55f;
         private Quaternion heading;
@@ -40,6 +42,7 @@ namespace Noddsay.Gameplay
         private KeyboardRowingBoat boat;
         private Camera lens;
         private float baseFieldOfView, fieldOfViewBoost;
+        private float firstFinishedFrame = -1f;
         private readonly RaycastHit[] hits = new RaycastHit[24];
 
         public Transform Target { get => target; set { target = value; boat = value != null ? value.GetComponent<KeyboardRowingBoat>() : null; } }
@@ -57,10 +60,11 @@ namespace Noddsay.Gameplay
         {
             if (target == null) return;
             boat = target.GetComponent<KeyboardRowingBoat>();
-            heading = Quaternion.Euler(0f, target.eulerAngles.y+(showFinishReaction&&boat!=null&&boat.HasFinished?180f:0f), 0f);
+            bool reaction = FinishReactionActive();
+            heading = Quaternion.Euler(0f, target.eulerAngles.y + (reaction ? 180f : 0f), 0f);
             lastTargetPosition = target.position;
             transform.position = DesiredPosition(false);
-            Aim(false);
+            Aim(false, reaction);
         }
 
         private void LateUpdate()
@@ -69,7 +73,8 @@ namespace Noddsay.Gameplay
             if (Vector3.Distance(lastTargetPosition, target.position) > 12f) { Snap(); return; }
             bool airborne = boat != null && boat.IsAirborne;
             float blend = 1f - Mathf.Exp(-(airborne ? airborneSmoothing : smoothing) * Time.deltaTime);
-            float yaw=target.eulerAngles.y+(showFinishReaction&&boat!=null&&boat.HasFinished?180f:0f);
+            bool reaction = FinishReactionActive();
+            float yaw = target.eulerAngles.y + (reaction ? 180f : 0f);
             heading = Quaternion.Slerp(heading, Quaternion.Euler(0f,yaw,0f), blend);
             Vector3 desired = DesiredPosition(airborne);
             Vector3 position = Vector3.Lerp(transform.position, desired, blend);
@@ -79,7 +84,7 @@ namespace Noddsay.Gameplay
             position.y = Mathf.Lerp(transform.position.y, desired.y, desired.y >= transform.position.y || airborne ? blend : descent);
             transform.position = position + Shake();
             lastTargetPosition = target.position;
-            Aim(airborne);
+            Aim(airborne, reaction);
             if (lens != null)
             {
                 bool fallingFast = airborne && boat.Body.linearVelocity.y < -4f;
@@ -122,7 +127,9 @@ namespace Noddsay.Gameplay
             Vector3 origin = target.position + Vector3.up * 2.5f;
             Vector3 ray = desired - origin;
             float length = ray.magnitude;
-            int count = Physics.SphereCastNonAlloc(origin, 0.3f, ray.normalized, hits, length, ~0,
+            var view = GetComponent<Camera>();
+            int mask = view != null ? view.cullingMask : ~0;
+            int count = Physics.SphereCastNonAlloc(origin, 0.3f, ray.normalized, hits, length, mask,
                 QueryTriggerInteraction.Ignore);
             float nearest = length;
             for (int i = 0; i < count; i++)
@@ -130,9 +137,21 @@ namespace Noddsay.Gameplay
             return origin + ray.normalized * nearest;
         }
 
-        private void Aim(bool airborne)
+        private bool FinishReactionActive()
         {
-            if(showFinishReaction&&boat!=null&&boat.HasFinished)
+            if (boat == null || !boat.HasFinished)
+            {
+                firstFinishedFrame = -1f;
+                return false;
+            }
+            if (!showFinishReaction || !finishLandmark) return showFinishReaction;
+            if (firstFinishedFrame < 0f) firstFinishedFrame = Time.unscaledTime;
+            return Time.unscaledTime - firstFinishedFrame >= 1.25f;
+        }
+
+        private void Aim(bool airborne, bool reaction)
+        {
+            if (reaction)
             {
                 transform.rotation=Quaternion.LookRotation(target.position+Vector3.up*1.5f-transform.position,Vector3.up);
                 return;
@@ -145,7 +164,15 @@ namespace Noddsay.Gameplay
                 if (velocity.sqrMagnitude > 1f) lead = velocity.normalized * 2.5f;
             }
             Vector3 aim = target.position + Vector3.up * 0.8f + lead;
-            transform.rotation = Quaternion.LookRotation(aim - transform.position, Vector3.up);
+            Quaternion rotation = Quaternion.LookRotation(aim - transform.position, Vector3.up);
+            if (finishLandmark && boat != null && !airborne)
+            {
+                float remaining = TropicalRiverCourse.Checkpoints[^1].Distance - boat.RouteDistance;
+                float blend = Mathf.SmoothStep(1f, 0f, Mathf.Clamp01(remaining / 18f));
+                Quaternion landmarkView = Quaternion.LookRotation(finishLandmark.position - transform.position, Vector3.up);
+                rotation = Quaternion.Slerp(rotation, landmarkView, blend);
+            }
+            transform.rotation = rotation;
         }
     }
 }

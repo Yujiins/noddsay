@@ -15,4 +15,20 @@ namespace Noddsay.Motion
         void Cancel(int requestId);
         void SetRound(RoundState state);
     }
+
+    /// <summary>
+    /// Optional addition to v0.1 (S15P31A206-220): the escape X needs no request. Raised once, on Unity's main thread,
+    /// when both rowers of a team show X within <see cref="WindowMs"/> during the Start round. A seat whose pending
+    /// request accepts X (the sphinx quiz answer) gives its X to that request instead.
+    /// </summary>
+    public interface ITeamEscapeSource
+    {
+        event Action<Team> TeamEscapeDetected;
+    }
+
+    public static class TeamEscape
+    {
+        /// <summary>Both rowers' X must fall within this many milliseconds of each other.</summary>
+        public const long WindowMs = 2000;
+    }
 }

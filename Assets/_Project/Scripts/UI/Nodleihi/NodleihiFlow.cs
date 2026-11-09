@@ -69,14 +69,18 @@ namespace Noddsay.Nodleihi
         private int editingPlayer = -1;
         private float noticeUntil;
         private bool countdown, stageReady, contentLoaded, contentLoading;
+        public bool IsStartCountdown => countdown;
         private string contentError;
         private Coroutine stageLoad;
         private CancellationTokenSource pageLifetime;
         public static readonly string[] MotionCodes = { "ROW", "ESCAPE_X", "BOW", "CROC_CLAP" };
-        private static readonly MotionCode?[] StepMotions = { null, MotionCode.EscapeX, MotionCode.Bow, MotionCode.CrocClap };
         private static readonly string[] MotionNames = { "노 젓기", "X 표시", "숙이기", "악어 동작" };
         private static readonly string[] MotionHints = { "왼쪽 자리는 왼쪽 노, 오른쪽 자리는 오른쪽 노를 저어요", "두 팔을 가슴 앞에서 교차해 주세요", "상체를 낮춰 장애물 아래로 지나가요", "두 팔을 악어 입처럼 벌렸다 모아주세요" };
-        private const int TutorialWindowMs = 20000, ReadyWindowMs = 15000;
+        // Sphinx-quiz stages show this step in place of the last (crocodile) one.
+        public const string SphinxStepName = "TutorialStepSphinx";
+        private const string SphinxMotionName = "스핑크스 동작";
+        private const string SphinxMotionHint = "스핑크스를 만나면 두 사람이 같은 답을 O·X 동작으로 보여 줘요";
+        private const int ReadyWindowMs = 15000;
         private readonly List<Action> unbind = new List<Action>();
         private readonly Dictionary<(NodleihiPage, Type, string), Component> uiCache = new Dictionary<(NodleihiPage, Type, string), Component>();
         private readonly Dictionary<(NodleihiPage, string), TMP_Text> labelCache = new Dictionary<(NodleihiPage, string), TMP_Text>();
@@ -93,29 +97,49 @@ namespace Noddsay.Nodleihi
             EnsureOptionsControls(optionsPanel);
             Wire();
         }
-        private void Start() => Navigate(startPage);
+        private void Start()
+        {
+            Navigate(startPage);
+            if (startPage == NodleihiPage.Title) GetComponent<NodleihiOpeningVideo>()?.Play();
+        }
 
         private void Wire()
         {
+            if (frontendSettings)
+            {
+                frontendSettings.TutorialRequested += OpenSettingsTutorial;
+                frontendSettings.HomeRequested += OpenSettingsHome;
+                unbind.Add(() =>
+                {
+                    if (!frontendSettings) return;
+                    frontendSettings.TutorialRequested -= OpenSettingsTutorial;
+                    frontendSettings.HomeRequested -= OpenSettingsHome;
+                });
+            }
             Bind(NodleihiPage.Title, "Start", () => Navigate(NodleihiPage.Character));
-            Bind(NodleihiPage.Title, "Ranking", () => Notify("랭킹 화면은 아직 연결되지 않았어요."));
-            for (int i = 0; i < 8; i++) { int c = i; Bind(NodleihiPage.Character, "Card" + i, () => PreviewCharacter(c)); }
+            for (int i = 0; i < 8; i++) { int c = i; Bind(NodleihiPage.Character, "Card" + i, () => SelectCharacter(c)); }
             for (int i = 0; i < 4; i++)
             {
                 int p = i;
                 Bind(NodleihiPage.Character, "Slot" + p, () => EditCharacter(p));
-                Bind(NodleihiPage.Tutorial, "Mark" + p, () => DevPerform(p));
                 Bind(NodleihiPage.Camera, "Ready" + p, () => DevPerform(p));
             }
-            Bind(NodleihiPage.Character, "Confirm", ConfirmCharacter);
             Bind(NodleihiPage.Character, "Random", RandomizeCharacters);
-            Bind(NodleihiPage.Character, "Map", () => { if (!contentLoaded) LoadContent(); else if (Session.Count == 4) Navigate(NodleihiPage.Map); });
+            Bind(NodleihiPage.Character, "Map", BeginCharacterMapNavigation);
             Bind(NodleihiPage.Character, "Back", () => Navigate(NodleihiPage.Title));
             Bind(NodleihiPage.Map, "Back", () => Navigate(NodleihiPage.Character));
             WireMapPresentation();
             Bind(NodleihiPage.Map, "Begin", PrepareMatch);
-            Bind(NodleihiPage.Tutorial, "Previous", () => { if (Session.tutorialStep == 0) Navigate(NodleihiPage.Map); else { Session.tutorialStep--; EnterTutorial(); } });
-            Bind(NodleihiPage.Tutorial, "Next", NextTutorial);
+            tutorialPresentation.PreviousRequested += PreviousTutorial;
+            tutorialPresentation.NextRequested += NextTutorial;
+            tutorialPresentation.SkipRequested += SkipTutorial;
+            unbind.Add(() =>
+            {
+                if (!tutorialPresentation) return;
+                tutorialPresentation.PreviousRequested -= PreviousTutorial;
+                tutorialPresentation.NextRequested -= NextTutorial;
+                tutorialPresentation.SkipRequested -= SkipTutorial;
+            });
             Bind(NodleihiPage.Camera, "Back", () => Navigate(NodleihiPage.Tutorial));
             Bind(NodleihiPage.Camera, "CheckPractice", DevConfirmAll);
             Bind(NodleihiPage.Camera, "StartRace", StartCountdown);
@@ -137,6 +161,8 @@ namespace Noddsay.Nodleihi
                 if (b.name == "Practice") b.onClick.AddListener(ToggleInputMode);
             }
         }
+        private void OpenSettingsTutorial() { Session.tutorialStep = 0; Navigate(NodleihiPage.Tutorial); }
+        private void OpenSettingsHome() => Navigate(NodleihiPage.Title);
         private void Bind(NodleihiPage p, string name, Action action)
         {
             var button = TryFind<Button>(p, name);
@@ -192,6 +218,7 @@ namespace Noddsay.Nodleihi
 
         public void Navigate(NodleihiPage target)
         {
+            if (!characterMapNavigation) CancelCharacterMapTransition();
             // Preserve serialized page indices while making old login links safe.
             if (target == NodleihiPage.Login) target = NodleihiPage.Character;
             editingPlayer = -1;
@@ -203,10 +230,10 @@ namespace Noddsay.Nodleihi
             if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
-            var video = pages[(int)NodleihiPage.Tutorial].GetComponentInChildren<VideoPlayer>(true); if (video) video.Stop();
+            if (Current == NodleihiPage.Tutorial) StopTutorialVideo();
             if (Current == NodleihiPage.Result && target != Current) ClearPhotos();
             Current = target; PreviewPage(target);
-            bool keepsStage = target == NodleihiPage.Tutorial || target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;
+            bool keepsStage = target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;
             if (!keepsStage && river && (river.IsLoaded || river.IsLoading)) ReleaseStage();
             switch (target)
             {
@@ -269,43 +296,46 @@ namespace Noddsay.Nodleihi
             return IsOffline ? characters[c].characterId : Service.FindCharacter(characters[c].assetKey)?.characterId;
         }
         private void CommitPicks() { for (int p = 0; p < 4; p++) Match.characterIds[p] = Session.picks[p] >= 0 ? CharacterIdOf(Session.picks[p]) : null; }
-        public void PreviewCharacter(int character)
+        public void SelectCharacter(int character)
         {
-            if (!contentLoaded || !Available(character)) return;
-            if (editingPlayer >= 0)
+            if (characterMapTransition || !contentLoaded || !Available(character)) return;
+            int owner = Session.Owner(character);
+            if (owner >= 0)
             {
-                if (!Session.Replace(editingPlayer, character)) return;
-                editingPlayer = -1;
-                Session.preview = Session.turn >= 0 ? FirstFree() : character;
-                CommitPicks(); RefreshCharacters();
-                return;
+                // The same thumbnail toggles its assigned player back to an empty seat.
+                Session.Repick(owner);
+                editingPlayer = owner;
             }
-            if (Session.turn < 0 || Session.Owner(character) >= 0) return;
-            Session.preview = character; RefreshCharacters();
-        }
-        private int FirstFree() { for (int c = 0; c < 8; c++) if (Session.Owner(c) < 0 && Available(c)) return c; return Session.preview; }
-        public void ConfirmCharacter()
-        {
-            if (editingPlayer >= 0 || !contentLoaded || !Available(Session.preview)) return;
-            if (!Session.Select(Session.preview)) return;
-            if (Session.turn >= 0) Session.preview = FirstFree();
+            else
+            {
+                int player = editingPlayer >= 0 ? editingPlayer : Session.turn;
+                if (!Session.Replace(player, character)) return;
+                GameAudio.Play("CharacterSelect");
+                editingPlayer = -1;
+            }
             CommitPicks(); RefreshCharacters();
         }
+        public int CharacterPreviewForPlayer(int player) => Session.picks[player];
         public void EditCharacter(int player)
         {
+            if (characterMapTransition) return;
             if (player < 0 || player >= 4 || !contentLoaded) return;
             editingPlayer = player;
-            Session.preview = Session.picks[player] >= 0 ? Session.picks[player] : FirstFree();
             RefreshCharacters();
         }
         public void RandomizeCharacters()
         {
+            if (characterMapTransition) return;
             if (!contentLoaded) return;
             if (!Session.Randomize(Available)) { Notify("선택할 수 있는 캐릭터가 네 명보다 적어요."); return; }
+            GameAudio.Play("CharacterSelect");
             editingPlayer = -1; CommitPicks(); RefreshCharacters();
+            foreach (var model in pages[(int)NodleihiPage.Character].GetComponentsInChildren<NodleihiCharacterPreview>())
+                model.ReplayReveal();
         }
         private void RefreshCharacters()
         {
+            var presentation = pages[(int)NodleihiPage.Character].GetComponent<CharacterSelectionPresentation>();
             string turnText = !contentLoaded ? (contentError ?? "캐릭터·맵·업적을 불러오는 중…") : editingPlayer >= 0 ? (editingPlayer + 1) + "P 변경" : Session.turn < 0 ? "완료!" : (Session.turn + 1) + "P 차례";
             Set(NodleihiPage.Character, "Turn", turnText);
             var badge = Find<Noddsay.StartScreen.RoundedPanel>(NodleihiPage.Character, "TurnBadge");
@@ -314,28 +344,37 @@ namespace Noddsay.Nodleihi
             {
                 var b = Find<Button>(NodleihiPage.Character, "Card" + c); int owner = Session.Owner(c);
                 bool available = contentLoaded && Available(c);
-                b.interactable = available && (editingPlayer >= 0 ? owner < 0 || owner == editingPlayer : owner < 0 && Session.turn >= 0);
+                b.interactable = available && (owner >= 0 || editingPlayer >= 0 || Session.turn >= 0);
                 var text = b.transform.Find("Owner").GetComponent<TMP_Text>();
                 text.text = owner >= 0 ? (owner + 1) + "P 선택함" : contentLoaded && !available ? LockReason(c) : "";
-                text.color = NodleihiUi.Hex("B32626");
-                var face = b.transform.Find("Face").GetComponent<Graphic>(); face.color = c == Session.preview && (Session.turn >= 0 || editingPlayer >= 0) ? NodleihiUi.Cyan : NodleihiUi.Cream;
+                var feedback = b.GetComponent<MapSelection.MapButtonFeedback>();
+                bool previewing = editingPlayer >= 0 && owner == editingPlayer;
+                text.color = feedback ? NodleihiUi.Navy : NodleihiUi.Hex("B32626");
+                var ownerBacking = b.transform.Find("Owner backing");
+                if (ownerBacking) ownerBacking.gameObject.SetActive(!presentation && owner >= 0);
+                if (feedback) feedback.SetSelected(previewing);
+                else b.transform.Find("Face").GetComponent<Graphic>().color = previewing ? NodleihiUi.Cyan : NodleihiUi.Cream;
             }
             for (int p = 0; p < 4; p++)
             {
                 var slot = Find<Button>(NodleihiPage.Character, "Slot" + p);
-                int c = Session.picks[p] >= 0 ? Session.picks[p] : p == Session.turn ? Session.preview : -1;
+                int c = CharacterPreviewForPlayer(p);
                 var model = slot.GetComponentInChildren<NodleihiCharacterPreview>(true);
                 model.Show(c >= 0 && c < characters.Length ? characters[c] : null);
-                slot.transform.Find("State").GetComponent<TMP_Text>().text = p == editingPlayer ? "바꿀 캐릭터 선택" : Session.picks[p] >= 0 ? "클릭해서 변경" : p == Session.turn ? "미리보기" : "눌러서 선택하기";
-                var slotFace = slot.transform.Find("Face").GetComponent<Noddsay.StartScreen.RoundedPanel>();
-                slotFace.color = slotFace.bottomColor = p == editingPlayer ? NodleihiUi.Cyan : NodleihiUi.Cream; slotFace.SetVerticesDirty();
+                slot.transform.Find("State").GetComponent<TMP_Text>().text = p == editingPlayer ? "다른 캐릭터를 골라 주세요" : Session.picks[p] >= 0 ? "클릭해서 변경" : "썸네일에서 골라 주세요";
+                var feedback = slot.GetComponent<MapSelection.MapButtonFeedback>();
+                if (feedback) feedback.SetSelected(p == editingPlayer || editingPlayer < 0 && p == Session.turn);
+                else
+                {
+                    var slotFace = slot.transform.Find("Face").GetComponent<Noddsay.StartScreen.RoundedPanel>();
+                    slotFace.color = slotFace.bottomColor = p == editingPlayer ? NodleihiUi.Cyan : NodleihiUi.Cream; slotFace.SetVerticesDirty();
+                }
             }
             var map = Find<Button>(NodleihiPage.Character, "Map");
             map.interactable = contentLoaded ? Session.Count == 4 : !contentLoading;
-            Set(NodleihiPage.Character, "Map/Label", !contentLoaded ? (contentLoading ? "불러오는 중…" : "다시 불러오기") : Session.Count == 4 ? "맵 선택하기" : $"맵 선택하기 ({Session.Count}/4명 선택)");
-            Find<Button>(NodleihiPage.Character, "Confirm").interactable = contentLoaded && editingPlayer < 0 && Session.turn >= 0 && Session.Owner(Session.preview) < 0 && Available(Session.preview);
-            Set(NodleihiPage.Character, "Confirm/Label", editingPlayer >= 0 ? "캐릭터를 눌러 변경" : "선택 완료");
+            Set(NodleihiPage.Character, "Map/Label", !contentLoaded ? (contentLoading ? "불러오는 중…" : "다시 불러오기") : "맵 선택하기");
             var hint = TryFind<RectTransform>(NodleihiPage.Character, "PreviewHint"); if (hint) hint.gameObject.SetActive(false);
+            if (presentation) presentation.Refresh(this, editingPlayer);
         }
 
         // ---------------------------------------------------------------- map
@@ -393,24 +432,29 @@ namespace Noddsay.Nodleihi
         // ---------------------------------------------------------------- shared
         private void Update()
         {
+            if (GetComponent<NodleihiOpeningVideo>() is { IsPlaying: true }) return;
+            TickCharacterMapTransition(Time.unscaledDeltaTime);
             if (notification && Time.unscaledTime > noticeUntil) notification.text = "";
             if (Current == NodleihiPage.Tutorial) UpdateTutorial();
             if (Current == NodleihiPage.Camera) UpdateCameraCheck();
             if (Current == NodleihiPage.Race) UpdateRace();
 
             UpdateLiveCameraViews();
-            var kb = Keyboard.current; if (kb == null) return;
+            var kb = Keyboard.current; if (kb == null || characterMapTransition) return;
             var selected = UnityEngine.EventSystems.EventSystem.current ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
             if (selected && selected.GetComponent<TMP_InputField>()) return;
             if (kb.escapeKey.wasPressedThisFrame && frontendSettings) frontendSettings.Toggle();
         }
         private void OnEnable()
         {
+            if (Service != null && Current == NodleihiPage.Result) ShowTeamMemories();
             if (stageReady && Current == NodleihiPage.Camera)
             { autoStartAttempted = false; BeginCameraIntro(); }
         }
         private void OnDisable()
         {
+            CancelCharacterMapTransition();
+            ClearTeamMemories();
             CancelCountdown();
             CancelResultTransition();
             if (raceIntro) raceIntro.Release();

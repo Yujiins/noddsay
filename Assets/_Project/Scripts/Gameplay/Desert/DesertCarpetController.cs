@@ -33,13 +33,13 @@ namespace Noddsay.Desert
         [Tooltip("Figure-eight only: sideways start slot in metres (+ = right), so a second carpet can start beside this one.")]
         public float startLane;
         [Header("Rowing controls (same defaults as KeyboardRowingBoat)")]
-        [SerializeField, Min(0f)] private float strokeSpeed = 0.95f;
+        [SerializeField, Min(0f)] private float strokeSpeed = 1.9f; // 0.95 → 1.9 on 2026-11-06 (S15P31A206-224), same as the river raft
         [SerializeField, Min(0f)] private float backstrokeSpeed = 0.7f;
-        [SerializeField, Min(0.1f)] private float maximumSpeed = 7.5f;
+        [SerializeField, Min(0.1f)] private float maximumSpeed = 8f; // 7.5 → 8 on 2026-11-08 (S15P31A206-226), same as the river raft
         [SerializeField, Min(0.1f)] private float maximumReverseSpeed = 3f;
         [SerializeField, Min(0.05f)] private float strokeCooldown = 0.22f;
         [SerializeField, Min(0f)] private float strokeTurnDegrees = 24f;
-        [SerializeField, Min(0f)] private float forwardDrag = 0.55f;
+        [SerializeField, Min(0f)] private float forwardDrag = 0.35f; // 0.55 → 0.35 on 2026-11-08 (S15P31A206-226): steady rowing reaches top speed, same as the river raft
         [SerializeField, Min(0f)] private float restingDeceleration = 0.3f;
         [SerializeField, Min(0f)] private float turnDrag = 2.5f;
         [Header("Paddle stroke: reach to the catch, drive back, lift out, recover")]
@@ -82,6 +82,11 @@ namespace Noddsay.Desert
         private readonly Collider[] overlaps = new Collider[128];
         private BoxCollider hull;
         private const float CollisionSkin = 0.04f;
+        // Pond measure of the sand rim's outer line. Inside the 1.1 rim where Obstacle lets the shoulders and dunes pass,
+        // with room for the hull's half width; the ground there stays under 0.45 m above the water.
+        private const float ShoreRim = 1.08f;
+        // Pond measure where the sand starts dipping toward the water (DesertGroundedOasisBuilder.BasinHeight).
+        private const float PondBasin = 1.4f;
         private Font font;
         private GUIStyle label, title;
         private ParticleSystem[] sandTrails;
@@ -90,6 +95,7 @@ namespace Noddsay.Desert
 
         private void Awake()
         {
+            AllCarpets.Add(this);
             raceBoat = GetComponent<KeyboardRowingBoat>();
             body = GetComponent<Rigidbody>();
             hull = GetComponent<BoxCollider>();
@@ -152,11 +158,61 @@ namespace Noddsay.Desert
             Move();
         }
 
-        public void Step(float boostSpeed, bool stopped)
+        public void Step(float boostSpeed, bool stopped, bool followRoute)
         {
             if (stopped) { Speed = turnVelocity = 0; return; }
             if (boostSpeed > 0) Speed = boostSpeed;
+            if (followRoute && figureEight) SteerAlongLoop();
             Move();
+        }
+
+        /// <summary>Wings route following: look-ahead along the loop, lane kept this far inside the road edge, heading turn rate.</summary>
+        private const float WingsLookAhead = 8f, WingsEdgeMargin = 3.5f, WingsTurnDegreesPerSecond = 270f;
+        /// <summary>Passing another carpet on wings: look this far ahead (and this far behind, while alongside); lane gap between centres.</summary>
+        private const float WingsAvoidAhead = 15f, WingsAvoidBehind = 5f, WingsPassClearance = 5.6f;
+        private static readonly System.Collections.Generic.List<DesertCarpetController> AllCarpets = new System.Collections.Generic.List<DesertCarpetController>();
+
+        /// <summary>
+        /// A carpet ahead (or alongside) in the aimed lane is passed beside it, on the side nearer the current lane, when the road leaves
+        /// room; otherwise the lane is kept and the flight meets it. Distances are along the loop, so the other branch at the figure-eight
+        /// crossing is never mistaken for a carpet ahead.
+        /// </summary>
+        private float WingsPassingLane(float distance, float lane, float half)
+        {
+            float length = DesertLoopCourse.Length;
+            foreach (var other in AllCarpets)
+            {
+                if (other == this || other == null || !other.figureEight || !other.gameObject.activeInHierarchy) continue;
+                DesertLoopCourse.Project(other.body.position, other.loopSample, out float theirs, out Vector3 theirCenter);
+                float gap = Mathf.Repeat(theirs - distance + length * .5f, length) - length * .5f;
+                if (gap < -WingsAvoidBehind || gap > WingsAvoidAhead) continue;
+                float offset = Vector3.Dot(other.body.position - theirCenter, DesertLoopCourse.Right(theirs));
+                if (Mathf.Abs(offset - lane) >= WingsPassClearance) continue;
+                float left = offset - WingsPassClearance, right = offset + WingsPassClearance;
+                bool leftFits = left >= -half, rightFits = right <= half;
+                if (leftFits && (!rightFits || lane - left <= right - lane)) lane = left;
+                else if (rightFits) lane = right;
+            }
+            return lane;
+        }
+
+        /// <summary>
+        /// Wings: turns the heading towards the point <see cref="WingsLookAhead"/> metres down the loop on the current lane (clamped clear
+        /// of the road edge), so a flight follows the route whatever the heading was. Strokes do not steer meanwhile.
+        /// </summary>
+        private void SteerAlongLoop()
+        {
+            DesertLoopCourse.Project(body.position, loopSample, out float distance, out Vector3 center);
+            float half = Mathf.Max(0f, DesertLoopCourse.Width(distance) - WingsEdgeMargin);
+            float lane = Mathf.Clamp(Vector3.Dot(body.position - center, DesertLoopCourse.Right(distance)), -half, half);
+            lane = WingsPassingLane(distance, lane, half);
+            float ahead = distance + WingsLookAhead;
+            Vector3 target = DesertLoopCourse.At(ahead) + DesertLoopCourse.Right(ahead) * lane;
+            Vector3 flat = Vector3.ProjectOnPlane(target - body.position, Vector3.up);
+            if (flat.sqrMagnitude < 1e-4f) return;
+            float routeYaw = Mathf.Atan2(flat.x, flat.z) * Mathf.Rad2Deg;
+            yaw = Mathf.MoveTowardsAngle(yaw, routeYaw, WingsTurnDegreesPerSecond * Time.fixedDeltaTime);
+            turnVelocity = 0;
         }
 
         private void Move()
@@ -183,6 +239,7 @@ namespace Noddsay.Desert
                 next.x = center + Mathf.Sign(offset) * (DesertCourse.HalfWidth - 2.5f);
                 Speed *= 0.65f;
                 BoundaryHits++;
+                GameplayLogRecorder.Touch(raceBoat,null,"TERRAIN","desert-course-boundary");
             }
             next.y = DesertCourse.Ground(next.x, next.z) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
             next = MoveSafely(next, Quaternion.Euler(Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
@@ -201,14 +258,35 @@ namespace Noddsay.Desert
             Vector3 right = DesertLoopCourse.Right(distance);
             float offset = Vector3.Dot(next - center, right);
             float limit = DesertLoopCourse.Width(distance) - 2.5f;
-            if (Mathf.Abs(offset) > limit)
+            bool nearWater = Mathf.Abs(body.position.y - DesertOasisSurface.WaterLevel) < 4f;
+            float pondMeasure = DesertOasisSurface.PondMeasure(next);
+            bool onWater = nearWater && pondMeasure <= 1f;
+            // The low sand rim around the water is open too, so cutting the bend into the pond is not pinned on the lane
+            // edge just short of the water. Off the lane the carpet is held on the rim's outer line instead.
+            bool onShore = nearWater && pondMeasure <= ShoreRim;
+            if (!onShore && Mathf.Abs(offset) > limit)
             {
-                next = center + right * Mathf.Sign(offset) * limit;
-                Speed *= 0.65f;
+                // Take back only the part of the move past the edge. Snapping to centre + right * limit also dropped the
+                // along-course part wherever the sampled centre line bends, which slid a carpet on the inside of a bend backwards.
+                Vector3 roadEdge = next - right * (offset - Mathf.Sign(offset) * limit);
+                if (nearWater && DesertOasisSurface.PondMeasure(body.position) <= 1.1f)
+                {
+                    Vector3 shoreEdge = DesertOasisSurface.PondCenter
+                        + (next - DesertOasisSurface.PondCenter) * (ShoreRim / pondMeasure);
+                    if (Vector3.ProjectOnPlane(shoreEdge - next, Vector3.up).sqrMagnitude
+                        < Vector3.ProjectOnPlane(roadEdge - next, Vector3.up).sqrMagnitude)
+                        roadEdge = shoreEdge;
+                }
+                next = roadEdge;
+                // Where the sand dips into the pond the edge only guides the carpet, so cutting the bend slides on into the water.
+                if (!(nearWater && DesertOasisSurface.PondMeasure(body.position) <= PondBasin)) Speed *= 0.65f;
                 BoundaryHits++;
+                GameplayLogRecorder.Touch(raceBoat,null,"TERRAIN",onShore?"desert-shore-boundary":"desert-course-boundary");
             }
-            next.y = DesertOasisSurface.Height(distance) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
-            Vector3 tangent = DesertOasisSurface.Tangent(distance);
+            next.y = (onWater ? DesertOasisSurface.WaterLevel : DesertOasisSurface.Height(distance))
+                + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
+            Vector3 tangent = onWater ? Vector3.ProjectOnPlane(DesertOasisSurface.Tangent(distance), Vector3.up)
+                : DesertOasisSurface.Tangent(distance);
             float pitch = -Mathf.Atan2(tangent.y, new Vector2(tangent.x, tangent.z).magnitude) * Mathf.Rad2Deg;
             next = MoveSafely(next, Quaternion.Euler(pitch + Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
                 Mathf.Clamp(-turnVelocity * 0.12f, -5f, 5f)));
@@ -232,7 +310,12 @@ namespace Noddsay.Desert
 
         private Vector3 HullExtents => Vector3.Scale(hull.size * 0.5f, transform.lossyScale);
 
-        private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other);
+        private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other)
+            && (!(other.GetComponentInParent<SphinxPassageGate>() is SphinxPassageGate gate) || gate.Blocks(this))
+            && !(Mathf.Abs(body.position.y - DesertOasisSurface.WaterLevel) < 4f
+                && DesertOasisSurface.PondMeasure(body.position) < 1.1f
+                && (other.name == "Sand shoulder 1" || other.name == "Sand shoulder -1"
+                    || other.name == "Sand road and sculpted dunes"));
 
         // The road itself never blocks: the carpet's height follows the course, and its flat hull dips into the deck where
         // the road twists on the steep cave bend. The low sand banks along the edges are part of the road too.
@@ -261,10 +344,12 @@ namespace Noddsay.Desert
                         || bounds.max.y <= position.y + 0.3f || bounds.min.y >= HullCenter(position, rotation).y) continue;
                     Vector3 escape = HorizontalBoxEscape(position, rotation, bounds);
                     blocked = true;
+                    GameplayLogRecorder.Touch(raceBoat,other.transform);
                     if (apply) position += escape;
                     continue;
                 }
                 blocked = true;
+                GameplayLogRecorder.Touch(raceBoat,other.transform);
                 if (apply) position += flat.normalized * (depth / flat.magnitude + CollisionSkin);
             }
             return blocked;
@@ -307,6 +392,7 @@ namespace Noddsay.Desert
             {
                 float length = move.magnitude, nearest = length + CollisionSkin;
                 Vector3 wall = Vector3.zero;
+                Collider contact = null;
                 int count = Physics.BoxCastNonAlloc(HullCenter(position, rotation), HullExtents,
                     move / length, hits, rotation, nearest, ~0, QueryTriggerInteraction.Ignore);
                 for (int i = 0; i < count; i++)
@@ -316,8 +402,10 @@ namespace Noddsay.Desert
                         || Vector3.Dot(move, hit.normal) >= -0.00001f || hit.distance >= nearest) continue;
                     nearest = hit.distance;
                     wall = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+                    contact = hit.collider;
                 }
                 if (wall == Vector3.zero) { position += move; break; }
+                GameplayLogRecorder.Touch(raceBoat,contact.transform);
                 float travel = Mathf.Clamp(nearest - CollisionSkin, 0, length);
                 position += move / length * travel;
                 move = Vector3.ProjectOnPlane(move * (1 - travel / length), wall);
@@ -475,6 +563,10 @@ namespace Noddsay.Desert
             GUI.EndGroup();
         }
 
-        private void OnDestroy() { if (font != null) Destroy(font); }
+        private void OnDestroy()
+        {
+            AllCarpets.Remove(this);
+            if (font != null) Destroy(font);
+        }
     }
 }

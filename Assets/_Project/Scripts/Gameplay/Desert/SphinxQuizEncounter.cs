@@ -1,4 +1,6 @@
 using System;
+using Noddsay.Gameplay;
+using Noddsay.Motion;
 using UnityEngine;
 
 namespace Noddsay.Desert
@@ -72,7 +74,7 @@ namespace Noddsay.Desert
         private void OnEnable()
         {
             carpet = GetComponent<DesertCarpetController>();
-            if (passageGate == null) passageGate = UnityEngine.Object.FindAnyObjectByType<SphinxPassageGate>();
+            if (passageGate == null) passageGate = Array.Find(UnityEngine.Object.FindObjectsByType<SphinxPassageGate>(), gate => gate.gameObject.scene == gameObject.scene && gate.Accepts(this));
             carpet.Restarted += ResetEncounter;
             ResetEncounter();
         }
@@ -105,7 +107,7 @@ namespace Noddsay.Desert
                 + DesertLoopCourse.Length * .5f, DesertLoopCourse.Length) - DesertLoopCourse.Length * .5f;
             // Route distance covers both shoulders and keeps the two crossing levels separate.
             if (Mathf.Abs(delta) > approachDistance) return;
-            if (passageGate == null) passageGate = UnityEngine.Object.FindAnyObjectByType<SphinxPassageGate>();
+            if (passageGate == null) passageGate = Array.Find(UnityEngine.Object.FindObjectsByType<SphinxPassageGate>(), gate => gate.gameObject.scene == gameObject.scene && gate.Accepts(this));
             if (State == QuizState.Cleared)
             {
                 if (passageGate != null) passageGate.GrantPassage(this);
@@ -153,17 +155,18 @@ namespace Noddsay.Desert
             else if (playerSlot == secondPlayerSlot && !SecondAnswer.HasValue) SecondAnswer = answer;
             else return false;
             if (!FirstAnswer.HasValue || !SecondAnswer.HasValue) return true;
-            if (FirstAnswer.Value != SecondAnswer.Value)
-            {
-                feedback = "두 사람의 답이 달라요. 같은 답으로 다시 선택해주세요.";
-                feedbackUntil = Time.time + 4f;
-                RequestAnswers();
-                return true;
-            }
             CloseRequest();
-            bool correct = answer == CurrentQuestion.answer;
+            // A team answers together: if the two players disagree, the answer is wrong.
+            bool agreed = FirstAnswer.Value == SecondAnswer.Value;
+            bool correct = agreed && answer == CurrentQuestion.answer;
+            if (!agreed)
+            {
+                feedback = "두 사람의 답이 달라서 땡!";
+                feedbackUntil = Time.time + 5f;
+            }
+            GameAudio.Play(correct ? "QuizCorrect" : "QuizWrong");
             State = correct ? QuizState.Correct : QuizState.Penalty;
-            penaltyUntil = Time.time + (correct ? 1f : 3f);
+            penaltyUntil = Time.time + (correct ? 1f : 5f);
             return true;
         }
 
@@ -208,7 +211,8 @@ namespace Noddsay.Desert
             GUI.Label(new Rect(170, 14, 510, 54), "스핑크스의 수수께끼", panelTitle);
             if (result)
             {
-                GUI.Label(new Rect(120, 405, 600, 50), $"{Mathf.CeilToInt(Mathf.Max(0, penaltyUntil - Time.time))}초 후 출발", caption);
+                GUI.Label(new Rect(120, 405, 600, 50), (Time.time < feedbackUntil ? feedback + " · " : "")
+                    + $"{Mathf.CeilToInt(Mathf.Max(0, penaltyUntil - Time.time))}초 후 출발", caption);
             }
             else
             {
@@ -222,9 +226,14 @@ namespace Noddsay.Desert
                     DrawRegion(new Rect(435, 470f * 480f / 700f, 340, 124f * 480f / 700f), recognizedPanel, new Rect(sourceX + 435, 545, 340, 124));
                 DrawPlayerLabel(170, sourceX, FirstAnswer.HasValue, firstPlayerSlot);
                 DrawPlayerLabel(535, sourceX + 365, SecondAnswer.HasValue, secondPlayerSlot);
+                // SphinxRaceInput keeps the keyboard answers on as a fallback, so the key hint is shown only when the
+                // race itself runs on keyboard input; with the camera the players need the pose.
                 var keyboard = GetComponent<SphinxQuizKeyboardInput>();
+                var race = GetComponent<SphinxRaceInput>();
+                bool keys = keyboard && keyboard.isActiveAndEnabled
+                    && (!race || !race.router || race.router.MotionSourceComponent is FakeMotionSource);
                 GUI.Label(new Rect(60, 415, 720, 50), Time.time < feedbackUntil ? feedback
-                    : keyboard && keyboard.isActiveAndEnabled ? keyboard.Hint : "머리 위 O · 가슴 앞 X", caption);
+                    : keys ? keyboard.Hint : "맞으면 머리 위로 O · 틀리면 가슴 앞에 X", caption);
             }
             GUI.matrix = previousMatrix;
             GUI.color = previousColor;

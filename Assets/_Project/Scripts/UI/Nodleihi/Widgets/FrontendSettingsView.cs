@@ -10,12 +10,20 @@ namespace Noddsay.Nodleihi.UI
     public sealed class FrontendSettingsView : MonoBehaviour
     {
         public Button launcher, close, soundOn, soundOff, previousCamera, nextCamera, quit;
+        public Button tutorial, home;
+        public GameObject tutorialRow;
+        public FrontendSettingsLayoutSettings layoutSettings;
+        public event Action TutorialRequested;
+        public event Action HomeRequested;
         public GameObject modal;
+        public RectTransform raceProgress;
         public TMP_Text cameraName, cameraHint;
         public Color selectedColor = new Color(1, .83f, .25f), unselectedColor = new Color(1, .96f, .86f);
         private WebCamDevice[] devices = Array.Empty<WebCamDevice>();
         private int selected;
         private bool available;
+        private bool hudPage;
+        private bool racePage;
         private const string SoundKey = "Noddsay.SoundEnabled";
         private void Awake()
         {
@@ -27,13 +35,38 @@ namespace Noddsay.Nodleihi.UI
             previousCamera.onClick.AddListener(PreviousCamera);
             nextCamera.onClick.AddListener(NextCamera);
             quit.onClick.AddListener(Quit);
+            if (tutorial) tutorial.onClick.AddListener(OpenTutorial);
+            if (home) home.onClick.AddListener(ReturnHome);
         }
         public void SetPage(NodleihiPage page)
         {
-            available = page == NodleihiPage.Title || page == NodleihiPage.Character || page == NodleihiPage.Map || page == NodleihiPage.Race;
+            hudPage = page == NodleihiPage.Camera || page == NodleihiPage.Race;
+            racePage = page == NodleihiPage.Race;
+            PositionLauncher();
+            bool preparing = page == NodleihiPage.Camera;
+            if (tutorialRow) tutorialRow.SetActive(preparing);
+            if (home) home.interactable = page != NodleihiPage.Title;
+            available = page == NodleihiPage.Title || page == NodleihiPage.Character || page == NodleihiPage.Map || hudPage;
             launcher.gameObject.SetActive(available); Close();
         }
         public void Toggle() { if (modal.activeSelf) Close(); else Open(); }
+        private void LateUpdate() { if (hudPage) PositionLauncher(); }
+        private void PositionLauncher()
+        {
+            if (!launcher || !layoutSettings) return;
+            var rect = (RectTransform)launcher.transform;
+            if (racePage && raceProgress)
+            {
+                rect.anchorMin = rect.anchorMax = new Vector2(0, 1);
+                rect.pivot = new Vector2(0, .5f);
+                rect.position = raceProgress.TransformPoint(new Vector3(raceProgress.rect.xMax + layoutSettings.raceProgressGap, raceProgress.rect.center.y, 0));
+            }
+            else
+            {
+                rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+                rect.anchoredPosition = -layoutSettings.menuInset;
+            }
+        }
         public void Open()
         {
             if (!available) return;
@@ -45,6 +78,18 @@ namespace Noddsay.Nodleihi.UI
             close.Select();
         }
         public void Close() { if (modal) modal.SetActive(false); }
+        private void OpenTutorial()
+        {
+            if (!tutorial || !tutorial.gameObject.activeInHierarchy) return;
+            Close();
+            TutorialRequested?.Invoke();
+        }
+        private void ReturnHome()
+        {
+            if (!home || !home.IsInteractable()) return;
+            Close();
+            HomeRequested?.Invoke();
+        }
         private void EnableSound() => SetSound(true);
         private void DisableSound() => SetSound(false);
         private void SetSound(bool enabled)

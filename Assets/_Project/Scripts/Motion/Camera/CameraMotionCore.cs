@@ -6,12 +6,14 @@
 //     판이 Start이고, 잡혀 있고, 그 자리를 대상으로 한 요청이 없을 때만 젓기를 알린다.
 //   · 요청: 대상(한 사람 또는 팀)의 허용 모션 중 판정기가 켠 것이 있으면 GestureDetected를 한 번 내고 요청을 끝낸다. windowMs + 0.5초가 지나면 조용히 지운다
 //     (성공 · 실패는 게임이 정함). 팀 요청은 두 사람 다 잡혀 있어야 하고, 한 사람 모션을 팀에 요청하면 두 사람이 각자 한 번씩 해야 한다.
+//   · 탈출 X(요청 없음, S15P31A206-220): 같은 팀 두 사람이 2초 안에 각자 X를 하면 TeamEscapeDetected를 한 번 낸다. 노 젓기는 막지 않는다.
+//     X를 답으로 받는 요청(스핑크스 퀴즈)이 걸린 사람의 X는 그 요청 답으로만 쓴다. 한 번 낸 뒤에는 X를 풀었다가 다시 해야 다음 X로 센다.
 using System;
 using System.Collections.Generic;
 
 namespace Noddsay.Motion
 {
-    public sealed class CameraMotionCore : IMotionSource
+    public sealed class CameraMotionCore : IMotionSource, ITeamEscapeSource
     {
         const double k_GraceMs = 500; // 규격 6항: windowMs에 여유 0.5초
 
@@ -32,6 +34,8 @@ namespace Noddsay.Motion
         readonly RowState[] m_Rows = new RowState[4];
         readonly Dictionary<int, Pending> m_Requests = new();
         readonly Queue<double> m_Recent = new();
+        readonly double[] m_XSeen = { double.MinValue, double.MinValue, double.MinValue, double.MinValue }; // 자리별 아직 안 쓴 X를 마지막으로 본 시각
+        readonly bool[] m_XUsed = new bool[4]; // 팀 X로 쓴 뒤 아직 X를 안 푼 자리
         long m_Sequence;
         double m_LastFrameMs;
         float m_MsPerFrame;
@@ -45,6 +49,7 @@ namespace Noddsay.Motion
         public event Action<RowStateEvent> RowStateChanged;
         public event Action<GestureEvent> GestureDetected;
         public event Action<TrackingEvent> TrackingChanged;
+        public event Action<Team> TeamEscapeDetected;
 
         public CameraMotionCore(RowingModel model, Func<double> clock)
         {
@@ -90,6 +95,7 @@ namespace Noddsay.Motion
             Round = state;
             if (state == RoundState.Start) return;
             m_Requests.Clear();
+            for (var i = 0; i < m_XSeen.Length; i++) m_XSeen[i] = double.MinValue;
             for (var slot = 1; slot <= 4; slot++) Row(slot, RowState.None, m_LastFrameMs);
         }
 
@@ -118,6 +124,7 @@ namespace Noddsay.Motion
                 {
                     Row(slot, RowState.None, capturedAtMs);
                     m_Brain.ResetRowing(slot);
+                    m_XSeen[slot - 1] = double.MinValue;
                     foreach (var p in m_Requests.Values)
                         if (Targets(p.req, slot))
                         {
@@ -142,6 +149,9 @@ namespace Noddsay.Motion
                     var code = Detect(p);
                     if (code == null) continue;
                     m_Requests.Remove(p.req.requestId);
+                    if (code == MotionCode.EscapeX) // 요청 답(퀴즈)으로 쓴 X는 풀었다가 다시 해야 탈출 X로 센다
+                        for (var slot = 1; slot <= 4; slot++)
+                            if (Targets(p.req, slot)) { m_XUsed[slot - 1] = true; m_XSeen[slot - 1] = double.MinValue; }
                     GestureDetected?.Invoke(new GestureEvent
                     {
                         requestId = p.req.requestId, motionCode = code.Value, playerSlot = p.req.playerSlot,
@@ -150,6 +160,9 @@ namespace Noddsay.Motion
                     });
                 }
             }
+
+            // 탈출 X: 요청 답을 먼저 정한 뒤에 센다
+            DetectTeamEscape(capturedAtMs);
 
             // 노 젓기 상태
             for (var slot = 1; slot <= 4; slot++)
@@ -177,6 +190,34 @@ namespace Noddsay.Motion
             if (Round != RoundState.Start || m_Tracking[slot - 1] != TrackingState.Tracked) return false;
             foreach (var p in m_Requests.Values) if (Targets(p.req, slot)) return false;
             return true;
+        }
+
+        // 같은 팀 두 사람의 X가 2초(TeamEscape.WindowMs) 안에 모이면 팀 X를 한 번 낸다. 탈출할 수 있는지(쿨타임 · 악어 · 퀴즈)는 게임이 정한다.
+        void DetectTeamEscape(double t)
+        {
+            if (Round != RoundState.Start) return;
+            for (var slot = 1; slot <= 4; slot++)
+            {
+                var x = m_Brain.Solo(slot).Escape;
+                if (!x) { m_XUsed[slot - 1] = false; continue; }
+                if (m_XUsed[slot - 1] || m_Tracking[slot - 1] != TrackingState.Tracked || AsksFor(slot, MotionCode.EscapeX)) continue;
+                m_XSeen[slot - 1] = t;
+            }
+            for (var team = 0; team < 2; team++)
+            {
+                int first = team * 2 + 1, second = first + 1;
+                if (t - m_XSeen[first - 1] > TeamEscape.WindowMs || t - m_XSeen[second - 1] > TeamEscape.WindowMs) continue;
+                m_XSeen[first - 1] = m_XSeen[second - 1] = double.MinValue;
+                m_XUsed[first - 1] = m_XUsed[second - 1] = true;
+                TeamEscapeDetected?.Invoke((Team)team);
+            }
+        }
+
+        bool AsksFor(int slot, MotionCode code)
+        {
+            foreach (var p in m_Requests.Values)
+                if (Targets(p.req, slot) && Array.IndexOf(p.req.motionCodes, code) >= 0) return true;
+            return false;
         }
 
         void Row(int slot, RowState state, double capturedAtMs)

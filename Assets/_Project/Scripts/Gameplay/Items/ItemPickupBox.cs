@@ -6,9 +6,13 @@ namespace Noddsay.Gameplay
     [DisallowMultipleComponent, RequireComponent(typeof(SphereCollider))]
     public sealed class ItemPickupBox : MonoBehaviour
     {
+        /// <summary>Trigger radius of a route box: boxes 3 m apart give a continuous pickup band across a gate.</summary>
+        public const float TriggerRadius = 1.5f;
+
         [SerializeField, Min(0f), Tooltip("Travelled distance along the river, used only for inspection and future balancing.")]
         private float routeDistance;
-        [SerializeField, Min(1f)] private float respawnSeconds = 7f;
+        [SerializeField, Min(1f), Tooltip("Respawn delay of a box outside a gate. Boxes inside an ItemPickupZone use the gate's refill delay instead.")]
+        private float respawnSeconds = 7f;
         [SerializeField, Min(0f)] private float spinDegreesPerSecond = 65f;
         [SerializeField] private ItemBoxBreakBurst breakEffect;
 
@@ -37,7 +41,7 @@ namespace Noddsay.Gameplay
         {
             triggerVolume = GetComponent<SphereCollider>();
             triggerVolume.isTrigger = true;
-            triggerVolume.radius = 0.92f;
+            triggerVolume.radius = TriggerRadius;
         }
 
         private void Awake()
@@ -52,7 +56,7 @@ namespace Noddsay.Gameplay
         private void Update()
         {
             transform.Rotate(Vector3.up, spinDegreesPerSecond * Time.deltaTime, Space.World);
-            if (zone == null && !available && Time.time >= respawnAt) SetAvailable(true);
+            if (!available && Time.time >= respawnAt) SetAvailable(true);
         }
 
         private void OnTriggerEnter(Collider other)
@@ -64,18 +68,29 @@ namespace Noddsay.Gameplay
             if (inventory == null) return;
             if (zone != null)
             {
+                // The gate takes the box and schedules its refill for the teams still eligible.
                 if (!zone.TryClaim(this, inventory)) return;
             }
-            else if (!inventory.TryCollectRandom()) return;
+            else
+            {
+                if (!inventory.TryCollectRandom()) return;
+                Take(respawnSeconds);
+            }
 
+            GameAudio.Play("Pickup");
             SpawnBreakEffect();
-            SetAvailable(false);
-            if (zone == null) respawnAt = Time.time + respawnSeconds;
         }
 
-        public void SetAvailableFromZone(bool value)
+        /// <summary>Called by the owning gate: hides the box now and brings it back after <paramref name="refillDelay"/> seconds (0 = never).</summary>
+        public void TakeFromZone(float refillDelay)
         {
-            SetAvailable(value);
+            Take(refillDelay);
+        }
+
+        private void Take(float delay)
+        {
+            SetAvailable(false);
+            respawnAt = delay > 0f ? Time.time + delay : float.PositiveInfinity;
         }
 
         private void SetAvailable(bool value)

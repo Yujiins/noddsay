@@ -56,8 +56,8 @@ namespace Noddsay.Nodleihi.Editor
             flow.titleFont.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset> { flow.bodyFont };
             flow.menuBackground = Sprite(Art + "/Backgrounds/MenuRiver.png");
             flow.titleBackground = Sprite(Art + "/Backgrounds/TitleKeyArt.png");
-            flow.titleVideoClip = AssetDatabase.LoadAssetAtPath<UnityEngine.Video.VideoClip>(Art + "/Video/TitleMotion.mp4");
-            flow.titleVideoPoster = AssetDatabase.LoadAssetAtPath<Texture2D>(Art + "/Video/TitleMotionPoster.png");
+            flow.titleVideoClip = AssetDatabase.LoadAssetAtPath<UnityEngine.Video.VideoClip>(NodleihiTitleVideoInstaller.CleanClipPath);
+            flow.titleVideoPoster = AssetDatabase.LoadAssetAtPath<Texture2D>(NodleihiTitleVideoInstaller.CleanPosterPath);
             flow.gameLogo = Sprite(Art + "/Brand/GameLogo.png"); flow.teamLogo = Sprite(Art + "/Brand/TeamLogo.png");
             string icons = "Assets/_Project/StartScreen/UI/Art/Icons/";
             flow.soundOnIcon = Sprite(icons + "audioOn.png"); flow.soundOffIcon = Sprite(icons + "audioOff.png"); flow.settingsIcon = Sprite(icons + "gear.png");
@@ -73,9 +73,14 @@ namespace Noddsay.Nodleihi.Editor
             flow.celebrationRaftPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Motion/VisionRaft.prefab");
             flow.editorInputMode = Noddsay.Core.MotionInputMode.Keyboard;
             flow.BuildScreens();
+            TutorialPresentationInstaller.Configure(flow);
+            CharacterSelectionPalette.Configure(flow.pages[(int)NodleihiPage.Character]);
             FrontendSettingsInstaller.Configure(flow);
+            NodleihiOpeningVideoInstaller.Configure(flow);
+            NodleihiTitleMenuInstaller.Configure(flow.pages[0], flow.titleFont);
             RacePhotoInstaller.Configure(flow);
             NodleihiResultInstaller.ConfigureSmileShutter(flow);
+            ResultScreenPalette.Configure(flow);
             RaceStartSignalInstaller.Configure(flow);
             RaceWrongWayInstaller.Configure(flow);
             NodleihiFlow.DisableLegacyAccountPage(flow.pages[(int)NodleihiPage.Login]);
@@ -147,7 +152,7 @@ namespace Noddsay.Nodleihi.Editor
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             importer.SaveAndReimport();
             var sheet = AssetDatabase.LoadAssetAtPath<Texture2D>(sheetPath);
-            string[] names = { "투구 영웅", "외눈박이", "파란 정령", "인어", "보라머리", "바다왕", "멧돼지", "날개 소년" };
+            string[] names = { "아론", "오키", "폴리", "트리티", "페피", "포돈", "피기", "헤미" };
             for (int i = 0; i < 8; i++)
             {
                 string path = "Assets/_Project/Settings/Characters/Nodleihi/Character" + (i + 1).ToString("00") + ".asset";

@@ -192,10 +192,10 @@ namespace Noddsay.Editor
                 boat.enabled = true;
                 boat.Restart();
             });
-            for (int i = 0; i < 20; i++) Add(.24f, () => { Check(boat.Speed <= 7.51f, "speed cap", boat.Speed.ToString("F2")); Pair(); });
+            for (int i = 0; i < 20; i++) Add(.24f, () => { Check(boat.Speed <= 8.01f, "speed cap", boat.Speed.ToString("F2")); Pair(); });
             Add(.3f, () =>
             {
-                Check(boat.Speed <= 7.51f, "speed cap after sustained rowing"); boat.Restart();
+                Check(boat.Speed <= 8.01f, "speed cap after sustained rowing"); boat.Restart();
                 foreach (float t in new[] { .05f, .27f, .49f, .75f, .95f })
                 {
                     Vector3 center = TropicalRiverCourse.Center(t);
@@ -328,7 +328,7 @@ namespace Noddsay.Editor
                                 return;
                             }
                             float mean = 0; foreach (float time in RouteTimes) mean += time; mean /= RouteTimes.Count;
-                            Check(mean >= 75 && mean <= 110, "representative average near 90 seconds", "mean=" + mean.ToString("F1") + "s, maxSpeed unchanged at7.5m/s; cadence-dependent reference");
+                            Check(mean >= 75 && mean <= 110, "representative average near 90 seconds", "mean=" + mean.ToString("F1") + "s, maxSpeed 8m/s, drag 0.35 (S15P31A206-226); cadence-dependent reference");
                             boat.Restart(); routeStarted = Time.time; nextStroke = Time.time; routeStroke = 0;
                             recoveryTrial = true;
                             File.AppendAllText(Report, "Running partial third trip to check earned-progress fall recovery; excluded from completion-time average.\n");

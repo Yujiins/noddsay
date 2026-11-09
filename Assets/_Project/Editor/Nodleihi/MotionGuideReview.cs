@@ -28,9 +28,6 @@ namespace Noddsay.Nodleihi.Editor
         private static double started, due, driveStarted, bowSeenAt, crocSeenAt, sosSeenAt, captureAt;
         private static float nextStroke, nextClap;
         private static int strokeIndex, passed, firstRequest, secondRequest;
-        private enum SosPhase { Initial, SourceDisconnected, AfterSourceChange, RoundReady, AfterRoundRestart }
-        private static SosPhase sosPhase;
-        private static int sosRequestId;
         private static RigidbodyConstraints previousConstraints;
         private static NodleihiFlow flow;
         private static RaceMotionGuideOverlay overlay;
@@ -49,7 +46,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
             Directory.CreateDirectory(DirectoryPath);
-            File.WriteAllText(Report, "RUNNING\nScope: keyboard recognition substitute and synthetic shared preview; no physical camera recognition claim.\nREQUEST INJECTION: all 13 MotionCode values through VisionInputRouter.Request (no direct HUD toggles).\nACTUAL GAMEPLAY TRIGGERS: low-log Bow, crocodile CrocClap, stuck-boat EscapeX. Other codes have no obstacle integration claim.\n");
+            File.WriteAllText(Report, "RUNNING\nScope: keyboard recognition substitute and synthetic shared preview; no physical camera recognition claim.\nREQUEST INJECTION: all 13 MotionCode values through VisionInputRouter.Request (no direct HUD toggles).\nACTUAL GAMEPLAY TRIGGERS: low-log Bow, crocodile CrocClap. EscapeX needs no request: a stuck boat only shows a reminder and both rowers' X escapes. Other codes have no obstacle integration claim.\n");
             SessionState.SetBool(Key, true);
             StagePlaytestLauncher.RunScene("Assets/_Project/Scenes/Stage01_River.unity");
         }
@@ -61,7 +58,6 @@ namespace Noddsay.Nodleihi.Editor
                 SessionState.EraseBool(Key);
                 active = true; queued = driving = testingSos = sosObserved = bowObserved = crocodileObserved = false;
                 wasPassing = bowCaptured = sosCaptured = false;
-                sosPhase = SosPhase.Initial; sosRequestId = 0;
                 flow = null; overlay = null; preview = null; passed = strokeIndex = 0; nextStroke = nextClap = 0;
                 issued.Clear(); steps.Clear(); started = EditorApplication.timeSinceStartup;
                 EditorApplication.update -= Tick; EditorApplication.update += Tick;
@@ -198,73 +194,35 @@ namespace Noddsay.Nodleihi.Editor
             catch (Exception error) { Finish(error.ToString()); }
         }
 
+        // Escape X needs no request (S15P31A206-220): a stuck boat only gets a reminder, rowing stays live and both rowers' X escapes.
         private static void ReviewSos(double now)
         {
-            if (now - driveStarted > 20) throw new TimeoutException("SOS stuck-boat request was not observed.");
-            if (sosPhase == SosPhase.SourceDisconnected || sosPhase == SosPhase.RoundReady)
-            {
-                if (now - sosSeenAt < .35) return;
-                Check(!Router.IsRequestPending(sosRequestId) && !Stage.Race.IsEscapePromptActive(0),
-                    "real SOS owner discards its cancelled request after " + sosPhase);
-                Hidden(0); Hidden(1);
-                if (sosPhase == SosPhase.SourceDisconnected)
-                {
-                    Check(!Router.HasSource, "SOS source-disconnect regression uses an actual disconnected router");
-                    Router.MotionSourceComponent = Fake;
-                    AdvanceSos(SosPhase.AfterSourceChange, now);
-                }
-                else
-                {
-                    Check(Router.Round == RoundState.Ready, "SOS round-change regression uses the actual Ready state");
-                    Router.SetRound(RoundState.Start);
-                    AdvanceSos(SosPhase.AfterRoundRestart, now);
-                }
-                return;
-            }
+            if (now - driveStarted > 20) throw new TimeoutException("Stuck-boat X reminder was not observed.");
             if (Stage.Race.IsEscapePromptActive(0))
             {
                 if (!sosObserved) { sosObserved = true; sosSeenAt = now; return; }
                 if (now - sosSeenAt < .35) return;
-                if (!sosCaptured)
-                {
-                    Prompt(0, MotionCode.EscapeX, 3); Hidden(1); Capture("actual-sos-request");
-                    sosCaptured = true; captureAt = now; return;
-                }
-                if (now - captureAt < .15) return;
                 var pending = new List<MotionRequest>();
                 Router.CopyPendingRequestsTo(pending);
-                var request = pending.Find(r => r.team == Team.A && r.playerSlot == 0 && r.motionCodes.Contains(MotionCode.EscapeX));
-                Check(request != null && request.requestId != sosRequestId,
-                    "real stuck-boat SOS owns a fresh pending request in " + sosPhase);
-                sosRequestId = request.requestId;
-                Prompt(0, MotionCode.EscapeX, 3); Hidden(1);
-                if (sosPhase == SosPhase.Initial)
-                {
-                    Router.MotionSourceComponent = null;
-                    AdvanceSos(SosPhase.SourceDisconnected, now);
-                    return;
-                }
-                if (sosPhase == SosPhase.AfterSourceChange)
-                {
-                    Router.SetRound(RoundState.Ready);
-                    AdvanceSos(SosPhase.RoundReady, now);
-                    return;
-                }
-                Stage.Boat(0).Body.constraints = previousConstraints;
-                Fake.SimulateGesture(1); Fake.SimulateGesture(2);
-                Check(!Stage.Race.IsEscapePromptActive(0), "real stuck-boat SOS request completes through two keyboard gestures");
+                Check(!pending.Exists(r => r.motionCodes.Contains(MotionCode.EscapeX)), "stuck boat only reminds; escape X owns no request");
+                Check(Router.IsPlayerSignalLive(Router.Player(0)) && Router.IsPlayerSignalLive(Router.Player(1)), "stuck reminder never blocks rowing");
+                Hidden(0); Hidden(1);
+                if (!sosCaptured) { Capture("stuck-x-reminder"); sosCaptured = true; captureAt = now; return; }
+                if (now - captureAt < .15) return;
+                var boat = Stage.Boat(0);
+                boat.Body.constraints = previousConstraints;
+                int before = boat.EmergencyEscapes;
+                Fake.Input.DetectGesture(1, MotionCode.EscapeX);
+                Check(boat.EmergencyEscapes == before, "one rower's X alone does not escape");
+                Fake.Input.DetectGesture(2, MotionCode.EscapeX);
+                Check(boat.EmergencyEscapes == before + 1 && boat.IsEscapeHeld && !Stage.Race.IsEscapePromptActive(0),
+                    "both rowers' X escapes without a request and clears the reminder");
                 Stage.Race.Hold(); Check(Stage.Race.Begin(), "fresh race before real obstacle traversal");
                 testingSos = false; driving = true; driveStarted = now; nextStroke = nextClap = 0;
                 return;
             }
             if (Time.time >= nextStroke)
             { Fake.Input.Stroke(1); Fake.Input.Stroke(2); nextStroke = Time.time + .27f; }
-        }
-
-        private static void AdvanceSos(SosPhase phase, double now)
-        {
-            sosPhase = phase; sosObserved = false;
-            sosSeenAt = driveStarted = now; nextStroke = 0;
         }
 
         private static void DriveObstacles(double now)

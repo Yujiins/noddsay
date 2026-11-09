@@ -6,6 +6,15 @@ namespace Noddsay.Nodleihi
     [CreateAssetMenu(fileName = "RaceCameraUi", menuName = "noddsay/UI/Race Camera Dock")]
     public sealed class RaceCameraUiSettings : ScriptableObject
     {
+        [Header("Aspect-preserving preview")]
+        public Vector2 recognitionBounds = new Vector2(960, 400);
+        public Vector2 recognitionCenter = new Vector2(.5f, .54f);
+        public Vector2 dockedBounds = new Vector2(195, 237);
+        public Vector2 dockedInset = new Vector2(20, 20);
+        [Min(.1f)] public float fallbackAspect = 16f / 9;
+        [Min(0)] public float completedPreviewHold = .8f;
+        // Retained for existing scene/intro bindings; preview geometry is now driven by the bounds above.
+        [HideInInspector]
         public Vector2 overviewPosition = new Vector2(55, -475);
         public Vector2 overviewSize = new Vector2(1170, 190);
         public Vector2 recognitionOrigin = new Vector2(75, -490);

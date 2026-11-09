@@ -4,14 +4,19 @@
 // 이벤트는 Update(메인 스레드)에서, 그 장면을 받은 시각(capturedAtMs = Time.realtimeSinceStartupAsDouble × 1000)으로 낸다.
 // 모델 · 자료: pose_detection.onnx · pose_landmarks_detector_full.onnx(MediaPipe BlazePose, Apache-2.0), anchors.csv, rowing-model.json(노 젓기 숲).
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using Noddsay.Core;
+using Noddsay.Networking;
 using Unity.InferenceEngine;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Noddsay.Motion
 {
     [DisallowMultipleComponent, DefaultExecutionOrder(-100)]
-    public sealed class CameraMotionSource : MonoBehaviour, IMotionSource, IMotionPreviewSource
+    public sealed class CameraMotionSource : MonoBehaviour, IMotionSource, ITeamEscapeSource, IMotionPreviewSource
     {
         [SerializeField] ModelAsset poseDetector;
         [SerializeField] ModelAsset poseLandmarker;
@@ -51,6 +56,14 @@ namespace Noddsay.Motion
         readonly HighlightPlayer[] m_Players = new HighlightPlayer[2]; // 팀마다 재생 부품(PlayHighlight가 처음 부를 때 만듦)
         double m_NextSmile;
         const double k_SmileMs = 50;
+        // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
+        readonly CameraRaceStats m_Stats = new();
+        readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
+        readonly float[] m_StatSmile = new float[4];
+        string m_RaceUser;     // 이 경기 기록을 보낼 계정(수집 안 하면 null)
+        RaceMeta m_RaceMeta;
+        CameraInfo m_RaceCamera;
+        Func<int, TrackingState> m_GetTracking; // 장면마다 새로 만들지 않게
 
         CameraMotionCore Core => m_Core ??= new CameraMotionCore(RowingModel.FromJson(rowingModel.text), Now);
         static double Now() => Time.realtimeSinceStartupAsDouble * 1000;
@@ -113,7 +126,7 @@ namespace Noddsay.Motion
             return p.Play(hl, loop) ? p : null;
         }
 
-        // 결과 화면 '저장' 버튼: 그 팀 하이라이트를 MP4로 '내 동영상\noddsay\'에 저장한다(재생과 같은 화면, 1~2초 동안 나눠서 함).
+        // 결과 화면 '저장' 버튼: 그 팀 하이라이트를 MP4로 다운로드 폴더에 저장한다(재생과 같은 화면, 1~2초 동안 나눠서 함).
         // done(저장한 경로) · 못 하면 done(null)(까닭은 HighlightSaver.LastError). 메인 스레드에서 한 번 불린다.
         public void SaveHighlight(int team, Action<string> done) => HighlightSaver.Save(TeamHighlight(team), done);
 
@@ -141,20 +154,117 @@ namespace Noddsay.Motion
 
         public void CancelHighlight() => m_Highlight?.Cancel();
 
+        // ---- 경기(RaceSession이 출발 · 끝 · 그만둠을 알려 줌): 웃음 하이라이트 + 인식 요약 · 진단 로그 ----
+        public void BeginRace()
+        {
+            BeginHighlight();
+            if (!isActiveAndEnabled || m_Tracker == null || m_Log == null) return;
+            if (m_Stats.Active) FinishRace(false, null); // 끝 신호 없이 다시 출발: 앞 경기는 그만둔 것
+            var id = RaceEventId();
+            m_RaceMeta = MakeRaceMeta();
+            m_RaceCamera = new CameraInfo
+            {
+                Name = RaceMeta.Clean(m_Cam != null ? m_Cam.deviceName : null, "unknown"),
+                Width = m_Cam != null && m_Cam.width > 16 ? m_Cam.width : requestWidth,
+                Height = m_Cam != null && m_Cam.height > 16 ? m_Cam.height : requestHeight,
+            };
+            m_Stats.Begin(id, DateTimeOffset.Now, Core.GetTracking, Core.GetRow);
+            if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, m_Stats.MetaJson(m_RaceCamera, m_RaceMeta)))
+                m_RaceUser = null;
+            m_Log.Event("RACE", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+        }
+
+        public void EndRace() => FinishRace(true, EndHighlight());
+
+        public void AbortRace()
+        {
+            CancelHighlight();
+            FinishRace(false, null);
+        }
+
+        void FinishRace(bool completed, Highlight[] highlights)
+        {
+            if (!m_Stats.Active || m_Log == null) return;
+            m_Log.Event("RACE", "end," + (completed ? "completed" : "aborted"));
+            var clips = highlights == null ? null : new[] { highlights[0]?.Seconds ?? 0, highlights[1]?.Seconds ?? 0 };
+            var id = m_Stats.EventId;
+            var summary = m_Stats.End(completed, m_RaceCamera, clips, m_RaceMeta);
+            var csv = m_Log.EndRace();
+            if (m_RaceUser != null) CameraLogUploader.Enqueue(m_RaceUser, id, summary, csv);
+            else CameraLogUploader.Discard(csv);
+            m_RaceUser = null;
+            LastRaceSummary = summary;
+            // 개발용: 요약을 개발용 기록 옆에 남긴다(Logs/camera/race-날짜-시각.json, 서버로 보내지 않아도)
+            if (m_Log.Path != null)
+                try { File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(m_Log.Path)!, "race-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json"), summary); }
+                catch (Exception) { }
+        }
+
+        public string LastRaceSummary { get; private set; } // 마지막 경기 요약 JSON(개발 확인용), 없으면 null
+
+        // 경기 ID: 업적 저장과 같은 ID(LocalGameClient가 경기 중이면), 아니면 새로
+        static Guid RaceEventId()
+        {
+            try
+            {
+                var c = AppSession.LocalGame;
+                if (c != null && c.Phase == Noddsay.Networking.LocalPlayPhase.Playing && c.EventId != Guid.Empty) return c.EventId;
+            }
+            catch (Exception) { }
+            return Guid.NewGuid();
+        }
+
+        // 버전 · 맵: 서버 맵을 골랐으면 그 값, 아니면(오프라인 · 시험) 씬 이름과 local
+        static RaceMeta MakeRaceMeta()
+        {
+            string mapId = null, mapVersion = null, rules = null;
+            try
+            {
+                var c = AppSession.LocalGame;
+                if (c != null && c.Phase == Noddsay.Networking.LocalPlayPhase.Playing)
+                {
+                    var map = c.SelectedMap;
+                    mapId = map?.mapId;
+                    mapVersion = map?.mapVersion;
+                    rules = map?.rulesVersion;
+                }
+            }
+            catch (Exception) { }
+            return new RaceMeta
+            {
+                ClientVersion = RaceMeta.Clean(Application.version, "0"),
+                MapId = RaceMeta.Clean(mapId ?? SceneManager.GetActiveScene().name, "unknown"),
+                MapVersion = RaceMeta.Clean(mapVersion, "local"),
+                RulesVersion = RaceMeta.Clean(rules, "local"),
+            };
+        }
+
         // ---- IMotionSource: 이벤트는 CameraMotionCore가 낸다 ----
         public event Action<StrokeEvent> StrokeDetected { add => Core.StrokeDetected += value; remove => Core.StrokeDetected -= value; }
         public event Action<RowStateEvent> RowStateChanged { add => Core.RowStateChanged += value; remove => Core.RowStateChanged -= value; }
         public event Action<GestureEvent> GestureDetected { add => Core.GestureDetected += value; remove => Core.GestureDetected -= value; }
         public event Action<TrackingEvent> TrackingChanged { add => Core.TrackingChanged += value; remove => Core.TrackingChanged -= value; }
+        public event Action<Team> TeamEscapeDetected { add => Core.TeamEscapeDetected += value; remove => Core.TeamEscapeDetected -= value; } // 요청 없는 팀 탈출 X
         public MotionStatus Status => Core.Status;
         public TrackingState GetTracking(int playerSlot) => Core.GetTracking(playerSlot);
         public void Request(MotionRequest request)
         {
             if (request != null && request.motionCodes != null)
+            {
                 m_Log?.Event("REQ", request.requestId + "," + request.playerSlot + "," + request.team + "," + string.Join("|", request.motionCodes) + "," + request.windowMs);
+                m_ReqAt[request.requestId] = Now();
+                m_Stats.Request(request);
+            }
             Core.Request(request);
         }
-        public void Cancel(int requestId) { m_Log?.Event("CANCEL", requestId.ToString()); Core.Cancel(requestId); }
+        public void Cancel(int requestId)
+        {
+            var age = m_ReqAt.TryGetValue(requestId, out var at) ? ((long)(Now() - at)).ToString() : "";
+            m_ReqAt.Remove(requestId);
+            m_Log?.Event("CANCEL", requestId + "," + age);
+            m_Stats.CancelRequest(requestId);
+            Core.Cancel(requestId);
+        }
         public void SetRound(RoundState state) { m_Log?.Event("ROUND", state.ToString()); Core.SetRound(state); }
         public string LogPath => m_Log?.Path; // 개발용 인식 기록 파일(에디터 · 개발 빌드), 없으면 null
         public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
@@ -185,13 +295,11 @@ namespace Noddsay.Motion
                 _ = Core;
                 // 개발 중에는 숨겨진 관절 보기 창을 붙인다(F10으로 열기/닫기, 출시 빌드에는 안 붙음)
                 if ((Application.isEditor || UnityEngine.Debug.isDebugBuild) && GetComponent<CameraDebugView>() == null) gameObject.AddComponent<CameraDebugView>();
-                m_Log = CameraMotionLog.Open(); // 개발용 인식 기록(Logs/camera)
-                if (m_Log != null)
-                {
-                    Core.RowStateChanged += LogRow;
-                    Core.TrackingChanged += LogTracking;
-                    Core.GestureDetected += LogGesture;
-                }
+                m_Log = CameraMotionLog.Open(); // 인식 기록: 개발용(Logs/camera, 에디터 · 개발 빌드) + 경기용(로그인했으면 늘)
+                Core.RowStateChanged += LogRow;
+                Core.TrackingChanged += LogTracking;
+                Core.GestureDetected += LogGesture;
+                Core.TeamEscapeDetected += LogTeamEscape;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
@@ -253,6 +361,7 @@ namespace Noddsay.Motion
         void Update()
         {
             if (m_Tracker == null || m_Cam == null) return;
+            m_Stats.GameFrame();
             if (m_CamFrames > 0)
             {
                 m_GameFrames++;
@@ -277,7 +386,12 @@ namespace Noddsay.Motion
                 for (var slot = 1; slot <= 4; slot++) m_SlotSmile[slot - 1] = Smile(slot);
                 m_Highlight.AddFrame(m_Cam, m_Cam.videoVerticallyMirrored, t, m_SlotSmile);
             }
-            if (m_Log != null)
+            if (m_Stats.Active)
+            {
+                for (var slot = 1; slot <= 4; slot++) m_StatSmile[slot - 1] = Smile(slot);
+                m_Stats.Frame(m_GetTracking ??= Core.GetTracking, m_Smile != null ? m_StatSmile : null, sw.Elapsed.TotalMilliseconds);
+            }
+            if (m_Log != null && m_Log.Writing)
             {
                 // 추적기가 사람을 놓친 순간과 까닭(presence · share · detect · same · forget), 그때 어깨 가운데 x(원본 영상 비율)
                 for (var tile = 0; tile < 4; tile++)
@@ -299,9 +413,25 @@ namespace Noddsay.Motion
             }
         }
 
-        void LogRow(RowStateEvent e) => m_Log?.Event("ROW", e.playerSlot + "," + e.state);
-        void LogTracking(TrackingEvent e) => m_Log?.Event("TRK", e.playerSlot + "," + e.state);
-        void LogGesture(GestureEvent e) => m_Log?.Event("GES", e.requestId + "," + e.playerSlot + "," + e.motionCode);
+        void LogRow(RowStateEvent e)
+        {
+            m_Log?.Event("ROW", e.playerSlot + "," + e.state);
+            m_Stats.Row(e.playerSlot, e.state);
+        }
+
+        void LogTracking(TrackingEvent e)
+        {
+            m_Log?.Event("TRK", e.playerSlot + "," + e.state);
+            m_Stats.Tracking(e.playerSlot, e.state);
+        }
+
+        void LogGesture(GestureEvent e)
+        {
+            m_Log?.Event("GES", e.requestId + "," + e.playerSlot + "," + e.motionCode);
+            m_Stats.Gesture(e.requestId);
+        }
+
+        void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
 
         void OnDisable()
         {
@@ -312,14 +442,22 @@ namespace Noddsay.Motion
                 m_Core.LoseAll(Now());
             }
             CloseCamera();
-            if (m_Log != null)
+            if (m_Stats.Active) // 경기 중에 꺼짐: 이 경기 기록은 버린다
             {
-                Core.RowStateChanged -= LogRow;
-                Core.TrackingChanged -= LogTracking;
-                Core.GestureDetected -= LogGesture;
-                m_Log.Dispose();
-                m_Log = null;
+                m_Stats.Cancel();
+                m_RaceUser = null;
+                CameraLogUploader.Discard(m_Log?.EndRace());
             }
+            m_ReqAt.Clear();
+            if (m_Core != null)
+            {
+                m_Core.RowStateChanged -= LogRow;
+                m_Core.TrackingChanged -= LogTracking;
+                m_Core.GestureDetected -= LogGesture;
+                m_Core.TeamEscapeDetected -= LogTeamEscape;
+            }
+            m_Log?.Dispose();
+            m_Log = null;
             m_Tracker?.Dispose();
             m_Smile?.Dispose();
             m_Smile = null;

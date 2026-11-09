@@ -23,7 +23,8 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors, AuthService auth,
-            AuthRateLimiter limiter, WebSessionService webSessions, WebAuthPolicy webPolicy) throws Exception {
+            AuthRateLimiter limiter, WebSessionService webSessions, WebAuthPolicy webPolicy,
+            com.noddsay.backend.auth.WebRequestLimits webLimits) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -34,7 +35,7 @@ public class SecurityConfiguration {
                 .addFilterBefore(new BearerAuthenticationFilter(auth, errors), AnonymousAuthenticationFilter.class)
                 .addFilterBefore(new com.noddsay.backend.game.RetiredGameApiFilter(errors), BearerAuthenticationFilter.class)
                 .addFilterBefore(new AuthRequestFilter(limiter, errors), BearerAuthenticationFilter.class)
-                .addFilterAfter(new WebAuthFilter(webSessions, webPolicy, errors, limiter), AuthRequestFilter.class)
+                .addFilterAfter(new WebAuthFilter(webSessions, webPolicy, errors, limiter, webLimits), AuthRequestFilter.class)
                 .addFilterAfter(new com.noddsay.backend.game.GameRequestFilter(errors), BearerAuthenticationFilter.class)
                 .authorizeHttpRequests(access -> access
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
@@ -55,6 +56,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/motions").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/achievements").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/progress-events/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/gameplay-logs/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/camera-logs/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/google/link").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/maps", "/api/v1/maps/**").authenticated()

@@ -22,22 +22,16 @@ namespace Noddsay.Core
         [Tooltip("Time from a successful SOS activation until the next use, including the emergency stop.")]
         [SerializeField, Min(0)] private float emergencyCooldownSeconds = 20f;
 
-        [Header("Automatic recovery (same course section)")]
-        [SerializeField, Min(1f)] private float autoRecoverySeconds = 10f;
-        [Tooltip("Travel this far along the course to leave the current recovery zone. Turning or bobbing does not reset the clock.")]
-        [SerializeField, Min(.1f)] private float autoRecoveryZoneMetres = 3f;
-        [SerializeField, Min(.1f)] private float autoRecoveryBlinkSeconds = 1.5f;
-
         [Header("Finish rule (first across the line wins)")]
         [Tooltip("How long the slower team may still finish for its own record after the first team is in. Sandbox value; confirm with design.")]
         [SerializeField, Min(0)] private float secondTeamGraceSeconds = 15f;
         [Tooltip("Overall race time limit in seconds; 0 = no limit.")]
         [SerializeField, Min(0)] private float raceTimeLimitSeconds = 0f;
 
-        [Header("SOS prompt (wedged boat)")]
-        [Tooltip("A team still rowing but not moving for this long is asked for the escape X.")]
+        [Header("Stuck-boat reminder (escape X works at any time)")]
+        [Tooltip("A team still rowing but not moving for this long is reminded that both rowers' X escapes. Only a notice: no motion request, rowing is never blocked.")]
         [SerializeField, Min(0.5f)] private float stuckSecondsBeforeEscapePrompt = 2.5f;
-        [Tooltip("Window of the escape request; rowing of that team is suppressed only during this window.")]
+        [Tooltip("How long the stuck-boat reminder counts as showing; a team still wedged is reminded again 3 s after it ends.")]
         [SerializeField, Min(1f)] private float escapePromptWindowSeconds = 6f;
 
         [Header("Synchronized rowing combo")]
@@ -57,8 +51,8 @@ namespace Noddsay.Core
         [SerializeField, Min(1f)] private float itemUseMotionWindowSeconds = 3f;
         [Tooltip("Wings: seconds of automatic cruise during which the team need not row.")]
         [SerializeField, Min(.1f)] private float wingsDurationSeconds = 4f;
-        [Tooltip("Wings: cruise speed in metres per second (strokes steer but add no speed).")]
-        [SerializeField, Min(.1f)] private float wingsCruiseSpeed = 6.5f;
+        [Tooltip("Wings: cruise speed in metres per second along the course route (strokes add no speed). 6.5 → 13 on 2026-11-06 with the doubled stroke (S15P31A206-224), so wings stay faster than steady rowing (top speed 8 since S15P31A206-226).")]
+        [SerializeField, Min(.1f)] private float wingsCruiseSpeed = 13f;
         [Tooltip("Siren: the other team cannot row for this long. Fixed design value: 3 seconds.")]
         [SerializeField, Min(.1f)] private float sirenStunSeconds = 3f;
         [Tooltip("Lightning arrow: each hit asks the struck team (both rowers) for ONE motion picked at random from this list; only that motion defends.")]
@@ -99,9 +93,6 @@ namespace Noddsay.Core
         public float TutorialSeconds => tutorialSeconds;
         public float EmergencyStopSeconds => Mathf.Max(0f, emergencyStopSeconds);
         public float EmergencyCooldownSeconds => Mathf.Max(0f, emergencyCooldownSeconds);
-        public float AutoRecoverySeconds => Mathf.Max(1f, autoRecoverySeconds);
-        public float AutoRecoveryZoneMetres => Mathf.Max(.1f, autoRecoveryZoneMetres);
-        public float AutoRecoveryBlinkSeconds => Mathf.Max(.1f, autoRecoveryBlinkSeconds);
         public float SecondTeamGraceSeconds => secondTeamGraceSeconds;
         public float RaceTimeLimitSeconds => raceTimeLimitSeconds;
         public float StuckSecondsBeforeEscapePrompt => stuckSecondsBeforeEscapePrompt;

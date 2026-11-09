@@ -22,9 +22,18 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-noddsay}
       DB_USERNAME: ${DB_USERNAME:-noddsay}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      CAMERA_LOG_DIRECTORY: /var/lib/noddsay/camera-logs
+      CAMERA_LOG_QUOTA_BYTES: ${CAMERA_LOG_QUOTA_BYTES:-10737418240}
+      CAMERA_LOG_MIN_FREE_BYTES: ${CAMERA_LOG_MIN_FREE_BYTES:-5368709120}
+      CAMERA_LOG_REQUESTS_PER_MINUTE: ${CAMERA_LOG_REQUESTS_PER_MINUTE:-10}
       AUTH_ACCESS_TTL: ${AUTH_ACCESS_TTL:-PT15M}
       AUTH_REFRESH_TTL: ${AUTH_REFRESH_TTL:-P7D}
-      AUTH_REQUESTS_PER_MINUTE: ${AUTH_REQUESTS_PER_MINUTE:-60}
+      AUTH_REQUESTS_PER_MINUTE: ${AUTH_REQUESTS_PER_MINUTE:-600}
+      AUTH_SUBJECT_REQUESTS_PER_MINUTE: ${AUTH_SUBJECT_REQUESTS_PER_MINUTE:-60}
+      AUTH_LOGIN_FAILURES_PER_MINUTE: ${AUTH_LOGIN_FAILURES_PER_MINUTE:-10}
+      WEB_READ_REQUESTS_PER_MINUTE: ${WEB_READ_REQUESTS_PER_MINUTE:-120}
+      WEB_READ_IP_REQUESTS_PER_MINUTE: ${WEB_READ_IP_REQUESTS_PER_MINUTE:-3000}
+      WEB_UNVERIFIED_REQUESTS_PER_MINUTE: ${WEB_UNVERIFIED_REQUESTS_PER_MINUTE:-120}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-https://noddsay.example.com}
@@ -44,9 +53,13 @@ services:
       EMAIL_QUOTA_TIME_ZONE: ${EMAIL_QUOTA_TIME_ZONE:-Asia/Seoul}
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
+    volumes:
+      - camera-log-data:/var/lib/noddsay/camera-logs
     depends_on:
       db:
         condition: service_healthy
 volumes:
+  camera-log-data:
+    name: ${CAMERA_LOG_VOLUME_NAME:-noddsay-backend-camera-log-data}
   postgres-data:
     name: ${DB_VOLUME_NAME:-noddsay-postgres-data}

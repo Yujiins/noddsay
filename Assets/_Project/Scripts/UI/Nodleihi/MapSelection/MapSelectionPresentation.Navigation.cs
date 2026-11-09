@@ -8,7 +8,7 @@ namespace Noddsay.Nodleihi.MapSelection
         private float navigationZoomTarget = 1, navigationZoom = 1;
         private MapDioramaPicking picking;
 
-        public bool CanInteractWithWorld => isActiveAndEnabled && world && !IsMoving && !preparing;
+        public bool CanInteractWithWorld => isActiveAndEnabled && world && entryReveal >= 1 && !IsMoving && !preparing;
 
         /// <summary>Pointer delta is measured as a fraction of the displayed background rectangle.</summary>
         public void DragWorld(Vector2 normalizedDelta)

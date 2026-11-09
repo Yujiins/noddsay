@@ -12,6 +12,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class WebSessionService {
@@ -34,6 +36,18 @@ public class WebSessionService {
         this.clock = clock; transactions = new TransactionTemplate(manager);
     }
     public Context context(HttpServletRequest request) { return find(policy.cookie(request), false); }
+    String requestLimitKey(HttpServletRequest request) {
+        var context = context(request);
+        if (context == null) return null;
+        if (context.sessionId() == null) return "session:" + context.hash();
+        try { return "account:" + principal(context, false).userId(); }
+        catch (ApiException error) {
+            // A rate-limit identity is not authorization. Keep bootstrap recovery and logout usable
+            // for revoked/disabled logins; the controller still applies its original access checks.
+            if (error.status() == 401 || error.status() == 403) return "session:" + context.hash();
+            throw error;
+        }
+    }
     Context find(String token, boolean lock) {
         if (token == null || !token.matches("w_[A-Za-z0-9_-]{43}")) return null;
         return byHash(AuthTokens.hash(token), lock);
@@ -88,11 +102,17 @@ public class WebSessionService {
                 user, context.csrf(), context.expiresAt(), pending ? context.email() : null, context.verifiedAt());
     }
     public Snapshot login(HttpServletRequest request, HttpServletResponse response, AuthDtos.LoginRequest body) {
-        return transactions.execute(tx -> {
-            var context = lock(context(request));
-            requireAnonymous(context);
-            return establish(context, auth.login(body), response, null);
-        });
+        var initial = context(request);
+        if (initial == null) throw unauthenticated();
+        requireAnonymous(initial);
+        try (var login = auth.prepareLogin(body)) {
+            return transactions.execute(tx -> {
+                // Hashing allowed logout, expiry or another login to change this browser. Lock and reread it.
+                var current = lock(initial);
+                requireAnonymous(current);
+                return establish(current, login.complete(), response, null);
+            });
+        }
     }
     public Snapshot register(HttpServletRequest request, HttpServletResponse response, AuthDtos.RegisterRequest body) {
         return transactions.execute(tx -> {
@@ -113,7 +133,13 @@ public class WebSessionService {
         String token = AuthTokens.generate("w_"), csrf = AuthTokens.generate("c_");
         jdbc.update("INSERT INTO noddsay.web_sessions (token_hash, csrf_token, session_id, expires_at, google_verified_at) VALUES (?, ?, ?, ?, ?)",
                 AuthTokens.hash(token), csrf, id, Timestamp.from(expiry), verifiedAt == null ? null : Timestamp.from(verifiedAt));
-        policy.cookie(response, token, Duration.between(clock.instant(), expiry));
+        Runnable sendCookie = () -> policy.cookie(response, token, Duration.between(clock.instant(), expiry));
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            // A later SQL/commit failure must not send the browser a cookie whose row was rolled back.
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { sendCookie.run(); }
+            });
+        } else sendCookie.run();
         return find(token, false);
     }
     public void logout(HttpServletRequest request, HttpServletResponse response) {

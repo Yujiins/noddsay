@@ -31,6 +31,8 @@
 | `GET /motions` | 모션 코드와 설명 정의 | 필요 |
 | `GET /users/me/achievements` | 활성 업적과 내 진행도·달성 시점 | 필요 |
 | `PUT /users/me/progress-events/{eventId}` | 한 판 요약의 업적 집계·해금 | 필요 |
+| `PUT /users/me/gameplay-logs/{eventId}` | 개발용 경기·아이템·충돌 기록 저장 ([계약·CSV 조회](gameplay-logs.md)) | 필요 |
+| `PUT /users/me/camera-logs/{eventId}` | 사용자 선택 카메라 진단 요약·gzip 원본 수집 | 필요 |
 | `GET /client-releases/latest` | 공개된 활성 설치 파일 정보 | 공개 |
 
 ### 웹 인증 API
@@ -40,7 +42,7 @@
 | `GET /web/auth/session` | 웹 세션 확인 및 익명 CSRF 컨텍스트 발급 | 익명 부트스트랩 가능 |
 | `POST /web/auth/email-verifications` | 6자리 가입 인증번호 발송·재발송. 기본 하루 전체 300통, 한도 소진 시 429 | 쿠키·Origin·CSRF |
 | `POST /web/auth/email-verifications/verify` | 이메일·번호 확인 후 5분짜리 일회용 signupToken 발급 | 쿠키·Origin·CSRF |
-| `POST /web/auth/password-resets` | 비밀번호 재설정 메일 요청 접수. 가입 여부를 알리지 않는 204, 공통 하루 300통 한도 | 익명 쿠키·Origin·CSRF |
+| `POST /web/auth/password-resets` | 비밀번호 재설정 발송 대기열 접수 202. 미가입 404·활성 Google 전용 409·비활성 403, 공통 하루 300통 한도 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/password-resets/verify` | 6자리 번호 확인 후 5분짜리 verificationToken 발급 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/password-resets/complete` | verificationToken·newPassword로 비밀번호 변경 및 기존 웹·앱 세션 무효화 | 익명 쿠키·Origin·CSRF |
 | `POST /web/auth/register` | 유효한 signupToken으로 이메일 가입과 웹 로그인 | 쿠키·Origin·CSRF |
@@ -87,6 +89,7 @@
 - 기본 캐릭터는 별도 소유 행 없이 해금 상태다. 추가 해금만 user_characters에 저장한다. 현재 6종 기본 캐릭터 ID와 Unity assetKey를 맞췄다.
 - 네 슬롯은 현재 선택창 정책에 따라 서로 다른 해금 캐릭터를 고른다. 캐릭터 선택 자체를 서버에 저장하지 않는다.
 - 아이템·모션은 정의 조회만 서버에서 한다. 카메라 프레임, 인식 결과, 실시간 이동/아이템 효과, 팀 판정은 로컬이다.
+- 로그인한 앱의 카메라 입력 경기는 늘 수집한다(2026-11-06 변경, 처음 합의는 기본 OFF, 끄기 설정 없음). 경기 중 판정 숫자·통계만 진단 API로 전송한다. 영상·사진·관절 배열은 전송하지 않는다. 원본은 최대 90일, 서버 반납 후 미보존, 열람은 SSH로 제한한다.
 - 카메라·AI 모듈은 4개 안정된 슬롯과 연결 상태를 지속적으로 브리지에 보고해야 한다. UI가 임의로 연결 성공을 만들지 않는다.
 - 사진은 매 판 최대 1장, PNG 최대 10 MiB, 메모리 보관. 결과 화면에서 명시적 저장 시에만 사용자 사진 폴더에 기록하고 결과 이탈/재시작/계정 전환 때 임시 메모리를 지운다. 서버 사진 API/테이블은 없다.
 
@@ -104,7 +107,7 @@
 - 한 계정의 새 요약은 분당 60건, 본문 16 KiB. itemUses/itemCounters 각각 최대 100종, 동일 배열 안 itemId 중복 금지, 각 count 1~1000, 배열별 총합 최대 10000.
 - 업적 종류: COMPLETED_PLAY(완주), ITEM_USE(아이템 사용), ITEM_COUNTER(방해 파훼). condition은 선택적 mapId/itemId 필터이며 완주 업적에는 itemId를 쓰지 않는다.
 - 계정 잠금 아래 진행도·달성·캐릭터 해금·영수증을 한 트랜잭션으로 저장한다. 진행도는 목표에서 멈추며 첫 달성 시점을 유지한다.
-- 영수증에는 요청 해시와 응답만 저장한다. 랭킹·승패·프레임·사진·경기 로그를 쌓지 않는다. 영수증은 임의 TTL로 삭제하지 않는다. 계정 삭제 시 함께 삭제된다.
+- 영수증에는 요청 해시와 응답만 저장한다. 랭킹·승패·프레임·사진·경기 로그를 이 영수증에 쌓지 않는다. 사용자 선택 진단 로그는 별도 [카메라 진단 계약](camera-logs.md)과 테이블/EC2 볼륨으로 보관한다. 영수증은 임의 TTL로 삭제하지 않는다. 계정 삭제 시 함께 삭제된다.
 - Unity의 미전송 요약은 메모리 최대 20판. 수락될 때까지 보존하고 앱 종료/로그아웃 시 삭제하며 화면에 안내한다. 영구 오프라인 동기화는 지원하지 않는다.
 - 서버는 클라이언트가 보고한 횟수를 집계한다. 서버 권위의 부정행위 검증이나 경쟁 랭킹용 증명은 아니다.
 

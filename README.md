@@ -30,7 +30,7 @@ bash scripts/setup-git-hooks.sh
 
 팀 공통 실행 방법, `StageNN_Name` 이름 규격, Scene/Sandbox 저장 위치와 새 맵 등록 절차는 [Unity 씬 구성·팀 개발 실행 규칙](docs/development/unity-scene-workflow.md)을 따른다.
 
-Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`로 생성한다. 결과는 `Builds/Windows/noddsay.exe`이며, 배포할 때는 `.exe`와 `noddsay_Data`·DLL 등 **빌드 폴더 전체**를 함께 전달한다.
+Windows 빌드는 `noddsay > Switch To Windows` 다음 `noddsay > Build Windows`로 생성한다. 결과는 `Builds/Windows/noddsay.exe`이며, 배포할 때는 `.exe`와 `noddsay_Data`·DLL 등 **빌드 폴더 전체**를 함께 전달한다. 이 빌드는 웹사이트의 **게임 시작**으로만 게임에 들어가고, exe를 직접 실행하면 웹사이트를 열고 종료한다([웹 → 앱 실행 연결](docs/development/web-unity-handoff.md#unity-구현--s15p31a206-218)). 개발 빌드와 에디터는 바로 실행된다.
 
 ## 주요 폴더
 

@@ -18,7 +18,7 @@ namespace Noddsay.Editor
 {
     /// <summary>
     /// Product scene wiring that must stay explicit: the stage root of Stage01_River (boats, cameras, input rig,
-    /// race session), the Frontend prefab's account/options controls and the three build scenes. Every step is
+    /// race session), the Frontend prefab's account/options controls and the build scenes (fixed three plus catalog stages). Every step is
     /// idempotent and only records what the saved scene already contains; nothing is found by name at runtime.
     /// </summary>
     public static class StagePromotion
@@ -48,10 +48,15 @@ namespace Noddsay.Editor
             EditorSceneManager.SaveScene(scene);
         }
 
-        [MenuItem("noddsay/Product/Set Build Scenes (Bootstrap, Frontend, Stage01_River)")]
+        [MenuItem("noddsay/Product/Set Build Scenes (Bootstrap, Frontend, catalog stages)")]
         public static void EnsureBuildScenes()
         {
-            string[] paths = { BootstrapScenePath, FrontendScenePath, StageScenePath };
+            // Every map in the stage catalog must stay loadable in a player build; the river keeps its place.
+            var catalogScenes = AssetDatabase.FindAssets("t:StageCatalog")
+                .Select(g => AssetDatabase.LoadAssetAtPath<StageCatalog>(AssetDatabase.GUIDToAssetPath(g)))
+                .Where(c => c && c.Stages != null).SelectMany(c => c.Stages)
+                .Where(d => d && !string.IsNullOrEmpty(d.scenePath)).Select(d => d.scenePath);
+            string[] paths = new[] { BootstrapScenePath, FrontendScenePath, StageScenePath }.Concat(catalogScenes).Distinct().ToArray();
             foreach (var path in paths) if (!File.Exists(path)) throw new FileNotFoundException(path);
             EditorBuildSettings.scenes = paths.Select(p => new EditorBuildSettingsScene(p, true)).ToArray();
             AssetDatabase.SaveAssets();

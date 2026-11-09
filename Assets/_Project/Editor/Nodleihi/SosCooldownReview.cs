@@ -238,7 +238,7 @@ namespace Noddsay.Nodleihi.Editor
                         Assert(first.IsAfloat && first.CanEscape, "blocked-raft fixture remains afloat and eligible for SOS");
                         nextStroke = Time.time; Next(); break;
                     case 10:
-                        // A blocked physical raft, not a fabricated request or fake clock, prompts the X gesture.
+                        // A blocked physical raft, not a fake clock, shows the X reminder; the X itself needs no request (S15P31A206-220).
                         if (Time.time >= nextStroke && !flow.Race.IsEscapePromptActive(0))
                         {
                             flow.Stage.KeyboardSource.Input.Stroke(1);
@@ -248,9 +248,9 @@ namespace Noddsay.Nodleihi.Editor
                         if (!flow.Race.IsEscapePromptActive(0)) return;
                         flow.Stage.KeyboardSource.SimulatedGesture = MotionCode.EscapeX;
                         flow.Stage.KeyboardSource.SimulateGesture(1);
-                        Assert(first.EmergencyEscapes == 0, "one rower cannot satisfy a team X request");
+                        Assert(first.EmergencyEscapes == 0, "one rower's X alone does not escape");
                         flow.Stage.KeyboardSource.SimulateGesture(2);
-                        Assert(first.EmergencyEscapes == 1 && first.EscapeCooldownRemaining > 19, "both rowers' requested X starts the same cooldown");
+                        Assert(first.EmergencyEscapes == 1 && first.EscapeCooldownRemaining > 19, "both rowers' X starts the same cooldown");
                         firstDeadline = Time.time + first.EscapeCooldownRemaining;
                         Next(); break;
                     case 11:

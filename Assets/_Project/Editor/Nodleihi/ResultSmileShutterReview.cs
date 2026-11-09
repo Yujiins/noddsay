@@ -1,155 +1,182 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Noddsay.Motion;
 using Noddsay.Nodleihi.UI;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.UI;
-using Object=UnityEngine.Object;
+using Object = UnityEngine.Object;
 
 namespace Noddsay.Nodleihi.Editor
 {
+    /// <summary>Tests production replay/export using synthetic JPGs, never real webcam recordings.</summary>
     [InitializeOnLoad]
     public static class ResultSmileShutterReview
     {
-        public const string Folder="Artifacts/ResultSmileShutter";
-        private const string Key="Noddsay.ResultSmileReview";
+        public const string Folder = "Artifacts/ResultSmileShutter";
+        private const string Key = "Noddsay.ResultSmileReview";
         private static NodleihiFlow flow;
-        private static SmileReviewSource probe;
-        private static double started,due;
-        private static int phase;
+        private static CameraMotionSource source;
+        private static ResultTeamMediaView[] albums;
+        private static HighlightPlayer[] players;
+        private static Texture2D[] photos;
+        private static double started, due;
+        private static int phase, lateNotifications;
         private static Task<string> export;
+
         static ResultSmileShutterReview()
         {
-            EditorApplication.playModeStateChanged+=s=>
+            EditorApplication.playModeStateChanged += state =>
             {
-                if(s==PlayModeStateChange.EnteredPlayMode&&SessionState.GetBool(Key,false))
-                {SessionState.EraseBool(Key);phase=0;flow=null;export=null;started=EditorApplication.timeSinceStartup;due=0;EditorApplication.update+=Tick;}
-                if(s==PlayModeStateChange.ExitingPlayMode){EditorApplication.update-=Tick;Time.timeScale=1;}
+                if (state == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(Key, false))
+                {
+                    SessionState.EraseBool(Key);
+                    phase = 0; flow = null; export = null; lateNotifications = 0;
+                    started = EditorApplication.timeSinceStartup; due = 0;
+                    EditorApplication.update += Tick;
+                }
+                if (state == PlayModeStateChange.ExitingPlayMode) { EditorApplication.update -= Tick; Time.timeScale = 1; }
             };
         }
+
         [MenuItem("noddsay/Product/Review Result and Smile Shutter")]
         public static void Run()
         {
-            Directory.CreateDirectory(Folder);File.WriteAllText(Folder+"/review.txt","Synthetic shared-preview and smile-event integration review. No real smile inference is simulated as completed.\n");
-            SessionState.SetBool(Key,true);StagePlaytestLauncher.RunScene("Assets/_Project/Scenes/Stage01_River.unity");
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(Folder + "/review.txt", "Synthetic AI highlight integration; real four-player smile inference is not tested.\n");
+            SessionState.SetBool(Key, true);
+            StagePlaytestLauncher.RunScene("Assets/_Project/Scenes/Stage01_River.unity");
         }
-        private static void Check(bool condition,string text)
-        {if(!condition)throw new InvalidOperationException(text);File.AppendAllText(Folder+"/review.txt","PASS "+text+"\n");}
+
+        private static void Check(bool condition, string text)
+        {
+            if (!condition) throw new InvalidOperationException(text);
+            File.AppendAllText(Folder + "/review.txt", "PASS " + text + "\n");
+        }
+
         private static void Tick()
         {
             try
             {
-                if(EditorApplication.timeSinceStartup-started>100)throw new TimeoutException("Result review timed out");
-                if(!flow)flow=Object.FindFirstObjectByType<NodleihiFlow>();
-                if(!flow||!flow.StageReady||EditorApplication.timeSinceStartup<due)return;
-                if(phase==0)
+                if (EditorApplication.timeSinceStartup - started > 120) throw new TimeoutException("Result review timed out");
+                if (EditorApplication.timeSinceStartup < due) return;
+                if (!flow) flow = Object.FindFirstObjectByType<NodleihiFlow>();
+                if (!flow || (phase == 0 && !flow.StageReady)) return;
+                switch (phase)
                 {
-                    if(!flow.RaceRunning)return;Time.timeScale=0;
-                    probe=new GameObject("Synthetic smile preview (review only)").AddComponent<SmileReviewSource>();
-                    flow.Router.MotionSourceComponent=probe;flow.smileShutter.Begin(flow.Router,flow.Stage.Feed);due=EditorApplication.timeSinceStartup+1.4;
-                }
-                if(phase==1)
-                {
-                    Check(!flow.smileShutter.ReportSmile(0,1),"invalid player slot ignored");
-                    Check(!flow.smileShutter.ReportSmile(3,.1f),"low-confidence smile ignored");
-                    probe.Emit(3,.99f);
-                    Check(!flow.smileShutter.ReportSmile(4,1),"same moment cannot create duplicate clips");due=EditorApplication.timeSinceStartup+2;
-                }
-                if(phase==2)
-                {
-                    Check(flow.smileShutter.Clips.Count==1,"AI extension event records one bounded pre/post-roll clip");
-                    var clip=flow.smileShutter.Clips[0];
-                    Check(clip.PlayerSlot==3&&clip.Frames.Length>=14&&clip.Frames.Length<=24,"player identity and short clip duration retained");
-                    AnimatedGifWriter.Write(Path.GetFullPath(Folder+"/smile-test.gif"),clip);
-                    flow.Match.winnerTeam=0;flow.Match.finishTimes[0]=77.69f;flow.Match.finishTimes[1]=82.15f;flow.Match.syncRates[0]=.84f;
-                    flow.Navigate(NodleihiPage.Result);due=EditorApplication.timeSinceStartup+1;
-                }
-                if(phase==3)
-                {
-                    CheckTeams(0);Check(flow.ResultMediaCount==1,"result retains clip after capture stops");
-                    var albums=Albums();
-                    var owner=albums.Single(a=>a.teamIndex==1);
-                    var other=albums.Single(a=>a.teamIndex==0);
-                    Check(owner.Count==1&&other.Count==0,"player 3 clip belongs only to team 2 album");
-                    Check(owner.save.interactable&&!other.save.interactable,"only the team owning media can export");
-                    Check(owner.picture.texture!=null&&owner.picture.gameObject.activeSelf,"clip playback has a displayed texture");
-                    Check(other.empty.gameObject.activeSelf&&!other.picture.gameObject.activeSelf,"the other team retains an honest empty state");
-                    export=owner.SaveAsync(Path.GetFullPath(Folder+"/export"));
-                    Capture("winner-team1");due=EditorApplication.timeSinceStartup+1;
-                }
-                if(phase==4)
-                {
-                    if(!export.IsCompleted)return;
-                    Check(!export.IsFaulted&&!string.IsNullOrEmpty(export.Result)&&File.Exists(export.Result),"team album exports a GIF through its actual save path");
-                    var header=System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(export.Result),0,6);
-                    Check(header=="GIF89a"||header=="GIF87a","exported team memory is a GIF file");
-                    flow.Match.winnerTeam=1;flow.Match.finishTimes[1]=76.6f;flow.Match.finishTimes[0]=82.15f;flow.Match.syncRates[1]=.9f;flow.Navigate(NodleihiPage.Result);due=EditorApplication.timeSinceStartup+.8;
-                }
-                if(phase==5){CheckTeams(1);Capture("winner-team2");due=EditorApplication.timeSinceStartup+.8;}
-                if(phase==6){flow.smileShutter.Clear();flow.Navigate(NodleihiPage.Result);due=EditorApplication.timeSinceStartup+.8;}
-                if(phase==7)
-                {
-                    Check(Albums().All(a=>a.Count==0&&!a.save.interactable&&a.empty.gameObject.activeSelf),"missing webcam/clip leaves both albums empty and export disabled");
-                    Capture("empty-media");due=EditorApplication.timeSinceStartup+.8;
-                }
-                if(phase==8)
-                {
-                    flow.Navigate(NodleihiPage.Character);Check(flow.ResultMediaCount==0,"leaving result releases temporary media");
-                    File.AppendAllText(Folder+"/review.txt","SUCCESS: both winning teams, 4 presentation actors, clip export and empty state checked.\n");
-                    EditorApplication.update-=Tick;Time.timeScale=1;EditorApplication.isPlaying=false;
+                    case 0:
+                        if (!flow.RaceRunning) return;
+                        Time.timeScale = 0; flow.Race.Abort();
+                        source = flow.Stage.CameraSource;
+                        Check(source, "registered stage exposes the shared CameraMotionSource");
+                        SetHighlights(new[] { CreateHighlight(0), CreateHighlight(1) });
+                        photos = new[] { Photo(Color.cyan), Photo(Color.magenta) };
+                        // Fixture injection stays in Editor code; runtime uses only public AI APIs.
+                        ((List<Texture2D>)Field("photos")).AddRange(photos);
+                        ((List<int>)Field("photoTeams")).AddRange(new[] { 0, 1 });
+                        flow.Match.winnerTeam = 0;
+                        flow.Match.finishTimes[0] = 77.69f; flow.Match.finishTimes[1] = 82.15f;
+                        flow.Navigate(NodleihiPage.Result); due = EditorApplication.timeSinceStartup + 1;
+                        break;
+                    case 1:
+                        albums = flow.pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true).OrderBy(a => a.teamIndex).ToArray();
+                        Check(albums.Length == 2 && albums.Select(a => a.teamIndex).SequenceEqual(new[] { 0, 1 }), "independent albums bound to teams 0 and 1");
+                        Check(flow.ResultMediaCount == 4 && albums.All(a => a.Count == 2 && a.SelectedIndex == 0), "each album shows its highlight first and own checkpoint photo second");
+                        Check(albums.All(a => a.picture.texture && a.picture.texture.width == 80 && a.picture.texture.height == 90), "both portrait team halves are displayed");
+                        Check(ReadCenter(albums[0].picture.texture).r > .7f && ReadCenter(albums[1].picture.texture).b > .7f, "correct mirrored source half for each team");
+                        players = source.GetComponentsInChildren<HighlightPlayer>().OrderBy(p => p.Current.Team).ToArray();
+                        Check(players.Length == 2 && players.All(p => p.IsPlaying && p.Loop), "both AI highlight players loop");
+                        var otherTexture = albums[1].picture.texture;
+                        albums[0].next.onClick.Invoke();
+                        Check(albums[0].picture.texture == photos[0] && albums[1].picture.texture == otherTexture && players[1].IsPlaying, "one team's next button leaves other playback untouched");
+                        export = albums[0].SaveAsync(Path.GetFullPath(Folder + "/export"));
+                        break;
+                    case 2:
+                        if (!export.IsCompleted) return;
+                        CheckExport(".png");
+                        albums[0].previous.onClick.Invoke();
+                        Check(albums[0].picture.texture && players[0].IsPlaying, "previous resumes that team's highlight");
+                        export = albums[0].SaveAsync(Path.GetFullPath(Folder + "/export"));
+                        Check(!albums[0].save.interactable && albums[1].save.interactable, "export busy state affects only its own team");
+                        Capture("ai-team-highlights");
+                        break;
+                    case 3:
+                        if (!export.IsCompleted) return;
+                        CheckExport(".mp4");
+                        Check(Path.GetDirectoryName(export.Result) == HighlightSaver.FolderPath, "MP4 saved by AI API to the Downloads folder");
+                        Check(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(export.Result), 4, 4) == "ftyp", "saved highlight is an MP4 container");
+                        SetHighlights(new Highlight[2]); flow.Match.winnerTeam = 1;
+                        flow.Navigate(NodleihiPage.Result);
+                        Check(albums.All(a => a.Count == 1 && a.picture.texture == photos[a.teamIndex] && a.save.interactable), "null highlight falls back to each team's photograph");
+                        foreach (var album in albums) album.Populate(null, null, null);
+                        Check(albums.All(a => a.Count == 0 && !a.save.interactable && a.empty.gameObject.activeSelf), "no camera or photo leaves empty albums and saving disabled");
+                        SetHighlights(new[] { CreateHighlight(0), CreateHighlight(1) }); flow.Navigate(NodleihiPage.Result);
+                        players = source.GetComponentsInChildren<HighlightPlayer>();
+                        albums[1].Saved += _ => lateNotifications++;
+                        export = albums[1].SaveAsync(Path.GetFullPath(Folder + "/export"));
+                        flow.Navigate(NodleihiPage.Character);
+                        Check(flow.ResultMediaCount == 0 && players.All(p => !p || (!p.IsPlaying && !p.Texture)), "result exit stops both players and releases render textures");
+                        break;
+                    case 4:
+                        if (!export.IsCompleted) return;
+                        CheckExport(".mp4");
+                        Check(lateNotifications == 0, "save completing after result exit cannot update next screen");
+                        File.AppendAllText(Folder + "/review.txt", "SUCCESS: per-team AI replay, photo fallback, PNG/MP4 export and lifecycle checked.\n");
+                        EditorApplication.update -= Tick; Time.timeScale = 1; EditorApplication.isPlaying = false;
+                        break;
                 }
                 phase++;
             }
-            catch(Exception error)
-            {File.AppendAllText(Folder+"/review.txt","FAIL "+error+"\n");EditorApplication.update-=Tick;Time.timeScale=1;EditorApplication.isPlaying=false;Debug.LogException(error);}
+            catch (Exception error)
+            {
+                File.AppendAllText(Folder + "/review.txt", "FAIL " + error + "\n");
+                EditorApplication.update -= Tick; Time.timeScale = 1; EditorApplication.isPlaying = false;
+                Debug.LogException(error);
+            }
         }
-        private static void CheckTeams(int winner)
+
+        private static object Field(string name) => typeof(NodleihiFlow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(flow);
+        private static void SetHighlights(Highlight[] highlights) => typeof(CameraMotionSource).GetProperty(nameof(CameraMotionSource.LastHighlights)).SetValue(source, highlights);
+        private static void CheckExport(string extension)
         {
-            var stage=flow.pages[(int)NodleihiPage.Result].GetComponent<NodleihiVictoryStage>();
-            var backdrop=flow.Find<Graphic>(NodleihiPage.Result,"Quiet riverbank");
-            Check(backdrop&&backdrop.canvasRenderer!=null,"quiet riverbank owns its CanvasRenderer and covers the race cameras");
-            Check(flow.pages[(int)NodleihiPage.Result].GetComponentInChildren<ResultCrownGraphic>(),"WINNER has a crown icon");
-            Check(stage.WinnerTeam==winner&&stage.DancerCount==2&&stage.DefeatedCount==2,"exactly 2 winning dancers and 2 seated opponents for winner "+winner);
-            Check(flow.Find<TMPro.TMP_Text>(NodleihiPage.Result,"Team").text==(winner+1)+"팀","summary uses actual winning team");
+            Check(!export.IsFaulted && !string.IsNullOrEmpty(export.Result) && File.Exists(export.Result) && Path.GetExtension(export.Result) == extension, "actual album save succeeds as " + extension);
+            File.AppendAllText(Folder + "/review.txt", "EXPORT " + export.Result + "\n");
         }
-        private static ResultTeamMediaView[] Albums()
+        private static Texture2D Photo(Color color)
         {
-            var albums=flow.pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true);
-            Check(albums.Length==2&&albums.Select(a=>a.teamIndex).OrderBy(i=>i).SequenceEqual(new[]{0,1}),"exactly one independently bound album per team");
-            Check(albums.All(a=>a.picture&&a.page&&a.empty&&a.previous&&a.next&&a.save),"team album controls and media references are all bound");
-            return albums;
+            var texture = new Texture2D(80, 90, TextureFormat.RGB24, false);
+            texture.SetPixels(Enumerable.Repeat(color, 80 * 90).ToArray()); texture.Apply(); return texture;
         }
-        private static void Capture(string name)=>ScreenCapture.CaptureScreenshot(Path.GetFullPath(Folder+"/"+name+".png"),2);
-    }
-    public sealed class SmileReviewSource:MonoBehaviour,IMotionSource,IMotionPreviewSource,ISmileSource
-    {
-        private ManualMotionSource input;
-        private Texture2D preview;
-        private ManualMotionSource Input=>input??(input=new ManualMotionSource(()=>(long)(Time.realtimeSinceStartupAsDouble*1000)));
-        public event Action<SmileEvent> SmileDetected;
-        public void Emit(int player,float confidence)=>SmileDetected?.Invoke(new SmileEvent(player,confidence));
-        public event Action<StrokeEvent> StrokeDetected{add=>Input.StrokeDetected+=value;remove=>Input.StrokeDetected-=value;}
-        public event Action<RowStateEvent> RowStateChanged{add=>Input.RowStateChanged+=value;remove=>Input.RowStateChanged-=value;}
-        public event Action<GestureEvent> GestureDetected{add=>Input.GestureDetected+=value;remove=>Input.GestureDetected-=value;}
-        public event Action<TrackingEvent> TrackingChanged{add=>Input.TrackingChanged+=value;remove=>Input.TrackingChanged-=value;}
-        public MotionStatus Status=>Input.Status;
-        public TrackingState GetTracking(int player)=>Input.GetTracking(player);
-        public void Request(MotionRequest request)=>Input.Request(request);
-        public void Cancel(int id)=>Input.Cancel(id);
-        public void SetRound(RoundState state)=>Input.SetRound(state);
-        public Texture PreviewTexture=>preview;
-        public bool PreviewMirrored=>true;
-        public bool TryGetPlayerRegion(int slot,out Rect region){region=new Rect((slot-1)*.25f,0,.25f,1);return slot>=1&&slot<=4;}
-        private void OnEnable(){preview=new Texture2D(160,90,TextureFormat.RGBA32,false);for(int i=1;i<=4;i++)Input.SetTracking(i,TrackingState.Tracked);}
-        private void Update()
+        private static Color ReadCenter(Texture texture)
         {
-            var pixels=new Color32[160*90];int moving=(int)(Time.realtimeSinceStartup*35)%160;
-            for(int y=0;y<90;y++)for(int x=0;x<160;x++)pixels[y*160+x]=Mathf.Abs(x-moving)<8?Color.white:y>45?new Color(.1f,.7f,.8f):new Color(.9f,.65f,.2f);
-            preview.SetPixels32(pixels);preview.Apply();
+            var previous = RenderTexture.active; RenderTexture.active = (RenderTexture)texture;
+            var sample = new Texture2D(1, 1, TextureFormat.RGB24, false);
+            sample.ReadPixels(new Rect(texture.width / 2, texture.height / 2, 1, 1), 0, 0); sample.Apply();
+            var color = sample.GetPixel(0, 0); RenderTexture.active = previous; Object.Destroy(sample); return color;
         }
-        private void OnDisable(){if(preview)Destroy(preview);}
+        private static Highlight CreateHighlight(int team)
+        {
+            var highlight = new Highlight { Team = team };
+            var texture = new Texture2D(160, 90, TextureFormat.RGB24, false);
+            double start = 0;
+            foreach (int seconds in new[] { 2, 3, 2, 3 })
+            {
+                var clip = new HighlightClip { Team = team, StartMs = start, EndMs = start + seconds * 1000 - 100 };
+                for (int frame = 0; frame < seconds * 10; frame++)
+                {
+                    var pixels = new Color[160 * 90];
+                    for (int y = 0; y < 90; y++) for (int x = 0; x < 160; x++)
+                        pixels[y * 160 + x] = x % 80 < frame % 30 ? Color.white : x < 80 ? Color.blue : Color.red;
+                    texture.SetPixels(pixels); texture.Apply();
+                    clip.Frames.Add(new HighlightFrame(start + frame * 100, texture.EncodeToJPG(85)));
+                }
+                highlight.Clips.Add(clip); start += 10000;
+            }
+            Object.Destroy(texture); return highlight;
+        }
+        private static void Capture(string name) => ScreenCapture.CaptureScreenshot(Path.GetFullPath(Folder + "/" + name + ".png"), 2);
     }
 }

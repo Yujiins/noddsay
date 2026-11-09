@@ -23,6 +23,9 @@ namespace Noddsay.Nodleihi.MapSelection
         public Button overviewButton, beginButton;
         public CanvasGroup details;
         public TMP_Text title, description, startLabel;
+        [Tooltip("Pill badge beside the eyebrow. Its width follows the last visible star.")]
+        public RectTransform difficultyBadge;
+        public Graphic[] difficultyStars;
         [Range(.2f, 2)] public float travelSeconds = 1.05f;
         [Tooltip("Outward camera arc as a fraction of travel distance. Zero keeps only the gentle vertical lift.")]
         [Range(0, .25f)] public float travelArc = .12f;
@@ -57,6 +60,22 @@ namespace Noddsay.Nodleihi.MapSelection
         private bool detailOriginCaptured;
         private Vector2 overviewAngles;
         private const float OverviewFocusDistance = 58;
+        private float entryReveal = 1;
+
+        /// <summary>Accepts the character page's rendered world without resetting the camera or animation.</summary>
+        public void ReceivePreview(MapDioramaRig incomingWorld, RenderTexture incomingTarget, bool owned, bool wasActive)
+        {
+            ReleasePreview();
+            world = incomingWorld; target = incomingTarget;
+            ownsWorld = owned; sceneWorldWasActive = wasActive;
+            viewport.texture = target;
+            if (backdropBlur) backdropBlur.SetSource(target);
+        }
+        public void SetEntryReveal(float value)
+        {
+            entryReveal = Mathf.Clamp01(value);
+            if (backdropBlur) backdropBlur.reveal = entryReveal;
+        }
 
         private void OnEnable()
         {
@@ -88,14 +107,14 @@ namespace Noddsay.Nodleihi.MapSelection
         public void CreatePreview()
         {
             if (!viewport) return;
-            if (world) { EnsureTarget(); return; }
-            var source = sceneWorld ? sceneWorld : worldPrefab;
-            if (!source || !source.lens || !source.overview) return;
             if (!detailOriginCaptured && details)
             {
                 detailOrigin = ((RectTransform)details.transform).anchoredPosition;
                 detailOriginCaptured = true;
             }
+            if (world) { EnsureTarget(); return; }
+            var source = sceneWorld ? sceneWorld : worldPrefab;
+            if (!source || !source.lens || !source.overview) return;
             ownsWorld = !sceneWorld;
             if (ownsWorld)
             {
@@ -165,7 +184,7 @@ namespace Noddsay.Nodleihi.MapSelection
         }
         public void Select(int index)
         {
-            if (preparing) return;
+            if (preparing || entryReveal < 1) return;
             if (index < 0 || index >= destinations.Length || !destinations[index] || !world || index >= world.closeups.Length) return;
             if (index == selected)
             {
@@ -174,11 +193,25 @@ namespace Noddsay.Nodleihi.MapSelection
             }
             selected = index;
             title.text = Selected.title; description.text = Selected.description;
+            ShowDifficulty(Selected.difficulty);
             details.gameObject.SetActive(true); details.alpha = 0;
             SetAvailability(Selected.stage != null);
             BeginMove(world.closeups[index]);
             RefreshCards();
             SelectionChanged?.Invoke(Selected);
+        }
+        private void ShowDifficulty(int stars)
+        {
+            if (!difficultyBadge || difficultyStars == null) return;
+            int shown = Mathf.Clamp(stars, 0, difficultyStars.Length);
+            for (int i = 0; i < difficultyStars.Length; i++) difficultyStars[i].gameObject.SetActive(i < shown);
+            difficultyBadge.gameObject.SetActive(shown > 0);
+            if (shown == 0) return;
+            // The pill ends a fixed padding after the last visible star.
+            var last = difficultyStars[shown - 1].rectTransform;
+            var size = difficultyBadge.sizeDelta;
+            size.x = last.anchoredPosition.x + last.rect.width * .5f + size.y * .45f;
+            difficultyBadge.sizeDelta = size;
         }
         public void ShowOverview()
         {
@@ -249,7 +282,7 @@ namespace Noddsay.Nodleihi.MapSelection
         /// <summary>Deterministic overview motion; pointer coordinates are normalized to [-1, 1].</summary>
         public void TickOverviewMotion(Vector2 normalizedPointer, float deltaTime)
         {
-            if (!world || !world.overview || IsMoving || preparing)
+            if (!world || !world.overview || IsMoving || preparing || entryReveal < 1)
             {
                 overviewAngles = Vector2.zero;
                 return;
@@ -276,6 +309,7 @@ namespace Noddsay.Nodleihi.MapSelection
         private void Update()
         {
             EnsureTarget();
+            if (entryReveal < 1) return;
             Tick(Time.unscaledDeltaTime);
             TickOverviewMotion(OverviewPointer(), Time.unscaledDeltaTime);
         }

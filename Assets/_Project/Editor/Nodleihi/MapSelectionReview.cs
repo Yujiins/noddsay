@@ -96,9 +96,9 @@ namespace Noddsay.Nodleihi.Editor
                         foreach (int choice in new[] { 1, 0, 3, 5 })
                         {
                             flow.Find<Button>(NodleihiPage.Character,"Card" + choice).onClick.Invoke();
-                            flow.Find<Button>(NodleihiPage.Character,"Confirm").onClick.Invoke();
                         }
-                        flow.Find<Button>(NodleihiPage.Character,"Map").onClick.Invoke(); break;
+                        flow.Find<Button>(NodleihiPage.Character,"Map").onClick.Invoke();
+                        flow.TickCharacterMapTransition(2); break;
                     case 0:
                         Require(flow.IsOffline && flow.Session.Count == 4, "four offline characters are ready");
                         Require(flow.Current == NodleihiPage.Map && view.World, "shared map page and its diorama are active");
@@ -156,9 +156,10 @@ namespace Noddsay.Nodleihi.Editor
                     case 4:
                         Require(flow.Current == NodleihiPage.Character && view.World == null && view.Target == null && !releasedTarget, "leaving releases active world binding, camera and render texture");
                         if (authoredWorld)
-                            Require(view.sceneWorld == authoredWorld && !authoredWorld.gameObject.activeSelf &&
-                                !authoredWorld.lens.enabled && !authoredWorld.lens.targetTexture,
-                                "leaving preserves the authored environment with no active camera or target");
+                            Require(view.sceneWorld == authoredWorld && authoredWorld.gameObject.activeSelf &&
+                                authoredWorld.lens.enabled && authoredWorld.lens.targetTexture ==
+                                    flow.pages[(int)NodleihiPage.Character].GetComponentInChildren<Noddsay.Nodleihi.UI.CharacterSelectionWorld>().Target,
+                                "character page reuses the authored environment with its own live target");
                         Require(!Backdrop().BlurredTexture && releasedBlurTargets.All(t => !t) && !releasedComposite,
                             "leaving destroys both blur targets and its composite material");
                         flow.Navigate(NodleihiPage.Map);
@@ -176,13 +177,13 @@ namespace Noddsay.Nodleihi.Editor
                         view.cards[0].onClick.Invoke(); view.Tick(2);
                         view.beginButton.onClick.Invoke(); break;
                     case 5:
-                        if (flow.Current != NodleihiPage.Tutorial || !flow.StageReady)
+                        if (flow.Current != NodleihiPage.Tutorial)
                         {
                             if (EditorApplication.timeSinceStartup - since > 100) throw new Exception("River preparation timed out");
                             return;
                         }
-                        Require(flow.Stage && flow.Stage.IsComplete, "departure uses the existing playable river and tutorial flow");
-                        Require(flow.Stage.IsKeyboardInput, "review uses development keyboard input without webcam recognition");
+                        Require(!flow.StageReady && !flow.river.IsLoaded && !flow.river.IsLoading, "departure reaches the tutorial before loading camera preparation");
+                        Require(Object.FindObjectsByType<Noddsay.Motion.CameraMotionSource>().All(camera => !camera.isActiveAndEnabled), "tutorial keeps camera recognition disconnected");
                         Require(view.World == null && view.Target == null, "gameplay preparation leaves no menu render target alive");
                         if (authoredWorld)
                             Require(!authoredWorld.gameObject.activeInHierarchy && !authoredWorld.lens.enabled,
