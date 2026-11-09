@@ -198,6 +198,7 @@ namespace Noddsay.Gameplay
         public event Action Restarted;
         /// <summary>Raised only after this boat accepts a stroke, including direct development input.</summary>
         public event Action<KeyboardRowingBoat, OarSide, StrokeDirection> StrokeAccepted;
+        public event Action<KeyboardRowingBoat, OarSide, string> StrokeRejected;
         /// <summary>The boat was put back on the course: the race log reason (ESCAPE or OUT_OF_BOUNDS) and the checkpoint index it returned to (-1 = the start).</summary>
         public event Action<string, int> Respawned;
         public int LogHits { get; private set; }
@@ -431,10 +432,12 @@ namespace Noddsay.Gameplay
         /// </summary>
         public bool TryStroke(OarSide side, StrokeDirection direction = StrokeDirection.Forward)
         {
-            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished || IsStunned || !IsAfloat) return false;
+            if (!isActiveAndEnabled || !Application.isPlaying || HasFinished) return false;
+            if (IsStunned) return RejectStroke(side, IsEscapeHeld ? "ESCAPE_HELD" : "STUNNED");
+            if (!IsAfloat) return RejectStroke(side, "AIRBORNE");
             float last = side == OarSide.Left ? leftStrokeTime : rightStrokeTime;
-            if (Time.time - last < strokeCooldown) return false;
-            if (CourseMotor != null && !CourseMotor.Stroke(side == OarSide.Left, direction == StrokeDirection.Backward)) return false;
+            if (Time.time - last < strokeCooldown) return RejectStroke(side, "COOLDOWN");
+            if (CourseMotor != null && !CourseMotor.Stroke(side == OarSide.Left, direction == StrokeDirection.Backward)) return RejectStroke(side, "COURSE_BLOCKED");
             if (startedAt < 0) startedAt = Time.time;
             int sign = direction == StrokeDirection.Backward ? -1 : 1;
             if (side == OarSide.Left)
@@ -450,6 +453,7 @@ namespace Noddsay.Gameplay
             StrokeAccepted?.Invoke(this, side, direction);
             return true;
         }
+        private bool RejectStroke(OarSide side, string reason) { StrokeRejected?.Invoke(this, side, reason); return false; }
 
         /// <summary>Speed change one physics step of queued strokes adds along the heading; backstrokes are weaker.</summary>
         private float StrokeImpulse(int strokes) => strokes > 0 ? strokes * strokeSpeed : strokes * backstrokeSpeed;
