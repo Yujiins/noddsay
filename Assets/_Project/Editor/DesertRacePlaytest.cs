@@ -84,7 +84,8 @@ namespace Noddsay.Editor
             pa=a.Body.position; pb=b.Body.position; Pair(input,1);
             yield return new WaitForSeconds(.55f);
             Check(a.LeftStrokes==1 && a.RightStrokes==1 && Vector3.Distance(pa,a.Body.position)>.25f, "team 1 motion route drives carpet");
-            Check(b.LeftStrokes==0 && b.RightStrokes==0 && Vector3.Distance(pb,b.Body.position)<.01f, "team 1 input does not drive team 2");
+            // Planar only: the carpet bobs up and down by up to 6 cm while it floats, which is not driving.
+            Check(b.LeftStrokes==0 && b.RightStrokes==0 && Vector3.ProjectOnPlane(b.Body.position-pb,Vector3.up).magnitude<.01f, "team 1 input does not drive team 2");
             Check(a.Progress>b.Progress && race.Elapsed>.5f && race.HasAppliedStroke, "real progress / ranking / common clock");
             Pair(input,3); yield return new WaitForSeconds(.5f);
             Check(b.LeftStrokes==1 && b.Speed>.1f, "team 2 motion route drives carpet");
@@ -107,10 +108,49 @@ namespace Noddsay.Editor
             var obstacle=GameObject.CreatePrimitive(PrimitiveType.Cube); obstacle.name="Temporary collision verification";
             obstacle.transform.position=a.Body.position+a.transform.forward*3.4f+Vector3.up*1.2f;
             obstacle.transform.rotation=a.transform.rotation; obstacle.transform.localScale=new Vector3(5,4,1);
-            Physics.SyncTransforms(); bool stunned=false;
-            for(int i=0;i<15;i++) { if(i%3==0)Pair(input,1); yield return new WaitForSeconds(.1f); stunned |= a.IsStunned; }
-            Check(a.WallHits>0 && stunned && a.LastWallHitTime>0,"physical obstacle reports damage/stun to shared boat");
+            Physics.SyncTransforms();
+            // S15P31A206-255: an obstacle bounces the carpet back like the river raft; no daze and no blocked strokes.
+            bool dazed=false, rowedAfterHit=false; int hitsBefore=a.WallHits; Vector3 start=a.Body.position, toward=a.transform.forward;
+            float peak=float.MinValue, lastStroke=-1f;
+            for(int i=0;i<25;i++)
+            {
+                if(i<9 && i%3==0) { Pair(input,1); lastStroke=Time.time; }
+                yield return new WaitForSeconds(.1f);
+                dazed |= a.IsDazed; peak=Mathf.Max(peak,Vector3.Dot(a.Body.position-start,toward));
+                if(!rowedAfterHit && a.WallHits>hitsBefore && Time.time-lastStroke>.3f) rowedAfterHit=a.TryStroke(KeyboardRowingBoat.OarSide.Left);
+            }
+            float settled=Vector3.Dot(a.Body.position-start,toward);
+            Check(a.WallHits>hitsBefore && a.LastWallHitTime>0 && settled<peak-.3f && !dazed && rowedAfterHit,
+                $"physical obstacle bounces the carpet back without a stun (peak={peak:F2} now={settled:F2} dazed={dazed} rowed={rowedAfterHit})");
             Object.Destroy(obstacle); yield return null;
+            // Lane edge: rowing into it at 50 degrees throws the carpet back onto the road instead of pinning it there.
+            race.Hold(); race.Begin(); yield return new WaitForSeconds(.1f);
+            Place(ca,30f); yield return new WaitForFixedUpdate();
+            DesertLoopCourse.Project(a.Body.position,0,out float edgeAt,out Vector3 edgeCenter);
+            Vector3 edgeRight=DesertLoopCourse.Right(edgeAt), edgeAlong=Vector3.ProjectOnPlane(DesertLoopCourse.Tangent(edgeAt),Vector3.up).normalized;
+            Vector3 edgeStart=edgeCenter+edgeRight*(DesertLoopCourse.Width(edgeAt)-4.5f); edgeStart.y=a.Body.position.y;
+            Vector3 edgeHeading=(edgeAlong*Mathf.Cos(50f*Mathf.Deg2Rad)+edgeRight*Mathf.Sin(50f*Mathf.Deg2Rad)).normalized;
+            float edgeYaw=Mathf.Atan2(edgeHeading.x,edgeHeading.z)*Mathf.Rad2Deg;
+            typeof(DesertCarpetController).GetField("yaw",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(ca,edgeYaw);
+            a.Body.position=edgeStart; a.Body.rotation=Quaternion.Euler(0,edgeYaw,0); a.transform.SetPositionAndRotation(edgeStart,a.Body.rotation);
+            yield return new WaitForFixedUpdate();
+            int edgeHitsBefore=ca.BoundaryHits; bool edgeDazed=false; string edgeTrace="";
+            float hitOffset=float.NaN, hitAlong=0f, bouncedTo=float.MaxValue, alongNow=0f; int samplesSinceHit=-1;
+            for(int i=0;i<25;i++)
+            {
+                if(i<9 && i%3==0) Pair(input,1);
+                yield return new WaitForSeconds(.1f);
+                DesertLoopCourse.Project(a.Body.position,0,out float at,out Vector3 c);
+                float off=Vector3.Dot(a.Body.position-c,DesertLoopCourse.Right(at));
+                alongNow=Mathf.Repeat(at-edgeAt+DesertLoopCourse.Length*.5f,DesertLoopCourse.Length)-DesertLoopCourse.Length*.5f;
+                if(samplesSinceHit<0 && ca.BoundaryHits>edgeHitsBefore) { samplesSinceHit=0; hitOffset=Mathf.Max(off,DesertLoopCourse.Width(at)-2.5f-.05f); hitAlong=alongNow; bouncedTo=off; }
+                else if(samplesSinceHit>=0 && ++samplesSinceHit<=3) bouncedTo=Mathf.Min(bouncedTo,off);
+                edgeTrace+=off.ToString("F2")+(ca.BoundaryHits>edgeHitsBefore?"*":"")+"/"+ca.Speed.ToString("F1")+"/"+Mathf.DeltaAngle(edgeYaw,a.transform.eulerAngles.y).ToString("F0")+" ";
+                edgeDazed |= a.IsDazed;
+            }
+            float edgeTurn=Mathf.DeltaAngle(edgeYaw,a.transform.eulerAngles.y); // negative: the nose swung away from the right-hand edge
+            Check(samplesSinceHit>=0 && hitOffset-bouncedTo>.1f && edgeTurn<-20f && alongNow-hitAlong>1f && !edgeDazed,
+                $"lane edge bounces the carpet back, turns its nose away and it goes on along the road (hit at {hitOffset:F2}, bounced to {bouncedTo:F2}, turn {edgeTurn:F0} deg, along +{alongNow-hitAlong:F2} m, dazed={edgeDazed}, trace={edgeTrace})");
             race.Hold(); race.Begin(); yield return new WaitForSeconds(.1f);
             bool boosted=false;
             for(int i=0;i<12;i++) { Pair(input,1); yield return new WaitForSeconds(.25f); boosted |= a.IsComboBoostActive; }

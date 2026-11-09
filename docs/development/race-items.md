@@ -31,7 +31,8 @@
 - 보트: `KeyboardRowingBoat.TryStartWings(cruiseSpeed, duration)`. `GameRules.wingsCruiseSpeed`(m/s)·`wingsDurationSeconds`.
   `FixedUpdate`에서 발판 부스터 > 콤보 부스터 > 날개 순으로 수평 속도를 쓴다. 날개 중 노 젓기는 **조향만** 하고 속도를 더하지 않는다.
   충돌체·Rigidbody·장애물 판정은 그대로다(비행 시스템 아님). 기절(세이렌·번개)·악어·탈출·리스폰·재시작·완주에서 끝난다.
-  벽/통나무 충격의 짧은 기절은 추진만 멈추고 남은 시간은 이어진다(`IsWingsGranted` vs `IsWingsActive`).
+  통나무 충격의 짧은 기절은 추진만 멈추고 남은 시간은 이어진다(`IsWingsGranted` vs `IsWingsActive`). 벽 · 바위 충돌은
+  2026-11-09(S15P31A206-255)부터 튕기기만 하고 기절이 없다.
 - 연출: 뗏목 프리팹(`VisionRaft`)의 `WingsLiftView`. 직접 자식 중 렌더러가 있고 **활성 충돌체가 없는** 것(뗏목 모델·노·탑승자 피벗)만
   로컬 Y로 띄운다. 하이트 박스·머리 트리거·카메라 타깃(루트)은 움직이지 않는다. 휴식 위치를 기준으로 절대값을 쓰므로 반복 사용에
   누적이 없고, 하강이 끝나면 정확히 복원한다. 날개 모델은 `WingsPickup`의 날개 메시(`WingV6_IvoryCyan`)를 재사용한다.
@@ -41,7 +42,8 @@
 
 - `KeyboardRowingBoat.ApplyStun(StunSource.Siren, GameRules.sirenStunSeconds)`. 3초는 `GameRules`의 한 값이다.
 - 기절 소스는 `TimedStunSources`가 소스별로 관리한다. 같은 소스의 짧은 적중은 긴 기절을 줄이지 못하고, `ClearStun(source)`는 그 소스만
-  푼다. 벽/통나무 충격 기절(`stunnedUntil`)과도 독립이다. `IsStunned`(노 젓기 차단) = `IsDazed`(충격·아이템 기절) ∪ 탈출 홀드 ∪ 악어 홀드.
+  푼다. 통나무 충격 기절(`stunnedUntil`)과도 독립이다. `IsStunned`(노 젓기 차단) = `IsDazed`(통나무 충격·아이템 기절) ∪ 탈출 홀드 ∪ 악어 홀드.
+  벽 · 강둑 · 바위 · 상자 충돌은 S15P31A206-255부터 튕겨 나오기만 하고 기절 · 노 막기 · 기절 별이 없다.
 
 ## 기절 이펙트
 

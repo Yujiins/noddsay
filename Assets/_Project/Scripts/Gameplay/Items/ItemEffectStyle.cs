@@ -43,7 +43,5 @@ namespace Noddsay.Gameplay
         [Range(0, 4)] public int birdCount = 2;
         [Tooltip("Scale in/out time when a stun starts or ends; the state itself comes from the boat.")]
         [Min(.02f)] public float dazeFadeSeconds = .15f;
-        [Tooltip("How long the daze stays visible after an obstacle or wall hit. Presentation only: the impact stun itself is much shorter.")]
-        [Min(0f)] public float impactDazeSeconds = 1.2f;
     }
 }
