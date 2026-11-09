@@ -112,3 +112,6 @@ NODDSAY_REVIEW_API=http://127.0.0.1:18082/api/v1, NODDSAY_REVIEW_MODE=RESILIENCE
 이 모드는 2초 일시정지 후 중단하며, 프록시는 DB에 이미 저장된 최초 영수증을 503으로 바꾼다.
 디스크 보존→재전송→duplicate 영수증→파일 제거를 확인한다. 프록시는 로컬 18081 서버만 연결하고
 토큰·요청 본문은 기록하지 않는다. 결과는 `Artifacts/Gameplay222/Resilience/`에 남긴다.
+# 실시간 개발자 대시보드
+
+자리별 젓기·동작 요청과 웹 CSV는 [개발자 대시보드 안내](../development/developer-dashboard.md)를 참고한다. 기존 불변 경기 결과 API와 함께 같은 경기 ID로 연결한다.

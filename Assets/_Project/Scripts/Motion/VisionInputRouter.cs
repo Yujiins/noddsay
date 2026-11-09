@@ -36,6 +36,8 @@ namespace Noddsay.Motion
         public event Action<Team, MotionCode> TeamMotionReceived { add => Core.TeamMotionReceived += value; remove => Core.TeamMotionReceived -= value; }
         /// <summary>Pending motion prompts changed; the UI reads a snapshot without owning inference requests.</summary>
         public event Action RequestsChanged { add => Core.RequestsChanged += value; remove => Core.RequestsChanged -= value; }
+        public event Action<MotionRequest> RequestStarted { add => Core.RequestStarted += value; remove => Core.RequestStarted -= value; }
+        public event Action<MotionRequest, string> RequestResolved { add => Core.RequestResolved += value; remove => Core.RequestResolved -= value; }
         private void OnEnable() => Core.SetRound(initialRoundState);
         // A future CameraMotionSource may initialize in Awake/OnEnable. Bind after all scene Awake calls.
         private void Start() => BindSource();

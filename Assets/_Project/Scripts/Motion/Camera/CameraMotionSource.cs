@@ -155,12 +155,12 @@ namespace Noddsay.Motion
         public void CancelHighlight() => m_Highlight?.Cancel();
 
         // ---- 경기(RaceSession이 출발 · 끝 · 그만둠을 알려 줌): 웃음 하이라이트 + 인식 요약 · 진단 로그 ----
-        public void BeginRace()
+        public void BeginRace(Guid? eventId = null)
         {
             BeginHighlight();
             if (!isActiveAndEnabled || m_Tracker == null || m_Log == null) return;
             if (m_Stats.Active) FinishRace(false, null); // 끝 신호 없이 다시 출발: 앞 경기는 그만둔 것
-            var id = RaceEventId();
+            var id = eventId ?? RaceEventId();
             m_RaceMeta = MakeRaceMeta();
             m_RaceCamera = new CameraInfo
             {
