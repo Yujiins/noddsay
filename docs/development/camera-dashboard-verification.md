@@ -40,8 +40,16 @@
 
 브라우저에서 팀명/이름 미수집, 팀별 완주 시간과 미완주, 퀴즈 복합 동작명, 카메라 상세의 경기별 반응 시간, 필터 적용을 확인했다. 별도 로컬 진행 중 fixture는 `카메라 요약 0/1`, 요약 수집 대기, 분모 0 성공률 `—`로 표시됐다. 빈 조회의 `0/0`도 확인했다. 브라우저 콘솔 오류 없음.
 
-## 남은 검증
+## Unity 실제 Play · DB · CSV
 
-Unity 261 실제 Play 실행은 자동 승인 검토가 프로세스 시작을 `blocked by policy`로 거절하여 사용자 실행을 요청한 상태다. 위 HTTP 검증본은 Unity 실제 Play 검증을 대신하지 않는다. Unity가 실행되면 `GameplayLogPlayReview`의 완료/중단 두 경기, 경기 중 이름 고정 및 다음 경기 이름 갱신을 확인하고 `verify-live-dashboard.py --stage Stage01_River`로 DB·브라우저 CSV까지 대조한다.
+사용자가 검증 스크립트를 실행한 뒤 Unity 6000.6.7f1의 실제 `Stage01_River` Play 검증이 PASS로 종료됐다. 최초 임포트 이후 실제 이동·물리·아이템·완주 판정·HTTP 전송 경로를 사용했다. 입력은 AUTOMATED_TEST이며, 위 카메라 요약 복제 검증과 별도다.
+
+- 완주 경기: 한강 노젓기 / 사막 탐험대, 팀별 69,595ms / 75,750ms. 경기 중 UI 이름을 바꿔도 실시간/최종 로그의 시작 당시 이름 유지.
+- 다음 중단 경기: 다음 경기 이름 / 사막 탐험대, 2,030ms 후 ABORTED → 대시보드 INTERRUPTED. 양쪽 finishTimeMs null.
+- 총 적용 젓기 419회(전진 415 + 후진 4), 동작 성공 29 / 시간 초과 1, 아이템 사건 17건, 충돌 10건.
+- 브라우저에서 실제 플레이 중 상태와 자리별 수치 갱신을 확인하고, 종료 후 빌드 1.1.0 / 자동 검증 조건으로 두 경기를 다운로드했다.
+- `verify-live-dashboard.py --stage Stage01_River` PASS: 두 경기의 Unity final/live 원본 JSON과 DB 전체 본문이 같고, CSV의 경기/팀명/자리별 횟수/요청/팀별 완주 시간/충돌/사건 행 수가 일치한다.
+
+ignored 증거: Unity worktree의 `Artifacts/TeamName261/Stage01_River.log`, `Artifacts/Dashboard248/Stage01_River/*.expected.json`, `Artifacts/Dashboard248/verification.json`. API worktree의 `Artifacts/Camera260/`에 실제 브라우저 화면 및 카메라 검증 결과를 보관했다.
 
 사람 4명의 새로운 카메라 플레이 품질 테스트와 shadow/near/raw-latency 확장 검증은 이번 범위에 포함하지 않는다. MR/PR은 검토용으로 생성만 하고 승인·병합하지 않는다.
