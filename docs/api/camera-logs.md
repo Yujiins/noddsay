@@ -124,6 +124,8 @@ GROUP BY 1,2,3;
 SQL
 ```
 
+동작별 · 버전별 인식률과 시간 초과 원인은 [카메라 인식률 리포트](../development/camera-recognition-report.md) 스크립트가 같은 조회(읽기 전용)로 받아 HTML로 만든다.
+
 원본은 조회한 **서버 생성 log_key**를 사용해 `docker cp noddsay-api:/var/lib/noddsay/camera-logs/<log_key> ./경기.csv.gz`로 복사한 후 SCP로 가져온다. 일반 사용자에게 SSH 키를 공유하지 않는다. 요약은 psql에서 대상 계정/eventId를 지정한 `SELECT jsonb_pretty(summary)`로 확인할 수 있다.
 
 ## 만료·삭제·실패 복구
