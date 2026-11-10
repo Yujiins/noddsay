@@ -302,6 +302,7 @@ namespace Noddsay.Motion
                 Core.GestureDetected += LogGesture;
                 Core.TeamEscapeDetected += LogTeamEscape;
                 Core.TeamMotionDetected += LogTeamMotion;
+                Core.RequestNear += LogNear;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
@@ -377,7 +378,9 @@ namespace Noddsay.Motion
             var sw = Stopwatch.StartNew();
             m_Tracker.Process(m_Cam, t, m_Cam.videoVerticallyMirrored);
             sw.Stop();
-            Core.Process(t, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, (float)sw.Elapsed.TotalMilliseconds);
+            var ar = m_Cam.height / (double)m_Cam.width;
+            if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
+            Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
             if (m_Smile != null && t >= m_NextSmile)
             {
                 m_NextSmile = t + k_SmileMs;
@@ -435,6 +438,7 @@ namespace Noddsay.Motion
 
         void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
         void LogTeamMotion(Team team, MotionCode code) => m_Log?.Event("TEAM", ((int)team + 1) + "," + code); // 요청 없는 팀 독수리(팀 1 · 2, 동작)
+        void LogNear(int requestId, int slot, CameraMotionCore.SeatNear near) => m_Log?.Event("NEAR", CameraLogFormat.Near(requestId, slot, near)); // 요청 근접 점수(S15P31A206-258)
 
         void OnDisable()
         {
@@ -459,6 +463,7 @@ namespace Noddsay.Motion
                 m_Core.GestureDetected -= LogGesture;
                 m_Core.TeamEscapeDetected -= LogTeamEscape;
                 m_Core.TeamMotionDetected -= LogTeamMotion;
+                m_Core.RequestNear -= LogNear;
             }
             m_Log?.Dispose();
             m_Log = null;
