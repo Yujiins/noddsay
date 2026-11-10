@@ -40,6 +40,8 @@ internal static class Program
         Check(string.Join(",",events)=="start:1,recognized:1,start:2,timedOut:2,start:3,cancelled:3","motion telemetry resolves each request exactly once with correct outcome");
         core.Request(Request(4));core.SetRound(RoundState.End);
         Check(events[events.Count-1]=="cancelled:4","round transition cancels pending request without counting failure");
+        now=10;core.SetRound(RoundState.Start);core.Request(Request(5,ms:5000));now=14.9f;core.Cancel(5);core.Request(Request(6,ms:5000));now=15.9f;core.Cancel(6);
+        Check(events[events.Count-3]=="timedOut:5"&&events[events.Count-1]=="cancelled:6","a request withdrawn within 0.25 s of its deadline (lightning defence ends) is a timeout, an earlier one a cancel");
     }
     private static int Main()
     {

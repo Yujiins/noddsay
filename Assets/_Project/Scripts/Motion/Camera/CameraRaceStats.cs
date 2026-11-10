@@ -3,6 +3,7 @@
 // 카메라 모듈(CameraMotionSource)이 장면 · 요청 · 노 젓기 · 자리 상태를 알려 주고, 서버는 숫자를 다시 계산하지 않는다.
 // 정의(2026-11-06 백엔드와 합의):
 //   요청 결과: 성공(창 시간 안에 인식) · 시간 초과(창 시간이 지나 게임이 거둠, 창 뒤 인식 포함) · 취소(창 전에 게임이 거둠 — 장애물 통과 · 요청 교체 · 경기 끝).
+//              창이 끝나기 0.25초 안에 거둔 것도 시간 초과(번개 방어는 방어 시간이 끝나는 장면에서 거둬서 창보다 수십 ms 일찍 거둔다 — 11-10 운영 기록, S15P31A206-263).
 //              성공률 = 성공 ÷ (성공 + 시간 초과). 팀 요청은 한 건(자리 둘로 나눠 세지 않음).
 //   trackingLostTimeouts: 시간 초과 중 창 시간의 절반 넘게 대상을 못 본 것(팀 요청은 두 자리가 다 잡혀 있어야 '봄' — 팀 동작은 둘 다 해야 해서)
 //   반응 시간: 요청을 받은 때 → 처음 인식, 성공만. 중앙값 · 90% 값(선형 보간, numpy 기본과 같음), 정수 ms
@@ -26,7 +27,8 @@ namespace Noddsay.Motion
         public const int Schema = 1;
         public const double DownGapMs = 500, FlipMs = 1000, SmileJoinMs = 1000;
         public const float SmileOn = 0.6f;
-        const int MaxGroups = 128, MaxSummaryBytes = 16 * 1024;
+        const int MaxGroups = 128, MaxSummaryBytes = 16 * 1024, MaxNear = 64, MaxLatency = 400;
+        public const double CancelAsTimeoutMs = 250; // 창이 끝나기 이만큼 안에 거두면 시간 초과(VisionInputCore와 같음)
 
         sealed class Seat
         {
@@ -45,6 +47,7 @@ namespace Noddsay.Motion
             public Team Team;
             public double At, Window, SeenMs, CancelAt = -1;
             public string Key;
+            public List<(int slot, CameraMotionCore.SeatNear near)> Near; // 요청이 끝날 때 판정기가 알린 근접 점수(시간 초과면 요약 "near"에)
         }
 
         sealed class Group
@@ -68,6 +71,7 @@ namespace Noddsay.Motion
         readonly List<Group> m_Order = new();
         readonly SmileTeam[] m_Smile = new SmileTeam[2];
         readonly List<int> m_Done = new();
+        readonly List<string> m_Near = new(); // 시간 초과한 요청의 대상 자리별 근접 점수(JSON 객체, 최대 MaxNear)
         double m_Start, m_LastFrame, m_DownMs, m_InferMs;
         int m_Frames, m_GameFrames;
 
@@ -100,6 +104,7 @@ namespace Noddsay.Motion
             m_Open.Clear();
             m_Groups.Clear();
             m_Order.Clear();
+            m_Near.Clear();
             for (var i = 0; i < 4; i++)
             {
                 var s = m_Seats[i] = new Seat();
@@ -238,6 +243,13 @@ namespace Noddsay.Motion
             else TimedOut(g, r);
         }
 
+        // 판정기가 요청을 끝내며 알린 근접 점수(CameraMotionCore.RequestNear). 그 요청이 시간 초과로 끝나면 요약 "near"에 남긴다.
+        public void Near(int requestId, int slot, CameraMotionCore.SeatNear near)
+        {
+            if (!Active || !m_Open.TryGetValue(requestId, out var r)) return;
+            (r.Near ??= new List<(int, CameraMotionCore.SeatNear)>()).Add((slot, near));
+        }
+
         // 게임이 요청을 거둠. 성공해도 게임이 바로 거두므로(같은 장면에서 인식 알림과 순서가 바뀔 수 있음) 다음 장면에서 정한다.
         public void CancelRequest(int requestId)
         {
@@ -262,18 +274,33 @@ namespace Noddsay.Motion
         void Resolve(Req r, double at)
         {
             var g = m_Groups[r.Key];
-            if (at - r.At >= r.Window - 1) TimedOut(g, r);
+            if (at - r.At >= r.Window - CancelAsTimeoutMs) TimedOut(g, r);
             else g.Cancelled++;
         }
 
-        static void TimedOut(Group g, Req r)
+        void TimedOut(Group g, Req r)
         {
             g.TimedOut++;
             if (r.SeenMs < r.Window / 2) g.LostTimeouts++;
+            if (r.Near == null) return;
+            foreach (var (slot, n) in r.Near)
+            {
+                if (m_Near.Count >= MaxNear) break;
+                var j = new Json();
+                j.Open().Str("motion", g.Motion).Str("target", g.Target).Num("targetId", g.TargetId).Num("slot", slot)
+                    .Num("share", Math.Round(n.Share, 2));
+                if (n.Best.Known)
+                    j.Num("slack", Math.Round(n.Best.Slack, 3)).Str("cond", n.Best.Cond).Num("value", Math.Round(n.Best.Value, 3))
+                        .Bool("above", n.Best.Above).Num("threshold", n.Best.Threshold);
+                else j.Null("slack").Null("cond").Null("value").Null("above").Null("threshold");
+                m_Near.Add(j.Close().ToString());
+            }
         }
 
         // 경기 끝(completed) · 그만둠. camera: 웹캠 이름 · 크기, clipSeconds[팀]: 하이라이트 길이(없으면 null), meta: 버전 · 맵.
-        // shadow: 그림자 판정 결과 JSON 배열(S15P31A206-259, 서버가 그대로 보관하는 확장 칸 "shadow") — 16KB를 넘기면 뺀다.
+        // shadow: 그림자 판정 결과 JSON 배열(S15P31A206-259, 서버가 그대로 보관하는 확장 칸 "shadow").
+        // 확장 칸(S15P31A206-263): "latency" = 성공한 요청의 요청→인식 ms(묶음마다, 경기를 넘어 중앙값을 모으려고), "near" = 시간 초과한 요청의 근접 점수.
+        // 16KB를 넘기면 near → shadow → latency 순서로 뺀다(기본 요약은 그대로).
         // 요약 JSON(schema 1, 한 줄)을 돌려주고 기록을 멈춘다.
         public string End(bool completed, CameraInfo camera, double[] clipSeconds, RaceMeta meta, string shadow = null)
         {
@@ -359,12 +386,35 @@ namespace Noddsay.Motion
                 var end = json.IndexOf("],\"highlight\"", reqStart, StringComparison.Ordinal);
                 if (end > 0) json = json.Substring(0, reqStart) + "\"requests\":[" + json.Substring(end);
             }
-            if (!string.IsNullOrEmpty(shadow) && json.EndsWith("}", StringComparison.Ordinal))
+            // 확장 칸: 넣었을 때 16KB 안이면 넣는다(latency → shadow → near 순서로 우선)
+            var latency = LatencyJson(groups);
+            var near = m_Near.Count > 0 ? "[" + string.Join(",", m_Near) + "]" : null;
+            foreach (var (key, value) in new[] { ("latency", latency), ("shadow", shadow), ("near", near) })
             {
-                var withShadow = json.Substring(0, json.Length - 1) + ",\"shadow\":" + shadow + "}";
-                if (Encoding.UTF8.GetByteCount(withShadow) <= MaxSummaryBytes) json = withShadow;
+                if (string.IsNullOrEmpty(value) || !json.EndsWith("}", StringComparison.Ordinal)) continue;
+                var with = json.Substring(0, json.Length - 1) + ",\"" + key + "\":" + value + "}";
+                if (Encoding.UTF8.GetByteCount(with) <= MaxSummaryBytes) json = with;
             }
             return json;
+        }
+
+        // "latency": 묶음마다 성공한 요청의 요청→인식 ms(정수, 경기 전체 최대 MaxLatency개). 성공이 없으면 null
+        static string LatencyJson(List<Group> groups)
+        {
+            var sb = new StringBuilder("[");
+            var total = 0;
+            foreach (var g in groups)
+            {
+                if (g.Ms.Count == 0 || total >= MaxLatency) continue;
+                if (sb.Length > 1) sb.Append(',');
+                var j = new Json();
+                j.Open().Str("motion", g.Motion).Str("target", g.Target).Num("targetId", g.TargetId);
+                sb.Append(j.ToString()).Append(",\"ms\":[");
+                for (var i = 0; i < g.Ms.Count && total < MaxLatency; i++, total++)
+                    sb.Append(i > 0 ? "," : "").Append(((long)Math.Round(g.Ms[i])).ToString(CultureInfo.InvariantCulture));
+                sb.Append("]}");
+            }
+            return sb.Length > 1 ? sb.Append(']').ToString() : null;
         }
 
         // 경기 원본 첫 줄(#meta 뒤) JSON: 서버는 schema · eventId만 확인한다
@@ -422,6 +472,7 @@ namespace Noddsay.Motion
             }
 
             public Json Str(string k, string v) { Key(k); Quote(v); return this; }
+            public Json Bool(string k, bool v) { Key(k); m_Sb.Append(v ? "true" : "false"); return this; }
 
             void Quote(string v)
             {

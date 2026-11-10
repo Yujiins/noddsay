@@ -178,7 +178,7 @@ namespace Noddsay.Motion
         void Resolve(Req r)
         {
             var g = m_Groups[r.Key];
-            if (m_Now - r.At >= r.Window - 1) g.TimedOut++;
+            if (m_Now - r.At >= r.Window - CameraRaceStats.CancelAsTimeoutMs) g.TimedOut++;
             else g.Cancelled++;
         }
 

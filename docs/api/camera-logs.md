@@ -22,7 +22,7 @@
 | `forwardToBackwardFlips` | Forward 종료 후 1초 **이내** 시작한 Backward가 1초 **미만** 지속하고 끝난 횟수. 종료 시 닫힌 마지막 상태에도 같은 기준을 적용한다. 오판 의심 지표이며 확정 오판 수가 아니다. |
 | `sustainedBackwardCount` | 1초 **이상** 지속한 Backward 구간 수. Forward로부터 얼마나 떨어졌는지는 무관하다. |
 | `requests[].motion`, `target`, `targetId` | 동작별·대상별 집계. `target=slot`은 자리 1~4, `target=team`은 팀 1~2. 팀 요청 하나를 두 자리 요청으로 중복 집계하지 않는다. 동작 코드가 현재 카탈로그에 없어도 과거 로그를 수락한다. |
-| `asked`, `recognized`, `timedOut`, `cancelled` | 요청마다 성공·시간 초과·취소 중 하나. `asked = recognized + timedOut + cancelled`. 장애물 통과·요청 교체·경기 전환으로 회수한 요청은 취소다. |
+| `asked`, `recognized`, `timedOut`, `cancelled` | 요청마다 성공·시간 초과·취소 중 하나. `asked = recognized + timedOut + cancelled`. 장애물 통과·요청 교체·경기 전환으로 회수한 요청은 취소다. 단 창이 끝나기 0.25초 안에 회수한 요청은 시간 초과다(번개 방어는 방어 시간이 끝나는 장면에서 창보다 수십 ms 일찍 회수한다 — 2026-11-10 운영 기록, 그전 빌드는 이 실패를 취소로 셌다). |
 | 성공률 | `recognized / (recognized + timedOut)`. 취소는 분모에서 제외. 분모 0이면 `null`; 서버에 별도 성공률을 중복 저장하지 않고 원천 횟수로 조회한다. |
 | `trackingLostTimeouts` | 시간 초과 중 요청 창 시간의 **절반 초과** 동안 대상을 카메라가 못 본 건수. `timedOut`의 부분집합. 팀 요청에서 필요한 두 자리의 부재를 합치는 방식은 팀 요청 판정과 맞춰 Unity에서 적용·문서화한다. |
 | `medianMs`, `p90Ms` | 요청 수신부터 처음 성공 인식까지, 성공한 요청만 대상으로 한 ms. 성공 0건이면 둘 다 `null`. 서버는 재계산하지 않는다. 분산된 경기의 중앙값/p90을 평균하여 전체 분위수로 발표하지 않는다. 분위수 보간 방식은 클라이언트 버전과 함께 고정한다. |
@@ -107,6 +107,14 @@ JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은
 - **크기**: 4명 3분 경기 원본 약 4.6MB, gzip 약 1.6MB(관절이 없을 때 약 0.13MB). gzip이 5MiB를 넘으면(약 9분 넘는 경기) Unity가 `J` 줄만 빼고 다시 압축해 올린다. 그래도 넘으면 요약만 보낸다.
 - **쓰는 곳**: [카메라 인식률 리포트](../development/camera-recognition-report.md)(근접 점수), Unity `noddsay > Motion > Replay Camera Logs`(재생 벤치 — 관절을 판정기에 다시 넣어 일치율 · 근접 점수 · 후보 기준 비교).
 - 이 줄이 없는 예전 로그(S15P31A206-258 전 버전)는 재생 벤치가 건너뛴다.
+
+### 반응 시간 · 근접 점수 확장 칸(S15P31A206-263)
+
+요약에 서버가 그대로 보관하는 확장 칸 두 개를 더한다. 16KiB를 넘게 되면 `near` → `shadow` → `latency` 순서로 뺀다(기본 요약은 그대로).
+
+- `latency`: `[{motion, target, targetId, ms:[정수 ms…]}]`. 성공한 요청마다 요청→첫 인식 ms(경기 전체 최대 400개). 경기를 넘어 중앙값 · p90을 모을 때 쓴다(경기별 `medianMs`를 평균하지 않는다).
+- `near`: `[{motion, target, targetId, slot, share, slack, cond, value, above, threshold}]`. **시간 초과한** 요청의 대상 자리마다 `NEAR` 줄과 같은 값(최대 64개). 판정기가 그 자리를 못 봤으면 항목이 없고, 조건을 못 쟀으면 `slack` · `cond` · `value` · `above` · `threshold`가 null이다.
+- 예시: 실제 코드가 만든 요약은 `tests/MotionSignal`을 `SUMMARY_DUMP=<경로>`로 돌리면 남는다.
 
 ### 그림자 판정(S15P31A206-259)
 
