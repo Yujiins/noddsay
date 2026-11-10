@@ -121,7 +121,8 @@ namespace Noddsay.Networking
                     using (var output = File.Create(tmp))
                     using (var zip = new GZipStream(output, System.IO.Compression.CompressionLevel.Optimal))
                         input.CopyTo(zip);
-                    if (new FileInfo(tmp).Length > MaxGzipBytes) File.Delete(tmp); // 5MiB 넘음: 요약만 보낸다
+                    if (new FileInfo(tmp).Length > MaxGzipBytes) GzipWithoutJoints(csvPath, tmp); // 5MiB 넘음: 관절(J) 줄을 빼고 다시(S15P31A206-258)
+                    if (new FileInfo(tmp).Length > MaxGzipBytes) File.Delete(tmp); // 그래도 넘음: 요약만 보낸다
                     else Replace(tmp, gz);
                     File.Delete(csvPath);
                 }
@@ -129,6 +130,22 @@ namespace Noddsay.Networking
                 File.WriteAllText(json + ".tmp", summaryJson, new System.Text.UTF8Encoding(false));
                 Replace(json + ".tmp", json); // .json이 생기면 보낼 준비가 끝난 것
                 Prune();
+            }
+        }
+
+        // 아주 긴 경기: 관절 좌표 줄(두 번째 칸 J)만 빼고 나머지(판정 결과 · 요청 · 근접 점수)는 그대로 압축한다
+        static void GzipWithoutJoints(string csvPath, string tmp)
+        {
+            using var reader = new StreamReader(csvPath, new System.Text.UTF8Encoding(false));
+            using var output = File.Create(tmp);
+            using var zip = new GZipStream(output, System.IO.Compression.CompressionLevel.Optimal);
+            using var writer = new StreamWriter(zip, new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                var comma = line.IndexOf(',');
+                if (comma >= 0 && string.CompareOrdinal(line, comma + 1, "J,", 0, 2) == 0) continue;
+                writer.WriteLine(line);
             }
         }
 

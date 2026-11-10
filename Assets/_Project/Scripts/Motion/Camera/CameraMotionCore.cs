@@ -26,6 +26,16 @@ namespace Noddsay.Motion
             public double until;
             public int soloMask; // 한 사람 모션을 팀에 요청했을 때 두 사람 중 누가 했나(비트)
             public long[] crocAfter; // only cycles started after this request can answer it
+            public readonly SeatNear[] near = new SeatNear[MotionBrain.Seats]; // 자리별 요청 동안 가장 가까웠던 때(근접 점수)
+        }
+
+        // 요청 하나 동안 한 자리가 요청 동작에 가장 가까웠던 정도(S15P31A206-258): 동작 장면 비율의 최댓값(기준 30%)과 가장 덜 모자란 장면.
+        public struct SeatNear
+        {
+            public bool Seen;
+            public double Share;
+            public MotionCode Code;
+            public NearMiss Best;
         }
 
         readonly MotionBrain m_Brain;
@@ -60,10 +70,14 @@ namespace Noddsay.Motion
         public event Action<TrackingEvent> TrackingChanged;
         public event Action<Team> TeamEscapeDetected;
         public event Action<Team, MotionCode> TeamMotionDetected;
+        // 요청이 끝날 때(감지 · 게임이 거둠 · 시간 지남 · 판 바뀜) 대상 자리마다 한 번: 요청 번호, 자리, 그 자리가 요청 동작에 가장 가까웠던 정도.
+        // 혼자 하는 동작만(두 사람 동작은 장면별 조건이 없어 안 낸다). 진단 로그 NEAR 줄 · 재생 벤치용이고 게임은 쓰지 않는다.
+        public event Action<int, int, SeatNear> RequestNear;
 
-        public CameraMotionCore(RowingModel model, Func<double> clock)
+        // thresholds: 한 사람 동작 기준값(null = 게임 기본값). 재생 벤치 · 그림자 판정만 다른 묶음을 준다(S15P31A206-258)
+        public CameraMotionCore(RowingModel model, Func<double> clock, MoveThresholds thresholds = null)
         {
-            m_Brain = new MotionBrain(model ?? throw new ArgumentNullException(nameof(model)));
+            m_Brain = new MotionBrain(model ?? throw new ArgumentNullException(nameof(model)), thresholds);
             m_Clock = clock ?? throw new ArgumentNullException(nameof(clock));
         }
 
@@ -98,12 +112,18 @@ namespace Noddsay.Motion
                 if (Targets(request, slot)) Row(slot, RowState.None, m_LastFrameMs);
         }
 
-        public void Cancel(int requestId) => m_Requests.Remove(requestId);
+        public void Cancel(int requestId)
+        {
+            if (!m_Requests.TryGetValue(requestId, out var p)) return;
+            m_Requests.Remove(requestId);
+            EmitNear(p);
+        }
 
         public void SetRound(RoundState state)
         {
             Round = state;
             if (state == RoundState.Start) return;
+            foreach (var p in new List<Pending>(m_Requests.Values)) EmitNear(p);
             m_Requests.Clear();
             for (var i = 0; i < m_XSeen.Length; i++) m_XSeen[i] = double.MinValue;
             ForgetEagles();
@@ -152,9 +172,15 @@ namespace Noddsay.Motion
             if (m_Requests.Count > 0)
             {
                 var now = m_Clock();
-                var done = new List<int>();
-                foreach (var kv in m_Requests) if (now > kv.Value.until) done.Add(kv.Key);
-                foreach (var id in done) m_Requests.Remove(id);
+                var done = new List<Pending>();
+                foreach (var kv in m_Requests) if (now > kv.Value.until) done.Add(kv.Value);
+                foreach (var p in done)
+                {
+                    m_Requests.Remove(p.req.requestId);
+                    EmitNear(p);
+                }
+                if (Round == RoundState.Start)
+                    foreach (var p in m_Requests.Values) TrackNear(p);
                 // 이벤트를 받은 게임이 요청을 바꿀 수 있으니 복사본을 돌고 매번 다시 확인한다
                 foreach (var p in new List<Pending>(m_Requests.Values))
                 {
@@ -162,6 +188,7 @@ namespace Noddsay.Motion
                     var code = Detect(p);
                     if (code == null) continue;
                     m_Requests.Remove(p.req.requestId);
+                    EmitNear(p);
                     if (code == MotionCode.EscapeX) // 요청 답(퀴즈)으로 쓴 X는 풀었다가 다시 해야 탈출 X로 센다
                         for (var slot = 1; slot <= 4; slot++)
                             if (Targets(p.req, slot)) { m_XUsed[slot - 1] = true; m_XSeen[slot - 1] = double.MinValue; }
@@ -341,6 +368,56 @@ namespace Noddsay.Motion
                 MotionCode.Surprise => j.On[(int)MoveKind.Surprise],
                 _ => false,
             };
+        }
+
+        // 근접 점수: 잡혀 있는 대상 자리마다 요청 동작(혼자 하는 것) 중 가장 가까운 것을 남긴다. 비율은 최댓값, 조건은 가장 덜 모자란 장면.
+        void TrackNear(Pending p)
+        {
+            for (var slot = 1; slot <= 4; slot++)
+            {
+                if (!Targets(p.req, slot) || m_Tracking[slot - 1] != TrackingState.Tracked) continue;
+                var j = m_Brain.Solo(slot);
+                ref var s = ref p.near[slot - 1];
+                foreach (var c in p.req.motionCodes)
+                {
+                    if (!SoloKind(c, out var kind)) continue;
+                    var share = c == MotionCode.EscapeX ? j.EscapeShare : j.Share[(int)kind];
+                    var near = c == MotionCode.EscapeX ? j.NearEscape() : j.Near(kind);
+                    if (!s.Seen || share > s.Share) s.Share = share;
+                    if (!s.Seen || (near.Known && (!s.Best.Known || near.Slack > s.Best.Slack)))
+                    {
+                        s.Best = near;
+                        s.Code = c;
+                    }
+                    s.Seen = true;
+                }
+            }
+        }
+
+        void EmitNear(Pending p)
+        {
+            if (RequestNear == null) return;
+            for (var slot = 1; slot <= 4; slot++)
+                if (Targets(p.req, slot) && p.near[slot - 1].Seen) RequestNear(p.req.requestId, slot, p.near[slot - 1]);
+        }
+
+        // 요청 동작 → 혼자 하는 동작 판정 칸(탈출 X는 따로 — kind는 쓰지 않음). 두 사람 동작은 false.
+        static bool SoloKind(MotionCode c, out MoveKind kind)
+        {
+            kind = default;
+            switch (c)
+            {
+                case MotionCode.EscapeX: return true;
+                case MotionCode.CrocClap: kind = MoveKind.Croc; return true;
+                case MotionCode.DodgeLeft: kind = MoveKind.DodgeLeft; return true;
+                case MotionCode.DodgeRight: kind = MoveKind.DodgeRight; return true;
+                case MotionCode.Bow: kind = MoveKind.Bow; return true;
+                case MotionCode.CircleO: kind = MoveKind.O; return true;
+                case MotionCode.Eagle: kind = MoveKind.Eagle; return true;
+                case MotionCode.Peek: kind = MoveKind.Peek; return true;
+                case MotionCode.Surprise: kind = MoveKind.Surprise; return true;
+                default: return false;
+            }
         }
 
         // 자리 상태 확신도: 어깨 · 엉덩이 보임 평균

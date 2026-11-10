@@ -53,6 +53,17 @@ CAUSES = [
     ('pair', '짝 동작', '두 사람 동작은 장면별 판정을 로그에 안 남겨 원인을 못 나눔'),
 ]
 ALWAYS_ON = [('EscapeX', 'TEAMX', '탈출 X'), ('Eagle', 'TEAM', '독수리')]
+# NEAR 줄 조건 이름(MoveThresholds 필드) → 뜻. Unity 재생 벤치(CameraReplayBench)와 같다.
+COND_KO = {
+    'OAbove': 'O: 손목이 코보다 위', 'OStill': 'O: 손 멈춤',
+    'EagleSpread': '독수리: 두 손목 사이(어깨너비)', 'EagleLow': '독수리: 손 높이(어깨선 아래)', 'EagleStill': '독수리: 손 멈춤',
+    'PeekX': '눈 가리기: 손이 가운데', 'PeekLow': '눈 가리기: 손 높이', 'PeekAbove': '눈 가리기: 손이 코 근처', 'PeekSpread': '눈 가리기: 두 손 좌우', 'PeekStill': '눈 가리기: 손 멈춤',
+    'Lean': '피하기: 몸 기울기', 'BowTorso': '몸통/어깨 비율', 'BowNose': '숙이기: 코 높이',
+    'UpHigh': '정체: 위 손 높이', 'UpOut': '정체: 위 손 바깥', 'DownLow0': '정체: 아래 손 높이(위쪽 한계)', 'DownLow1': '정체: 아래 손 높이(아래쪽 한계)',
+    'DownOut': '정체: 아래 손 바깥', 'UpSide': '정체: 두 손 반대쪽', 'UpStill': '정체: 손 멈춤',
+    'CrocGap': '악어박수: 입 벌림', 'CrocDx': '악어박수: 두 손 좌우 차이', 'CrocHigh': '악어박수: 위 손 높이', 'CrocLow0': '악어박수: 아래 손 높이(위)', 'CrocLow1': '악어박수: 아래 손 높이(아래)',
+    'EscapeWristUp': '탈출 X: 손목이 팔꿈치 위', 'EscapeCross': '탈출 X: 손목 엇갈림', 'EscapeEye': '탈출 X: 검지가 눈에서 떨어짐', 'EscapeGather': '탈출 X: 손이 가운데', 'EscapeGap': '탈출 X: 두 손 사이',
+}
 # 정답이 아닌 '대기 창': S15P31A206-250 전 버전은 아이템을 든 팀이 0.5초 쉬면 3초 동안 독수리를 기다리는 팀 요청을 열었다.
 # 플레이어가 독수리를 하려던 때가 아니라서(노를 젓는 중이 대부분) 성공률에서 빼고 따로 보여 준다.
 LISTENING = {('Eagle', 'team')}
@@ -149,18 +160,30 @@ def parse_log(text: str) -> dict | None:
     meta = json.loads(lines[0][6:])
     frames = defaultdict(list)          # slot → [(t, tracking, row, present, moves)]
     reqs, ges, cancels, team_fires = [], {}, {}, []
+    near = defaultdict(list)            # 요청 번호 → [{slot, code, share, slack, cond, value, above, thr}] (S15P31A206-258 NEAR 줄)
+    joints = False
     end = 0.0
     for line in lines[2:]:
-        c = line.split(',')
-        if len(c) < 3:
+        head = line.split(',', 2)
+        if len(head) < 3:
             continue
         try:
-            t = float(c[0])
+            t = float(head[0])
         except ValueError:
             continue
         end = max(end, t)
-        kind = c[1]
-        if kind == 'F' and len(c) >= 13:
+        kind = head[1]
+        if kind in ('J', 'P'):  # 관절 좌표는 재생 벤치(Unity)가 쓴다
+            joints = True
+            continue
+        c = line.split(',')
+        if kind == 'NEAR' and len(c) >= 11:
+            try:
+                near[c[2]].append({'slot': int(c[3]), 'code': c[4], 'share': float(c[5]), 'slack': float(c[6]) if c[6] else None,
+                                   'cond': c[7] or None, 'value': float(c[8]) if c[8] else None, 'above': c[9] == '>', 'thr': float(c[10]) if c[10] else None})
+            except ValueError:
+                pass
+        elif kind == 'F' and len(c) >= 13:
             moves = frozenset() if c[12] in ('', '-') else frozenset(c[12].split('|'))
             frames[int(c[2])].append((t, c[5], c[6], c[3] == '1', moves))
         elif kind == 'REQ' and len(c) >= 7:
@@ -173,7 +196,8 @@ def parse_log(text: str) -> dict | None:
             team_fires.append((t, int(c[2]), 'EscapeX'))
         elif kind == 'TEAM' and len(c) >= 4:
             team_fires.append((t, int(c[2]), c[3]))
-    return {'meta': meta, 'frames': frames, 'reqs': reqs, 'ges': ges, 'cancels': cancels, 'team_fires': team_fires, 'end': end}
+    return {'meta': meta, 'frames': frames, 'reqs': reqs, 'ges': ges, 'cancels': cancels, 'team_fires': team_fires, 'end': end,
+            'near': near, 'joints': joints}
 
 
 def load(args) -> list[Game]:
@@ -236,7 +260,8 @@ def raw_requests(log: dict) -> list[dict]:
         g, c = log['ges'].get(r['id']), log['cancels'].get(r['id'])
         tg = targets(r)
         item = {'motion': '|'.join(r['codes']), 'target': 'slot' if r['slot'] > 0 else 'team',
-                'targetId': r['slot'] if r['slot'] > 0 else (1 if tg[0] == 1 else 2), 'latencyMs': None, 'cause': None}
+                'targetId': r['slot'] if r['slot'] > 0 else (1 if tg[0] == 1 else 2), 'latencyMs': None, 'cause': None,
+                'near': log.get('near', {}).get(r['id'], [])}
         if g is not None and (c is None or g <= c[0]):
             item['outcome'] = 'recognized'
             item['latencyMs'] = round((g - t0) * 1000)
@@ -492,6 +517,29 @@ def build(games: list[Game], out: Path) -> None:
     sec_cause = table(['동작 · 대상', '시간 초과'] + [c[1] for c in CAUSES], rows) if rows else '<p class="note">원본이 있는 경기의 시간 초과가 없어요.</p>'
     cause_help = ''.join(f'<li><b>{esc(n)}</b>: {esc(d)}</li>' for _, n, d in CAUSES)
 
+    # 근접 점수(NEAR 줄, S15P31A206-258 이후 버전): 놓친 요청에서 대상 자리가 동작에 얼마나 가까웠나
+    near_rows, near_games = [], sum(1 for g in raw_games if any(g.log['near'].values()))
+    for k in order:
+        seats = [n for g in raw_games for r in raws[g.event] if (r['motion'], r['target']) == k and r['cause'] for n in r['near']]
+        if not seats:
+            continue
+        tried = sum(1 for n in seats if n['share'] > 0)
+        conds = defaultdict(list)
+        for n in seats:
+            if n['cond'] and n['value'] is not None:
+                conds[n['cond']].append(n)
+        top = sorted(conds.items(), key=lambda kv: -len(kv[1]))[:3]
+        parts = []
+        for cond, ns in top:
+            vals = sorted(n['value'] for n in ns)
+            med = vals[len(vals) // 2]
+            close = sum(1 for n in ns if n['slack'] is not None and n['slack'] > -0.1)
+            parts.append(f'{esc(COND_KO.get(cond, cond))} {len(ns)}번 <span class="dim">(가운데 값 {med:.2f}, 기준 {"&gt;" if ns[0]["above"] else "&lt;"} {ns[0]["thr"]:g}, '
+                         f'0.1 안으로 모자람 {close}번)</span>')
+        near_rows.append(f'<tr><td>{esc(motion_label(*k))}</td><td>{len(seats)}</td><td>{tried}</td><td style="text-align:left">{"<br>".join(parts)}</td></tr>')
+    sec_near = (table(['동작 · 대상', '놓친 요청의 대상 자리', '잠깐이라도 그 동작이 잡힘', '가장 많이 모자란 조건'], near_rows) if near_rows
+                else f'<p class="note">근접 점수가 있는 놓친 요청이 없어요(근접 점수는 S15P31A206-258 이후 버전 경기부터 남아요. 지금 {near_games}판).</p>')
+
     # 자리 · 팀별
     who = defaultdict(lambda: [0, 0])
     for g in games:
@@ -624,6 +672,11 @@ def build(games: list[Game], out: Path) -> None:
 <h2>시간 초과 원인 (원본 로그가 있는 경기)</h2>
 {sec_cause}
 <details><summary>원인 나누는 기준</summary><ul>{cause_help}</ul></details>
+
+<h2>놓친 요청은 동작에 얼마나 가까웠나 (근접 점수)</h2>
+<p class="note">요청 동안 그 동작 장면 비율이 가장 높았던 값(30% 넘으면 켜짐)과, 가장 가까웠던 장면에서 가장 모자란 조건이에요. 기준 바로 아래(0.1 안)에 몰려 있으면 그 기준을 조금 바꿔 볼 만하고,
+많이 모자라면 사람이 안 했거나 안내 문제일 가능성이 커요. 바꿨을 때 다른 동작이 잘못 잡히는지는 Unity <code>noddsay &gt; Motion &gt; Replay Camera Logs</code>(재생 벤치)로 확인해요.</p>
+{sec_near}
 {sec_listen}
 
 <h2>버전별 비교</h2>
