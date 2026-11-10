@@ -22,6 +22,8 @@ namespace Noddsay.Motion
         const float k_KeepMargin = 0.05f;
         // 같은 사람: 이웃 두 칸이 잡은 사람의 어깨 가운데가 가로 · 세로 모두 이만큼 안이면 한 사람으로 보고, 어깨 가운데가 몫 밖인 칸 쪽을 놓는다.
         const float k_SameMan = 0.04f;
+        // 사람을 새로 찾을 때 '가장 가까운 사람'으로 고를 수 있는 크기 상한(원본 영상 높이 비율, DetectionPicker)
+        const float k_MaxNearSize = 1.2f;
 
         // 화면 4자리(원본 영상 왼쪽부터): x0, x1, 몫 [이상, 미만)
         static readonly float[][] k_Tiles =
@@ -52,17 +54,19 @@ namespace Noddsay.Motion
 
         public SeatPose[] Seats { get; } = { new(), new(), new(), new() };
         public int DetectorCalls { get; private set; }
+        /// <summary>사람을 새로 찾을 때 후보 중 칸 몫 안의 가장 크게 보이는(가까운) 사람을 고른다. false면 예전처럼 점수가 가장 높은 사람(비교 시험용).</summary>
+        public bool PreferNearest = true;
+        /// <summary>사람 찾기를 돌릴 때마다(칸, 결과): 후보 수 · 고른 사람 · 예전 방식이 골랐을 사람. 진단 로그 DET 줄용.</summary>
+        public event Action<int, DetectionPicker.Result> Detected;
 
         public PoseTracker4(ModelAsset detector, ModelAsset landmarker, TextAsset anchorsCsv, bool smooth = true)
         {
             m_Smooth = smooth;
             m_Anchors = BlazeUtils.LoadAnchors(anchorsCsv.text, k_NumAnchors);
-            // 예제와 같이: 사람 찾기 결과 중 가장 확실한 한 명만 고르는 처리를 모델 뒤에 붙인다
-            var model = ModelLoader.Load(detector);
-            var graph = new FunctionalGraph();
-            var outputs = Functional.Forward(model, graph.AddInput(model, 0));
-            var best = BlazeUtils.ArgMaxFiltering(outputs[0], outputs[1]);
-            m_Detector = new Worker(graph.Compile(best.Item1, best.Item2, best.Item3), BackendType.GPUCompute);
+            // 사람 찾기 모델은 그대로 돌리고(뒤에 연산을 붙이지 않음) 모든 후보(상자 (1, 2254, 12) · 점수 (1, 2254, 1))를 받아 CPU에서 고른다(DetectionPicker).
+            // 예제는 모델 뒤에 '가장 확실한 한 명' 고르기를 붙였지만, 뒷사람을 잡지 않게 후보 중 가장 가까운 사람을 고르려고 바꿨다.
+            // (모델 뒤에 Clamp · Sigmoid를 붙인 그래프는 에디터에서 GPU 연산 중 Unity가 꺼졌다 — 2026-11-10, 그래서 그래프는 건드리지 않는다)
+            m_Detector = new Worker(ModelLoader.Load(detector), BackendType.GPUCompute);
             m_Landmarker = new Worker(ModelLoader.Load(landmarker), BackendType.GPUCompute);
             m_DetectorInput = new Tensor<float>(new TensorShape(1, k_DetectorSize, k_DetectorSize, 3));
             m_LandmarkerInput = new Tensor<float>(new TensorShape(1, k_LandmarkerSize, k_LandmarkerSize, 3));
@@ -115,7 +119,7 @@ namespace Noddsay.Motion
             if (st.kp1 == null)
             {
                 DetectorCalls++;
-                if (!Detect(img, out var a, out var b))
+                if (!Detect(i, img, W, x0, out var a, out var b))
                 {
                     if (LostReason[i] == null) LostReason[i] = "detect";
                     return false;
@@ -178,7 +182,9 @@ namespace Noddsay.Motion
         }
 
         // 칸 그림을 정사각형으로 맞춰(남는 곳은 0) 사람 찾기 — 예제와 같은 계산. kp1 = 엉덩이 가운데, kp2 = 몸 크기 · 기울기 점.
-        bool Detect(Texture img, out float2 kp1, out float2 kp2)
+        // 칸 그림에서 사람 찾기: 후보 중 칸 몫 안에서 가장 크게 보이는 사람(PreferNearest), 몫 안 후보가 없으면 점수가 가장 높은 사람.
+        // tile = 칸 번호, W = 원본 영상 너비, x0 = 칸 그림 왼쪽(원본 픽셀)
+        bool Detect(int tile, Texture img, float W, int x0, out float2 kp1, out float2 kp2)
         {
             kp1 = kp2 = default;
             var size = Mathf.Max(img.width, img.height);
@@ -186,14 +192,32 @@ namespace Noddsay.Motion
             var M = BlazeUtils.mul(BlazeUtils.TranslationMatrix(0.5f * (new float2(img.width, img.height) + new float2(-size, size))), BlazeUtils.ScaleMatrix(new float2(scale, -scale)));
             BlazeUtils.SampleImageAffine(img, m_DetectorInput, M);
             m_Detector.Schedule(m_DetectorInput);
-            using var idx = (m_Detector.PeekOutput(0) as Tensor<int>).ReadbackAndClone();
-            using var score = (m_Detector.PeekOutput(1) as Tensor<float>).ReadbackAndClone();
-            using var box = (m_Detector.PeekOutput(2) as Tensor<float>).ReadbackAndClone();
-            if (score[0] < k_ScoreThreshold)
+            using var boxT = (m_Detector.PeekOutput(0) as Tensor<float>).ReadbackAndClone();
+            using var scoreT = (m_Detector.PeekOutput(1) as Tensor<float>).ReadbackAndClone();
+            var stride = boxT.shape[2];
+            var share = k_Tiles[tile];
+            bool InShare(float x, float y)
+            {
+                var p = BlazeUtils.mul(M, new float2(x, y));
+                var cx = (x0 + p.x) / W;
+                return cx >= share[2] && cx < share[3];
+            }
+            var boxes = boxT.DownloadToArray();
+            var scores = scoreT.DownloadToArray();
+            for (var k = 0; k < scores.Length; k++) scores[k] = 1f / (1f + Mathf.Exp(-Mathf.Clamp(scores[k], -100f, 100f))); // 예제 ScoreFiltering과 같은 점수(0~1)
+            var h = Mathf.Max(1, img.height);
+            // 가까운 사람이라도 크기가 화면 높이의 1.2배를 넘으면 헛잡힘으로 본다(플레이어는 0.3~0.5, 카메라 바로 앞도 1 안쪽)
+            var r = DetectionPicker.Pick(scores, boxes, stride, m_Anchors, k_DetectorSize, InShare, PreferNearest, k_MaxNearSize * h / scale);
+            // 크기를 원본 영상 높이 비율로 바꿔 알린다(검출기 그림 1픽셀 = 칸 그림 scale 픽셀)
+            r.Size *= scale / h;
+            r.TopSize *= scale / h;
+            Detected?.Invoke(tile, r);
+            if (r.Anchor < 0 || r.Score < k_ScoreThreshold)
                 return false;
-            var anchor = k_DetectorSize * new float2(m_Anchors[idx[0], 0], m_Anchors[idx[0], 1]);
-            kp1 = BlazeUtils.mul(M, anchor + new float2(box[0, 0, 4], box[0, 0, 5]));
-            kp2 = BlazeUtils.mul(M, anchor + new float2(box[0, 0, 6], box[0, 0, 7]));
+            var o = r.Anchor;
+            var anchor = k_DetectorSize * new float2(m_Anchors[o, 0], m_Anchors[o, 1]);
+            kp1 = BlazeUtils.mul(M, anchor + new float2(boxes[o * stride + 4], boxes[o * stride + 5]));
+            kp2 = BlazeUtils.mul(M, anchor + new float2(boxes[o * stride + 6], boxes[o * stride + 7]));
             return true;
         }
 

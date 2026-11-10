@@ -360,6 +360,7 @@ namespace Noddsay.Motion
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+                m_Tracker.Detected += LogDetect;
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = 0;
@@ -483,6 +484,16 @@ namespace Noddsay.Motion
         {
             m_Log?.Event("ROW", e.playerSlot + "," + e.state);
             m_Stats.Row(e.playerSlot, e.state);
+        }
+
+        // 사람 찾기(새로 찾거나 뒷사람으로 걸러 다시 찾을 때)마다: 자리, 서로 다른 후보 수, 칸 몫 안 후보 수, 고른 사람 크기 · 점수, 예전 방식(점수 1등) 크기 · 점수, 다르게 골랐나.
+        // 크기 = 원본 영상 높이 비율(가까울수록 큼). 뒷사람 때문에 인식이 끊기는지 로그로 보려고(S15P31A206-266).
+        void LogDetect(int tile, DetectionPicker.Result r)
+        {
+            if (m_Log == null || !m_Log.Writing) return;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            m_Log.Event("DET", MotionBrain.SlotOfTile(tile) + "," + r.People + "," + r.InShare + "," + r.Size.ToString("0.000", inv) + "," + r.Score.ToString("0.00", inv)
+                + "," + r.TopSize.ToString("0.000", inv) + "," + r.TopScore.ToString("0.00", inv) + "," + (r.Switched ? 1 : 0));
         }
 
         void LogTracking(TrackingEvent e)
