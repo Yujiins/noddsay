@@ -17,6 +17,7 @@ namespace Noddsay.Gameplay
         readonly Dictionary<string,JObject> groups=new Dictionary<string,JObject>();
         readonly Dictionary<int,string> pending=new Dictionary<int,string>();
         JObject body;
+        readonly string[] teamNames=new string[2];
         string owner,id,lastState;
         bool active;
         float next;
@@ -28,6 +29,7 @@ namespace Noddsay.Gameplay
             race=source;router=source.Stage.Router;owner=user;id=eventId;sequence=0;groups.Clear();pending.Clear();
             body=new JObject { ["schema"]=1,["sequence"]=0,["motionCollected"]=router && router.HasSource };
             foreach(string key in new[]{"mapId","mapName","mapVersion","rulesVersion","clientVersion","inputMode","startedAt"})body[key]=metadata[key].DeepClone();
+            for(int t=0;t<2;t++)teamNames[t]=(string)metadata["teams"]?[t]?["teamName"];
             var seats=new JArray();
             for(int i=0;i<4;i++)seats.Add(new JObject { ["slot"]=i+1,["forward"]=0,["backward"]=0,["present"]=JValue.CreateNull(),["rejected"]=new JObject { ["STUNNED"]=0,["COOLDOWN"]=0,["AIRBORNE"]=0,["COURSE_BLOCKED"]=0,["ESCAPE_HELD"]=0 } });
             body["seats"]=seats;
@@ -74,6 +76,7 @@ namespace Noddsay.Gameplay
             body["requests"]=(bool)body["motionCollected"]?new JArray(groups.OrderBy(p=>p.Key).Select(p=>p.Value.DeepClone())):JValue.CreateNull();
             var teams=new JArray();var log=race.Telemetry.LastSnapshot;
             for(int t=0;t<2;t++) {int team=t+1;teams.Add(new JObject { ["teamId"]=team,["progress"]=boats[t]?Mathf.Clamp01(boats[t].Progress):0,
+                ["teamName"]=teamNames[t]!=null?new JValue(teamNames[t]):JValue.CreateNull(),
                 ["itemsUsed"]=log?["itemEvents"]?.Count(e=>(int)e["actorTeam"]==team && (string)e["eventType"]=="USE")??0,
                 ["obstacleCollisions"]=log?["collisionEvents"]?.Count(e=>(int)e["teamId"]==team && (string)e["category"]=="OBSTACLE")??0,
                 ["terrainCollisions"]=log?["collisionEvents"]?.Count(e=>(int)e["teamId"]==team && (string)e["category"]=="TERRAIN")??0 });}
