@@ -140,7 +140,11 @@ namespace Noddsay.Editor
             AssetDatabase.SaveAssets();
             string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
             if (scenes.Length == 0) throw new InvalidOperationException("Enable at least one scene in Build Profiles.");
-            Directory.CreateDirectory(Path.GetDirectoryName(WindowsExecutable));
+            // Start from an empty folder: the installer ships the whole folder, so files from an older build must not linger.
+            string folder = Path.GetDirectoryName(WindowsExecutable);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            if (File.Exists(BuildInfoPath)) File.Delete(BuildInfoPath);
+            Directory.CreateDirectory(folder);
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = scenes,
@@ -150,7 +154,46 @@ namespace Noddsay.Editor
             });
             if (result.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException("Windows build failed: " + result.summary.result);
+            WriteBuildInfo();
             Debug.Log("noddsay Windows 64-bit build succeeded: " + WindowsExecutable);
+        }
+
+        // Read by scripts/build-installer.ps1 (S15P31A206-264). Kept beside, not inside, the shipped folder.
+        public const string BuildInfoPath = "Builds/build-info.json";
+
+        [Serializable]
+        private sealed class BuildInfo
+        {
+            public string version, apiBaseUrl, commit, builtAt;
+        }
+
+        private static void WriteBuildInfo()
+        {
+            var info = new BuildInfo
+            {
+                // The exe's own version resource is the Unity version, so the installer reads the game version from here.
+                version = PlayerSettings.bundleVersion,
+                // The address the built app will use, resolved the same way the app resolves it at start.
+                apiBaseUrl = AppBootstrap.ResolveApiBaseUrl(),
+                commit = GitHead(),
+                builtAt = DateTime.UtcNow.ToString("o")
+            };
+            File.WriteAllText(BuildInfoPath, JsonUtility.ToJson(info, true));
+        }
+
+        private static string GitHead()
+        {
+            try
+            {
+                using var git = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", "rev-parse HEAD")
+                {
+                    RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true
+                });
+                string head = git?.StandardOutput.ReadToEnd().Trim();
+                git?.WaitForExit();
+                return git != null && git.ExitCode == 0 ? head : null;
+            }
+            catch (Exception) { return null; }
         }
     }
 }

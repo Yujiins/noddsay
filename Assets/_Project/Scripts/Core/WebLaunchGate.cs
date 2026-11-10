@@ -13,7 +13,8 @@ namespace Noddsay.Core
     /// <summary>
     /// Release Windows builds start only from the website's 게임 시작 (team decision 2026-11-06, S15P31A206-218).
     /// Started directly, the app registers noddsay:// for this Windows user, opens the website and quits. Started by
-    /// noddsay://launch?requestId=…, it signs in with the website's account before the Frontend loads.
+    /// noddsay://launch?requestId=…, it first installs a newer registered version if there is one (ClientUpdateGate,
+    /// S15P31A206-264), then signs in with the website's account before the Frontend loads.
     /// The editor and development builds skip this, so the team can keep pressing Play.
     /// </summary>
     [DisallowMultipleComponent]
@@ -46,6 +47,13 @@ namespace Noddsay.Core
                 yield break;
             }
 
+            // Before binding: a bound request belongs to this process, so the updated game could not continue it.
+            var update = gameObject.AddComponent<ClientUpdateGate>();
+            yield return update.Run(launch.Value, apiBaseUrl, site);
+            bool proceed = update.Continue;
+            Destroy(update);
+            if (!proceed) yield break;
+
             notice = Connecting;
             lifetime = new CancellationTokenSource();
             Task task = new DesktopLaunchClient(AppSession.Api, AppSession.Auth).SignInAsync(launch.Value, lifetime.Token);
@@ -76,14 +84,7 @@ namespace Noddsay.Core
         private void OnGUI()
         {
             if (notice == null) return;
-            var screen = new Rect(0, 0, Screen.width, Screen.height);
-            GUI.DrawTexture(screen, Texture2D.blackTexture);
-            var style = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter, wordWrap = true, fontSize = Mathf.Max(18, Screen.height / 28)
-            };
-            style.normal.textColor = Color.white;
-            GUI.Label(screen, notice, style);
+            LaunchScreen.Draw(notice);
         }
 
         // https://host/api/v1 → https://host/ (the website and the API share one origin).
