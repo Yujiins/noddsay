@@ -68,6 +68,7 @@ COND_KO = {
 # 플레이어가 독수리를 하려던 때가 아니라서(노를 젓는 중이 대부분) 성공률에서 빼고 따로 보여 준다.
 LISTENING = {('Eagle', 'team')}
 JOIN_S = 0.3        # 같은 동작 덩어리로 잇는 끊김
+CANCEL_AS_TIMEOUT_MS = 250  # 창이 끝나기 이만큼 안에 게임이 거두면 시간 초과(Unity CameraRaceStats와 같음)
 MATCH_AFTER_S = 4.0  # 혼자 한 덩어리가 끝난 뒤 이만큼 안에 팀 동작이 나가면 '짝이 맞음'
 
 
@@ -265,8 +266,8 @@ def raw_requests(log: dict) -> list[dict]:
         if g is not None and (c is None or g <= c[0]):
             item['outcome'] = 'recognized'
             item['latencyMs'] = round((g - t0) * 1000)
-        elif c is not None:
-            item['outcome'] = 'timedOut' if c[1] >= r['window'] else 'cancelled'
+        elif c is not None:  # 창이 끝나기 0.25초 안에 거둔 것도 시간 초과(번개 방어, CameraRaceStats.CancelAsTimeoutMs)
+            item['outcome'] = 'timedOut' if c[1] >= r['window'] - CANCEL_AS_TIMEOUT_MS else 'cancelled'
         else:
             item['outcome'] = 'timedOut' if log['end'] - t0 >= win else 'cancelled'
         if item['outcome'] == 'timedOut':
@@ -358,11 +359,10 @@ def raw_seats(log: dict) -> list[dict]:
 
 
 def request_counts(g: Game) -> list[dict]:
-    """경기 하나의 요청 집계(요약이 있으면 요약 — Unity가 낸 공식 값, 없으면 원본 재계산)."""
-    if g.summary is not None:
-        return [dict(r) for r in g.summary.get('requests', [])]
+    """경기 하나의 요청 집계. 원본이 있으면 원본으로 다시 센다(번개 방어처럼 창 끝 직전에 거둔 요청을 시간 초과로 — 예전 빌드 요약은 취소로 셌다).
+    원본이 없으면(만료) Unity가 낸 요약 값."""
     if g.log is None:
-        return []
+        return [dict(r) for r in (g.summary or {}).get('requests', [])]
     acc = {}
     for r in raw_requests(g.log):
         k = (r['motion'], r['target'], r['targetId'])
@@ -700,7 +700,7 @@ def build(games: list[Game], out: Path) -> None:
 <div class="cards">{card_html}</div>
 
 <h2>동작별 요청 성공률</h2>
-<p class="note">성공 · 시간 초과 · 취소 횟수는 경기 요약(Unity가 경기 끝에 낸 공식 값)에서, 걸린 시간은 원본 로그가 있는 경기의 요청을 모두 모아 계산해요(경기별 중앙값을 평균하지 않음).</p>
+<p class="note">성공 · 시간 초과 · 취소 횟수는 원본 로그로 다시 셌어요(원본이 만료된 경기만 경기 요약 값). 창이 끝나기 0.25초 안에 게임이 거둔 요청(번개 방어 실패 등)은 시간 초과로 세요. 걸린 시간은 원본의 요청을 모두 모아 계산해요(경기별 중앙값을 평균하지 않음).</p>
 {sec_motion}
 
 <h2>시간 초과 원인 (원본 로그가 있는 경기)</h2>
@@ -744,7 +744,7 @@ def build(games: list[Game], out: Path) -> None:
 {sec_perf}
 
 <h2>경기 목록</h2>
-<p class="note">'요약 ↔ 원본'은 원본 로그로 요청 결과를 다시 세어 요약과 같은지예요. 계정 정보는 받지도 넣지도 않았어요.</p>
+<p class="note">'요약 ↔ 원본'은 원본 로그로 다시 센 요청 결과가 경기 요약과 같은지예요. 번개 방어 실패를 취소로 세던 예전 빌드는 '다름'으로 나와요. 계정 정보는 받지도 넣지도 않았어요.</p>
 {sec_games}
 </main></body></html>
 """

@@ -500,7 +500,11 @@ namespace Noddsay.Motion
 
         void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
         void LogTeamMotion(Team team, MotionCode code) => m_Log?.Event("TEAM", ((int)team + 1) + "," + code); // 요청 없는 팀 독수리(팀 1 · 2, 동작)
-        void LogNear(int requestId, int slot, CameraMotionCore.SeatNear near) => m_Log?.Event("NEAR", CameraLogFormat.Near(requestId, slot, near)); // 요청 근접 점수(S15P31A206-258)
+        void LogNear(int requestId, int slot, CameraMotionCore.SeatNear near) // 요청 근접 점수(S15P31A206-258): 로그 NEAR 줄 + 경기 요약 "near"
+        {
+            m_Log?.Event("NEAR", CameraLogFormat.Near(requestId, slot, near));
+            m_Stats.Near(requestId, slot, near);
+        }
 
         void OnDisable()
         {

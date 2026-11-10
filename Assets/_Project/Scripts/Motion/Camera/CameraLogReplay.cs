@@ -150,7 +150,7 @@ namespace Noddsay.Motion
                     case "CANCEL":
                         if (c.Length < 4 || !int.TryParse(c[2], out var cid)) break;
                         now = ms;
-                        if (requests.TryGetValue(cid, out var cq) && cq.LoggedMs == null && double.TryParse(c[3], NumberStyles.Float, k_Inv, out var age) && age < cq.WindowMs)
+                        if (requests.TryGetValue(cid, out var cq) && cq.LoggedMs == null && double.TryParse(c[3], NumberStyles.Float, k_Inv, out var age) && age < cq.WindowMs - CameraRaceStats.CancelAsTimeoutMs)
                             cq.LoggedCancelled = true;
                         active.Remove(cid);
                         core.Cancel(cid);

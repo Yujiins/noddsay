@@ -47,6 +47,7 @@ internal static class CameraShadowChecks
         var stats = new CameraRaceStats(() => now);
         stats.Begin(Guid.NewGuid(), DateTimeOffset.Now, live.GetTracking, live.GetRow);
         live.GestureDetected += e => stats.Gesture(e.requestId);
+        live.RequestNear += stats.Near;
 
         var requests = new List<(double at, MotionRequest req)>
         {
@@ -110,9 +111,32 @@ internal static class CameraShadowChecks
 
         var summary = stats.End(true, new CameraInfo { Name = "cam", Width = 640, Height = 360 }, null,
             new RaceMeta { ClientVersion = "test", MapId = "synthetic", MapVersion = "local", RulesVersion = "local" }, "[" + baseline.End(now) + "," + strict.End(now) + "]");
+        var dump = Environment.GetEnvironmentVariable("SUMMARY_DUMP"); // 경로를 주면 확장 칸이 들어간 요약 예시를 남긴다(백엔드 시험용)
+        if (!string.IsNullOrEmpty(dump)) File.WriteAllText(dump, summary);
         var parsed = (Dictionary<string, object>)MiniJson.Parse(summary);
         check(parsed.ContainsKey("shadow") && ((List<object>)parsed["shadow"]).Count == 2 && Convert.ToInt32(parsed["schema"]) == 1,
             "shadow: the race summary carries the shadow results as an extension field");
+        var latency = (List<object>)parsed["latency"];
+        var eagleMs = latency.Find(o => (string)((Dictionary<string, object>)o)["motion"] == "Eagle");
+        check(eagleMs != null && ((List<object>)((Dictionary<string, object>)eagleMs)["ms"]).Count == 1 && latency.Count == 2,
+            "summary: latency lists every recognized request's ms per motion group (to pool medians across games)");
+        var near = parsed.ContainsKey("near") ? (List<object>)parsed["near"] : new List<object>();
+        var o2 = near.Count == 1 ? (Dictionary<string, object>)near[0] : null;
+        check(o2 != null && (string)o2["motion"] == "CircleO" && Convert.ToInt32(o2["slot"]) == 2 && ((string)o2["cond"]).StartsWith("O")
+              && Convert.ToDouble(o2["slack"]) < 0 && o2["above"] is bool,
+            "summary: near lists the timed-out request's closeness (cancelled and recognized requests are left out)");
+        var stats3 = new CameraRaceStats(() => now);
+        stats3.Begin(Guid.NewGuid(), DateTimeOffset.Now, live.GetTracking, live.GetRow);
+        var start = now;
+        stats3.Request(new MotionRequest { requestId = 9, playerSlot = 0, team = Team.A, motionCodes = new[] { MotionCode.Tada }, windowMs = 5000 });
+        now = start + 4950; stats3.CancelRequest(9);
+        stats3.Request(new MotionRequest { requestId = 10, playerSlot = 0, team = Team.A, motionCodes = new[] { MotionCode.Hula }, windowMs = 5000 });
+        now = start + 6000; stats3.CancelRequest(10);
+        var s3 = (Dictionary<string, object>)MiniJson.Parse(stats3.End(true, new CameraInfo { Name = "cam", Width = 640, Height = 360 }, null,
+            new RaceMeta { ClientVersion = "test", MapId = "synthetic", MapVersion = "local", RulesVersion = "local" }));
+        Dictionary<string, object> G(string m) { foreach (var x in (List<object>)s3["requests"]) if ((string)((Dictionary<string, object>)x)["motion"] == m) return (Dictionary<string, object>)x; return null; }
+        check(N(G("Tada"), "timedOut") == 1 && N(G("Hula"), "cancelled") == 1,
+            "summary: a defence request withdrawn 50 ms before its window ends counts as a timeout, one withdrawn early as a cancel");
         var stats2 = new CameraRaceStats(() => now);
         stats2.Begin(Guid.NewGuid(), DateTimeOffset.Now, live.GetTracking, live.GetRow);
         var big = "[{\"name\":\"" + new string('x', 20000) + "\"}]";
