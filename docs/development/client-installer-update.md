@@ -108,4 +108,4 @@ docker exec -i noddsay-db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_U
 
 ## 알려진 문제
 
-- **Chrome이 예전 zip 게임을 계속 여는 경우(2026-11-10, 연호 PC)**: 설치형을 설치해 `noddsay://` 등록이 설치 폴더로 바뀐 뒤에도, Chrome만 예전 zip 폴더의 exe를 실행했다(Chrome을 다시 켜도 같음, `rundll32 url.dll`·PowerShell 등 Windows 기본 실행은 설치 폴더로 열림, 레지스트리·Chrome 프로필에 예전 경로 없음). 예전 폴더 이름을 바꾸자 Chrome은 아무것도 열지 못했다. 원인은 아직 모른다. 1.3.0 공개 전에 다른 PC에서 "zip 1.1.1 사용 → 설치 파일 설치 → Chrome 게임 시작"을 재현해 본다(재현되면 안내 문구 또는 대책 추가).
+- **Chrome이 예전 zip 게임을 계속 여는 경우(2026-11-10, 연호 PC)**: 설치형을 설치해 `noddsay://` 등록이 설치 폴더로 바뀐 뒤에도, Chrome만 예전 zip 폴더의 exe를 실행했다(Chrome을 다시 켜도 같음, `rundll32 url.dll`·PowerShell 등 Windows 기본 실행은 설치 폴더로 열림, 레지스트리·Chrome 프로필에 예전 경로 없음). 예전 폴더 이름을 바꾸자 Chrome은 아무것도 열지 못했다. 원인은 아직 모른다. 2026-11-10 다른 PC에서 "zip 1.1.1 사용 → 설치 파일 설치 → 같은 Chrome에서 게임 시작"을 해 보니 설치한 게임이 정상 실행돼 재현되지 않았다. 연호 PC 환경 문제로 보고, 그 PC에서는 Edge로 확인한다.
