@@ -108,6 +108,14 @@ JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은
 - **쓰는 곳**: [카메라 인식률 리포트](../development/camera-recognition-report.md)(근접 점수), Unity `noddsay > Motion > Replay Camera Logs`(재생 벤치 — 관절을 판정기에 다시 넣어 일치율 · 근접 점수 · 후보 기준 비교).
 - 이 줄이 없는 예전 로그(S15P31A206-258 전 버전)는 재생 벤치가 건너뛴다.
 
+### 그림자 판정(S15P31A206-259)
+
+`Assets/_Project/Resources/camera-shadow.txt`에 후보 기준이 있으면(최대 2개) 경기 동안 실제 판정기 옆에서 후보 기준 판정기와 비교용 '지금 기준' 판정기를 같이 돌린다. 결과는 게임에 보내지 않는다.
+
+- 원본 줄: `SHADOW,번호,SET,이름,기준`(경기 출발 때), `SHADOW,번호,GES,요청,자리,동작` · `SHADOW,번호,TEAMX,팀` · `SHADOW,번호,TEAM,팀,동작`. 번호 0이 '지금 기준'이다.
+- 요약 확장 칸 `shadow`(서버가 그대로 보관): 그림자마다 `{name, thresholds, requests[{motion,target,targetId,asked,recognized,timedOut,cancelled,medianMs}], offRequestOnSec{동작:초}, forwardSec[4], teamEscapes, teamEagles}`. 요청 결과는 위 표와 같은 정의다. 다만 실제 판정기가 잡아 게임이 거둔 요청은 그림자에게는 거두지 않는다(그림자가 스스로 잡거나 창이 끝날 때까지 본다). 요약이 16KiB를 넘게 되면 `shadow`를 뺀다.
+- 그림자 판정기는 경기 출발 때 새로 켜서 처음 0.4초쯤은 실제 판정기와 다를 수 있다.
+
 ## EC2 운영·SSH 조회
 
 Docker API의 `/var/lib/noddsay/camera-logs`를 전용 named volume에 연결한다. 이 볼륨의 실제 저장 장치는 EC2 디스크이며, API 컨테이너를 교체해도 유지된다. 운영 `noddsay-camera-log-data`, 개발 `noddsay-dev-camera-log-data`, 로컬 `noddsay-backend-camera-log-data`를 분리한다. root 디렉터리는 앱 사용자 소유 0700이며 Nginx의 공개 다운로드 경로에 노출하지 않는다.
