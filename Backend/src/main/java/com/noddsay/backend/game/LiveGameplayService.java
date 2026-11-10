@@ -29,6 +29,7 @@ public class LiveGameplayService {
                 if(Set.of("FINISHED","INTERRUPTED").contains(old.path("state").asText())) throw error(409,"SESSION_FINALIZED");
                 for(String key:List.of("mapId","mapVersion","rulesVersion","clientVersion","inputMode","startedAt","motionCollected"))
                     if(!Objects.equals(old.get(key),b.get(key))) throw error(409,"SESSION_METADATA_CHANGED");
+                GameplayTeamNames.unchanged(old,b,false);
                 if(b.path("elapsedMs").asLong()<old.path("elapsedMs").asLong()) throw error(422,"COUNTER_REGRESSION");
                 for(int i=0;i<4;i++) {
                     var a=old.path("seats").get(i);var n=b.path("seats").get(i);
@@ -44,6 +45,8 @@ public class LiveGameplayService {
                 if(!b.path("state").asText().equals("FINISHED") && received.isAfter(g.now().minusMillis(250))) throw error(429,"RATE_LIMITED");
             } else if(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_live_sessions WHERE user_id=? AND received_at>?",Long.class,p.userId(),Timestamp.from(g.now().minusSeconds(60)))>=30) throw error(429,"RATE_LIMITED");
             if(g.db.queryForList("SELECT 1 FROM noddsay.gameplay_content_versions WHERE map_id=? AND map_version=? AND rules_version=?",b.path("mapId").asText(),b.path("mapVersion").asText(),b.path("rulesVersion").asText()).isEmpty()) throw error(409,"CONTENT_VERSION_MISMATCH");
+            var finals=g.db.queryForList("SELECT body::text FROM noddsay.gameplay_logs WHERE user_id=? AND event_id=?",p.userId(),id);
+            if(!finals.isEmpty())GameplayTeamNames.unchanged(g.parse((String)finals.getFirst().get("body")),b,true);
             g.db.update("INSERT INTO noddsay.gameplay_live_sessions(user_id,event_id,sequence,received_at,body) VALUES(?,?,?,?,?::jsonb) ON CONFLICT(user_id,event_id) DO UPDATE SET sequence=excluded.sequence,received_at=excluded.received_at,body=excluded.body",p.userId(),id,sequence,Timestamp.from(g.now()),g.encode(b));
             return object("eventId",id,"sequence",sequence,"stored",true);
         });
@@ -79,7 +82,8 @@ public class LiveGameplayService {
         }
         var teams=array(b,"teams",2);if(teams.size()!=2)throw error(422,"VALIDATION_FAILED");
         for(int i=0;i<2;i++) {
-            var t=teams.get(i);fields(t,"teamId","progress","itemsUsed","obstacleCollisions","terrainCollisions");integer(t,"teamId",i+1,i+1);
+            var t=teams.get(i);fields(t,"teamId","teamName","progress","itemsUsed","obstacleCollisions","terrainCollisions");integer(t,"teamId",i+1,i+1);
+            GameplayTeamNames.validate(t);
             var v=t.get("progress");if(v==null || !v.isNumber() || !Double.isFinite(v.doubleValue()) || v.doubleValue()<0 || v.doubleValue()>1)throw error(422,"VALIDATION_FAILED");
             for(String key:List.of("itemsUsed","obstacleCollisions","terrainCollisions"))integer(t,key,0,1_000_000);
         }

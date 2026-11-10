@@ -24,6 +24,8 @@ public class GameplayLogService {
             }
             if(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE user_id=? AND received_at>?",Long.class,p.userId(),Timestamp.from(g.now().minusSeconds(60)))>=60) throw error(429,"RATE_LIMITED");
             validate(body);
+            var live=g.db.queryForList("SELECT body::text FROM noddsay.gameplay_live_sessions WHERE user_id=? AND event_id=?",p.userId(),id);
+            if(!live.isEmpty())GameplayTeamNames.unchanged(g.parse((String)live.getFirst().get("body")),body,true);
             g.db.update("INSERT INTO noddsay.gameplay_logs(user_id,event_id,body_hash,body) VALUES (?,?,?,?::jsonb)",p.userId(),id,hash,g.encode(body));
             return object("eventId",id,"stored",true,"duplicate",false);
         });
@@ -47,7 +49,8 @@ public class GameplayLogService {
         JsonNode teams=array(b,"teams",2); if(teams.size()!=2) throw invalid();
         var seenTeams=new HashSet<Long>(); var finishes=new HashMap<Long,Long>();
         for(var t:teams) {
-            fields(t,"teamId","characterIds","completed","finishTimeMs","result");
+            fields(t,"teamId","teamName","characterIds","completed","finishTimeMs","result");
+            GameplayTeamNames.validate(t);
             long team=integer(t,"teamId",1,2); if(!seenTeams.add(team)) throw invalid();
             var chars=array(t,"characterIds",2); if(chars.size()!=2) throw invalid();
             for(var ch:chars) if(!ch.isNull() && (!ch.isString() || ch.asText().length()>64 || ch.asText().isBlank())) throw invalid();
