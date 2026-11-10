@@ -21,4 +21,10 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/start-team
 
 인벤토리·임시 충돌체는 검증 fixture이며 입력은 AUTOMATED_TEST다. 실제 사람/카메라 품질 테스트를 대체하지 않는다. 로그는 `Artifacts/TeamName261`, 스냅샷/결과는 `Artifacts/Dashboard248/<Stage>/`에 저장한다. API 260의 `verify-live-dashboard.py --stage Stage01_River`로 DB·CSV를 대조할 수 있다.
 
-2026-11-10 현재: 자동 승인 검토가 Unity 프로세스 실행을 `blocked by policy`로 거절하여 사용자 실행 요청 중이다. 실제 Play/DB 검증은 아직 완료로 처리하지 않는다. API의 팀명 저장·변경 방지·CSV는 260 테스트에서 검증했다. MR은 생성만 하고 승인·병합하지 않는다.
+## 검증 결과 (2026-11-10)
+
+사용자가 스크립트를 실행한 뒤 실제 Stage01_River Play가 PASS로 종료됐다. 시작 당시 한강 노젓기 / 사막 탐험대 이름은 경기 중 수정 이후에도 유지됐고, 다음 중단 경기에는 다음 경기 이름 / 사막 탐험대로 저장됐다. 실제 완주 시간은 69,595ms / 75,750ms, 중단 경기는 양쪽 미완주(null)다.
+
+브라우저에서 플레이 중 상태와 네 자리 입력 갱신을 확인했다. 종료 뒤 다운로드한 두 경기의 CSV와 Unity final/live 원본 JSON·DB를 `verify-live-dashboard.py --stage Stage01_River`로 대조해 PASS를 확인했다. 총 적용 젓기 419회(전진 415 + 후진 4), 동작 성공 29 / 시간 초과 1, 아이템 사건 17건, 충돌 10건이다.
+
+검증 증거는 위 ignored Artifacts 경로에만 저장한다. Unity 최초 임포트가 만든 무관한 video meta 공백 변경과 .vsconfig는 커밋하지 않는다. API의 팀명 저장·변경 방지·구버전 호환·CSV는 260 단위/통합 테스트에서도 검증했다. MR은 생성만 하고 승인·병합하지 않는다.
