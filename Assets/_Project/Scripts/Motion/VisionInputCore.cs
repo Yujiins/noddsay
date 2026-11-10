@@ -32,6 +32,8 @@ namespace Noddsay.Motion
         public event Action<GestureEvent> GestureReceived;
         /// <summary>Both rowers of a team showed the escape X without a request (sources implementing ITeamEscapeSource).</summary>
         public event Action<Team> TeamEscapeReceived;
+        /// <summary>Both rowers of a team showed a standing team motion (the item use Eagle) without a request (sources implementing ITeamMotionSource).</summary>
+        public event Action<Team, MotionCode> TeamMotionReceived;
         public event Action<int> RequestExpired;
         public event Action SourceChanged;
         /// <summary>
@@ -70,6 +72,7 @@ namespace Noddsay.Motion
                 Source.TrackingChanged -= OnTracking;
                 Source.GestureDetected -= OnGesture;
                 if (Source is ITeamEscapeSource oldEscape) oldEscape.TeamEscapeDetected -= OnTeamEscape;
+                if (Source is ITeamMotionSource oldMotion) oldMotion.TeamMotionDetected -= OnTeamMotion;
                 CancelAll();
                 Source.SetRound(RoundState.End);
             }
@@ -82,6 +85,7 @@ namespace Noddsay.Motion
                 Source.TrackingChanged += OnTracking;
                 Source.GestureDetected += OnGesture;
                 if (Source is ITeamEscapeSource newEscape) newEscape.TeamEscapeDetected += OnTeamEscape;
+                if (Source is ITeamMotionSource newMotion) newMotion.TeamMotionDetected += OnTeamMotion;
                 Source.SetRound(Round);
                 PollTracking();
             }
@@ -213,6 +217,10 @@ namespace Noddsay.Motion
         private void OnTeamEscape(Team team)
         {
             if (Round == RoundState.Start && Enum.IsDefined(typeof(Team), team)) TeamEscapeReceived?.Invoke(team);
+        }
+        private void OnTeamMotion(Team team, MotionCode code)
+        {
+            if (Round == RoundState.Start && Enum.IsDefined(typeof(Team), team) && Enum.IsDefined(typeof(MotionCode), code)) TeamMotionReceived?.Invoke(team, code);
         }
         public void ReportApplied(int player, AppliedInput input, bool held) { if (player >= 0 && player < 4) Players[player].SetApplied(input, held, clock()); }
         public AppliedInput DisplayedInput(VisionPlayerState p) => p.DisplayedInput(clock(), StrokeDisplaySeconds);

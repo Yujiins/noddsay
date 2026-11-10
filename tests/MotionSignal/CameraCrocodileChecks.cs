@@ -68,6 +68,9 @@ internal static class CameraCrocodileChecks
         p.landmarks[MoveRules.L_HIP].x = .6; p.landmarks[MoveRules.L_HIP].y = .8;
         p.landmarks[MoveRules.R_HIP].x = .4; p.landmarks[MoveRules.R_HIP].y = .8;
         p.landmarks[MoveRules.NOSE].y = .2;
+        // 3D shoulders and hips (metres): the seat gate needs a distance scale to keep the rower as a player
+        p.world[MoveRules.L_SH] = new Joint3(.2, -.5, 0); p.world[MoveRules.R_SH] = new Joint3(-.2, -.5, 0);
+        p.world[MoveRules.L_HIP] = new Joint3(.15, 0, 0); p.world[MoveRules.R_HIP] = new Joint3(-.15, 0, 0);
         p.landmarks[MoveRules.L_WR].y = open ? .2 : .6;
         p.landmarks[MoveRules.R_WR].y = .6;
         return p;

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Noddsay.Motion
 {
     /// <summary>Deterministic substitute for unfinished inference, shared by FakeMotionSource and tests.</summary>
-    public sealed class ManualMotionSource : IMotionSource, ITeamEscapeSource
+    public sealed class ManualMotionSource : IMotionSource, ITeamEscapeSource, ITeamMotionSource
     {
         private readonly Func<long> captureClock;
         private readonly TrackingState[] tracking = { TrackingState.Lost, TrackingState.Lost, TrackingState.Lost, TrackingState.Lost };
@@ -12,6 +12,7 @@ namespace Noddsay.Motion
         private readonly Dictionary<int, Dictionary<MotionCode, int>> teamGestureProgress = new Dictionary<int, Dictionary<MotionCode, int>>();
         private readonly RowState[] rows = new RowState[4];
         private readonly long[] escapeSeenAt = { long.MinValue, long.MinValue, long.MinValue, long.MinValue };
+        private readonly long[] eagleSeenAt = { long.MinValue, long.MinValue, long.MinValue, long.MinValue };
         private long sequence;
         public RoundState Round { get; private set; } = RoundState.Ready;
         public event Action<StrokeEvent> StrokeDetected;
@@ -19,6 +20,7 @@ namespace Noddsay.Motion
         public event Action<GestureEvent> GestureDetected;
         public event Action<TrackingEvent> TrackingChanged;
         public event Action<Team> TeamEscapeDetected;
+        public event Action<Team, MotionCode> TeamMotionDetected;
         public MotionStatus Status { get { int n = 0; foreach (var t in tracking) if (t == TrackingState.Tracked) n++; return new MotionStatus(0, n, 0); } }
         public ManualMotionSource(Func<long> captureClock) { this.captureClock = captureClock ?? throw new ArgumentNullException(nameof(captureClock)); }
         public TrackingState GetTracking(int slot) => slot >= 1 && slot <= 4 ? tracking[slot - 1] : TrackingState.Lost;
@@ -29,7 +31,7 @@ namespace Noddsay.Motion
             if (state != TrackingState.Tracked)
             {
                 Row(slot, RowState.None);
-                escapeSeenAt[slot - 1] = long.MinValue;
+                escapeSeenAt[slot - 1] = eagleSeenAt[slot - 1] = long.MinValue;
                 foreach (var r in requests.Values)
                     if (r.playerSlot == 0 && (slot - 1) / 2 == (int)r.team) teamGestureProgress.Remove(r.requestId);
             }
@@ -66,7 +68,7 @@ namespace Noddsay.Motion
             if (state == RoundState.Start) return;
             requests.Clear();
             teamGestureProgress.Clear();
-            for (int i = 0; i < escapeSeenAt.Length; i++) escapeSeenAt[i] = long.MinValue;
+            for (int i = 0; i < escapeSeenAt.Length; i++) escapeSeenAt[i] = eagleSeenAt[i] = long.MinValue;
             for (int slot = 1; slot <= 4; slot++) Row(slot, RowState.None);
         }
         public void DetectFirstRequestedGesture()
@@ -109,6 +111,8 @@ namespace Noddsay.Motion
             Team team = (Team)((playerSlot - 1) / 2);
             // An X that a pending request accepts (the sphinx quiz answer) answers that request, not the standing team escape.
             bool requestedX = motionCode == MotionCode.EscapeX && RequestedCode(playerSlot, MotionCode.EscapeX) == MotionCode.EscapeX;
+            // The standing Eagle (item use) does not count while any request targets the seat, like the camera (S15P31A206-250).
+            bool askedEagle = motionCode == MotionCode.Eagle && RequestedCode(playerSlot, MotionCode.Eagle).HasValue;
             // Gesture callbacks can cancel requests; iterate a snapshot and recheck each ID.
             foreach (var request in new List<MotionRequest>(requests.Values))
             {
@@ -138,7 +142,24 @@ namespace Noddsay.Motion
                 });
             }
             if (motionCode == MotionCode.EscapeX && !requestedX && StandingEscape(playerSlot)) completed++;
+            if (motionCode == MotionCode.Eagle && !askedEagle && StandingTeamMotion(playerSlot, motionCode, eagleSeenAt)) completed++;
             return completed;
+        }
+
+        /// <summary>
+        /// Standing team motion without a request (S15P31A206-250, the item use Eagle): both rowers of a team within
+        /// TeamMotion.WindowMs raise TeamMotionDetected once; each key press counts toward one team motion only.
+        /// </summary>
+        private bool StandingTeamMotion(int playerSlot, MotionCode code, long[] seenAt)
+        {
+            long now = captureClock();
+            int partner = playerSlot % 2 == 1 ? playerSlot + 1 : playerSlot - 1;
+            seenAt[playerSlot - 1] = now;
+            if (GetTracking(partner) != TrackingState.Tracked || seenAt[partner - 1] == long.MinValue
+                || now - seenAt[partner - 1] > TeamMotion.WindowMs) return false;
+            seenAt[playerSlot - 1] = seenAt[partner - 1] = long.MinValue;
+            TeamMotionDetected?.Invoke((Team)((playerSlot - 1) / 2), code);
+            return true;
         }
 
         /// <summary>

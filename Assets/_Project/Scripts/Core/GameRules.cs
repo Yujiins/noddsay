@@ -43,12 +43,8 @@ namespace Noddsay.Core
         [Header("Race items (use: oldest held item first)")]
         [Tooltip("Repeated use input within this time is ignored, so one click or one gesture spends exactly one item.")]
         [SerializeField, Min(0f)] private float itemUseCooldownSeconds = .4f;
-        [Tooltip("Use motion: both rowers of a team perform this pose together to spend the oldest held item (team request, playerSlot 0).")]
+        [Tooltip("Use motion: both rowers of a team show this pose within 2 seconds to spend the oldest held item. Standing, no request, rowing never pauses (S15P31A206-250; the camera recognises Eagle).")]
         [SerializeField] private MotionCode itemUseMotion = MotionCode.Eagle;
-        [Tooltip("A team holding an item is asked for the use motion only after neither rower has rowed for this long; a request pauses that team's rowing input.")]
-        [SerializeField, Min(.1f)] private float itemUseIdleSeconds = .5f;
-        [Tooltip("windowMs of one use-motion request. After it expires the team is asked again once it rests again.")]
-        [SerializeField, Min(1f)] private float itemUseMotionWindowSeconds = 3f;
         [Tooltip("Wings: seconds of automatic cruise during which the team need not row.")]
         [SerializeField, Min(.1f)] private float wingsDurationSeconds = 4f;
         [Tooltip("Wings: cruise speed in metres per second along the course route (strokes add no speed). 6.5 → 13 on 2026-11-06 with the doubled stroke (S15P31A206-224), so wings stay faster than steady rowing (top speed 8 since S15P31A206-226).")]
@@ -67,8 +63,6 @@ namespace Noddsay.Core
         [SerializeField] private string lightningArrowItemId = "";
         public float ItemUseCooldownSeconds => Mathf.Max(0f, itemUseCooldownSeconds);
         public MotionCode ItemUseMotion => itemUseMotion;
-        public float ItemUseIdleSeconds => Mathf.Max(.1f, itemUseIdleSeconds);
-        public float ItemUseMotionWindowSeconds => Mathf.Max(1f, itemUseMotionWindowSeconds);
         public float WingsDurationSeconds => Mathf.Max(.1f, wingsDurationSeconds);
         public float WingsCruiseSpeed => Mathf.Max(.1f, wingsCruiseSpeed);
         public float SirenStunSeconds => Mathf.Max(.1f, sirenStunSeconds);

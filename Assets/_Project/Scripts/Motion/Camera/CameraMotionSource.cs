@@ -16,7 +16,7 @@ using UnityEngine.SceneManagement;
 namespace Noddsay.Motion
 {
     [DisallowMultipleComponent, DefaultExecutionOrder(-100)]
-    public sealed class CameraMotionSource : MonoBehaviour, IMotionSource, ITeamEscapeSource, IMotionPreviewSource
+    public sealed class CameraMotionSource : MonoBehaviour, IMotionSource, ITeamEscapeSource, ITeamMotionSource, IMotionPreviewSource
     {
         [SerializeField] ModelAsset poseDetector;
         [SerializeField] ModelAsset poseLandmarker;
@@ -245,6 +245,7 @@ namespace Noddsay.Motion
         public event Action<GestureEvent> GestureDetected { add => Core.GestureDetected += value; remove => Core.GestureDetected -= value; }
         public event Action<TrackingEvent> TrackingChanged { add => Core.TrackingChanged += value; remove => Core.TrackingChanged -= value; }
         public event Action<Team> TeamEscapeDetected { add => Core.TeamEscapeDetected += value; remove => Core.TeamEscapeDetected -= value; } // 요청 없는 팀 탈출 X
+        public event Action<Team, MotionCode> TeamMotionDetected { add => Core.TeamMotionDetected += value; remove => Core.TeamMotionDetected -= value; } // 요청 없는 팀 독수리(S15P31A206-250)
         public MotionStatus Status => Core.Status;
         public TrackingState GetTracking(int playerSlot) => Core.GetTracking(playerSlot);
         public void Request(MotionRequest request)
@@ -300,6 +301,7 @@ namespace Noddsay.Motion
                 Core.TrackingChanged += LogTracking;
                 Core.GestureDetected += LogGesture;
                 Core.TeamEscapeDetected += LogTeamEscape;
+                Core.TeamMotionDetected += LogTeamMotion;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
@@ -432,6 +434,7 @@ namespace Noddsay.Motion
         }
 
         void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
+        void LogTeamMotion(Team team, MotionCode code) => m_Log?.Event("TEAM", ((int)team + 1) + "," + code); // 요청 없는 팀 독수리(팀 1 · 2, 동작)
 
         void OnDisable()
         {
@@ -455,6 +458,7 @@ namespace Noddsay.Motion
                 m_Core.TrackingChanged -= LogTracking;
                 m_Core.GestureDetected -= LogGesture;
                 m_Core.TeamEscapeDetected -= LogTeamEscape;
+                m_Core.TeamMotionDetected -= LogTeamMotion;
             }
             m_Log?.Dispose();
             m_Log = null;

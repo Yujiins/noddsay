@@ -6,14 +6,17 @@
 //     판이 Start이고, 잡혀 있고, 그 자리를 대상으로 한 요청이 없을 때만 젓기를 알린다.
 //   · 요청: 대상(한 사람 또는 팀)의 허용 모션 중 판정기가 켠 것이 있으면 GestureDetected를 한 번 내고 요청을 끝낸다. windowMs + 0.5초가 지나면 조용히 지운다
 //     (성공 · 실패는 게임이 정함). 팀 요청은 두 사람 다 잡혀 있어야 하고, 한 사람 모션을 팀에 요청하면 두 사람이 각자 한 번씩 해야 한다.
-//   · 탈출 X(요청 없음, S15P31A206-220): 같은 팀 두 사람이 2초 안에 각자 X를 하면 TeamEscapeDetected를 한 번 낸다. 노 젓기는 막지 않는다.
+//   · 탈출 X(요청 없음, S15P31A206-220): 같은 팀 두 사람이 4초(S15P31A206-254, 예전 2초) 안에 각자 X를 하면 TeamEscapeDetected를 한 번 낸다. 노 젓기는 막지 않는다.
 //     X를 답으로 받는 요청(스핑크스 퀴즈)이 걸린 사람의 X는 그 요청 답으로만 쓴다. 한 번 낸 뒤에는 X를 풀었다가 다시 해야 다음 X로 센다.
+//   · 독수리(요청 없음, S15P31A206-250): 같은 팀 두 사람이 2초 안에 독수리를 하면 TeamMotionDetected(팀, Eagle)를 한 번 낸다. 노 젓기는 막지 않는다.
+//     한 번 낸 뒤에는 둘 중 한 사람이 0.8초 넘게 독수리를 풀었다가 다시 해야 다음 독수리로 센다(계속 들고 있는 자세는 한 번만).
+//     요청이 걸린 사람의 독수리는 요청 동안과 끝난 뒤 1초까지 세지 않는다(번개 방어 자세가 독수리로도 잡힌다 — 11-09 운영 기록).
 using System;
 using System.Collections.Generic;
 
 namespace Noddsay.Motion
 {
-    public sealed class CameraMotionCore : IMotionSource, ITeamEscapeSource
+    public sealed class CameraMotionCore : IMotionSource, ITeamEscapeSource, ITeamMotionSource
     {
         const double k_GraceMs = 500; // 규격 6항: windowMs에 여유 0.5초
 
@@ -36,6 +39,12 @@ namespace Noddsay.Motion
         readonly Queue<double> m_Recent = new();
         readonly double[] m_XSeen = { double.MinValue, double.MinValue, double.MinValue, double.MinValue }; // 자리별 아직 안 쓴 X를 마지막으로 본 시각
         readonly bool[] m_XUsed = new bool[4]; // 팀 X로 쓴 뒤 아직 X를 안 푼 자리
+        // 상시 독수리(자리별): 지금 켜졌나, 마지막으로 꺼진 시각, 아직 안 쓴 새 자세인가, 마지막으로 센 시각, 요청 때문에 안 세는 끝 시각
+        readonly bool[] m_EagleOn = new bool[4];
+        readonly double[] m_EagleOffAt = { double.MinValue, double.MinValue, double.MinValue, double.MinValue };
+        readonly bool[] m_EagleFresh = new bool[4];
+        readonly double[] m_EagleSeen = { double.MinValue, double.MinValue, double.MinValue, double.MinValue };
+        readonly double[] m_EagleBlockedUntil = { double.MinValue, double.MinValue, double.MinValue, double.MinValue };
         long m_Sequence;
         double m_LastFrameMs;
         float m_MsPerFrame;
@@ -50,6 +59,7 @@ namespace Noddsay.Motion
         public event Action<GestureEvent> GestureDetected;
         public event Action<TrackingEvent> TrackingChanged;
         public event Action<Team> TeamEscapeDetected;
+        public event Action<Team, MotionCode> TeamMotionDetected;
 
         public CameraMotionCore(RowingModel model, Func<double> clock)
         {
@@ -96,6 +106,7 @@ namespace Noddsay.Motion
             if (state == RoundState.Start) return;
             m_Requests.Clear();
             for (var i = 0; i < m_XSeen.Length; i++) m_XSeen[i] = double.MinValue;
+            ForgetEagles();
             for (var slot = 1; slot <= 4; slot++) Row(slot, RowState.None, m_LastFrameMs);
         }
 
@@ -125,6 +136,8 @@ namespace Noddsay.Motion
                     Row(slot, RowState.None, capturedAtMs);
                     m_Brain.ResetRowing(slot);
                     m_XSeen[slot - 1] = double.MinValue;
+                    m_EagleSeen[slot - 1] = double.MinValue;
+                    m_EagleFresh[slot - 1] = false;
                     foreach (var p in m_Requests.Values)
                         if (Targets(p.req, slot))
                         {
@@ -161,8 +174,9 @@ namespace Noddsay.Motion
                 }
             }
 
-            // 탈출 X: 요청 답을 먼저 정한 뒤에 센다
+            // 탈출 X · 독수리: 요청 답을 먼저 정한 뒤에 센다
             DetectTeamEscape(capturedAtMs);
+            DetectTeamEagle(capturedAtMs);
 
             // 노 젓기 상태
             for (var slot = 1; slot <= 4; slot++)
@@ -192,7 +206,7 @@ namespace Noddsay.Motion
             return true;
         }
 
-        // 같은 팀 두 사람의 X가 2초(TeamEscape.WindowMs) 안에 모이면 팀 X를 한 번 낸다. 탈출할 수 있는지(쿨타임 · 악어 · 퀴즈)는 게임이 정한다.
+        // 같은 팀 두 사람의 X가 4초(TeamEscape.WindowMs) 안에 모이면 팀 X를 한 번 낸다. 탈출할 수 있는지(쿨타임 · 악어 · 퀴즈)는 게임이 정한다.
         void DetectTeamEscape(double t)
         {
             if (Round != RoundState.Start) return;
@@ -210,6 +224,44 @@ namespace Noddsay.Motion
                 m_XSeen[first - 1] = m_XSeen[second - 1] = double.MinValue;
                 m_XUsed[first - 1] = m_XUsed[second - 1] = true;
                 TeamEscapeDetected?.Invoke((Team)team);
+            }
+        }
+
+        // 같은 팀 두 사람의 독수리가 2초(TeamMotion.WindowMs) 안에 모이고 그중 하나라도 새 자세면 팀 독수리를 한 번 낸다.
+        // 아이템을 쓸 수 있는지(가진 아이템 · 기절 · 다른 동작 중)는 게임이 정한다.
+        void DetectTeamEagle(double t)
+        {
+            if (Round != RoundState.Start) return;
+            for (var slot = 1; slot <= 4; slot++)
+            {
+                var i = slot - 1;
+                var on = m_Tracking[i] == TrackingState.Tracked && m_Brain.Solo(slot).On[(int)MoveKind.Eagle];
+                var fresh = on && !m_EagleOn[i] && t - m_EagleOffAt[i] >= TeamMotion.RearmMs;
+                if (!on && m_EagleOn[i]) m_EagleOffAt[i] = t;
+                m_EagleOn[i] = on;
+                foreach (var p in m_Requests.Values)
+                    if (Targets(p.req, slot)) { m_EagleBlockedUntil[i] = t + TeamMotion.AfterRequestMs; break; }
+                if (t < m_EagleBlockedUntil[i]) { m_EagleFresh[i] = false; m_EagleSeen[i] = double.MinValue; continue; }
+                if (fresh) m_EagleFresh[i] = true;
+                if (on) m_EagleSeen[i] = t;
+            }
+            for (var team = 0; team < 2; team++)
+            {
+                int a = team * 2, b = a + 1;
+                if (t - m_EagleSeen[a] > TeamMotion.WindowMs || t - m_EagleSeen[b] > TeamMotion.WindowMs) continue;
+                if (!m_EagleFresh[a] && !m_EagleFresh[b]) continue;
+                m_EagleFresh[a] = m_EagleFresh[b] = false;
+                m_EagleSeen[a] = m_EagleSeen[b] = double.MinValue;
+                TeamMotionDetected?.Invoke((Team)team, MotionCode.Eagle);
+            }
+        }
+
+        void ForgetEagles()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                m_EagleSeen[i] = double.MinValue;
+                m_EagleFresh[i] = false;
             }
         }
 
