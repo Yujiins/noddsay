@@ -2381,7 +2381,7 @@ paths:
       summary: 개발자 CSV ZIP 다운로드
       security:
       - WebSessionCookie: []
-      description: Same filters as list; all pages in one consistent DB snapshot. 7 UTF-8 BOM CSVs plus export.json. Empty telemetry stays missing;
+      description: Same filters as list; all pages in one consistent DB snapshot. 9 UTF-8 BOM CSVs plus export.json. Empty telemetry stays missing;
         formula-leading text escaped. Explicit developer grant, no-store.
       parameters:
       - *dashboardPath002
@@ -2392,7 +2392,7 @@ paths:
       - *dashboardPath007
       responses:
         '200':
-          description: games, seats, motion_requests, team_results, item_events, collision_events, game_rules CSVs and export.json.
+          description: games, seats, motion_requests, team_results, item_events, collision_events, game_rules, camera, camera_requests CSVs and export.json. Team name columns are appended; listening_window marks excluded Eagle/team requests without discarding raw counts.
           headers: *dashboardPath001
           content:
             application/zip:
@@ -2993,6 +2993,12 @@ components:
       - obstacleCollisions
       - terrainCollisions
       properties:
+        teamName:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 12
+          description: 경기 시작 당시 팀명. 생략/null은 과거 클라이언트의 미수집. 앞뒤 공백·제어문자 금지, UTF-16 길이 12 이하. 같은 경기에서 변경 불가.
         teamId:
           type: integer
           minimum: 1
@@ -3124,6 +3130,23 @@ components:
       - live
       - result
       properties:
+        cameraCollected:
+          type: boolean
+          description: Camera summary exists for this exact userId/eventId pair. No time-based matching.
+        camera:
+          type: object
+          nullable: true
+          description: Detail only. Full CameraLogSummary or null; omitted from list rows.
+        teamNames:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            required: [teamId, teamName]
+            properties:
+              teamId: {type: integer, minimum: 1, maximum: 2}
+              teamName: {type: string, nullable: true, maxLength: 12}
         userId:
           type: string
           format: uuid
@@ -3245,7 +3268,26 @@ components:
       - activeCount
       - games
       - stats
+      - camera
       properties:
+        camera:
+          type: object
+          required: [games, motions, byVersion, seats, listeningWindows]
+          description: Aggregates all filtered games, independent of pagination. See docs/development/camera-dashboard.md for fields and weighting. Future shadow/near/raw-latency metrics are not included.
+          properties:
+            games: {type: integer, minimum: 0, maximum: 5000}
+            motions:
+              type: array
+              items: {type: object, description: 'motion/target counts, distinct games, successRate, byVersion; medianMs/p90Ms null, latencySamples 0 until raw latency support.'}
+            byVersion:
+              type: array
+              items: {type: object, description: 'clientVersion, games, minutes, duration-weighted cameraFps/inferMs/gameFps, cameraDownSecPerGame.'}
+            seats:
+              type: array
+              items: {type: object, description: 'slot, games, minutes, presentRatio, presentMinutes, lostPerMin, forwardShare/backwardShare/noneShare, flipsPerMin, sustainedBackwardPerMin.'}
+            listeningWindows:
+              type: object
+              description: Eagle/team counts excluded from motion success metrics; retained in raw CSVs.
         serverTime:
           type: string
           format: date-time
@@ -3773,6 +3815,12 @@ components:
             required: [teamId, characterIds, completed, finishTimeMs, result]
             properties:
               teamId: {type: integer, minimum: 1, maximum: 2}
+              teamName:
+                type: string
+                nullable: true
+                minLength: 1
+                maxLength: 12
+                description: 경기 시작 당시 팀명. 생략/null 허용, UTF-16 길이 12 이하. 실시간 스냅샷에 수집된 이름과 일치해야 함.
               characterIds:
                 type: array
                 minItems: 2

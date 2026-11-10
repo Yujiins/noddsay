@@ -7,6 +7,9 @@ namespace Noddsay.Motion
     public sealed class VisionInputCore : IDisposable
     {
         private sealed class Pending { public MotionRequest Request; public float Deadline; }
+        /// <summary>A cancel this close to the deadline counts as a timeout: the lightning defence withdraws its request on the frame
+        /// its defence time runs out, tens of ms before the window (11-10 live logs, S15P31A206-263).</summary>
+        public const float CancelAsTimeoutSeconds = 0.25f;
         private readonly Func<float> clock;
         private readonly Dictionary<int, Pending> pending = new Dictionary<int, Pending>();
         private int nextRequestId;
@@ -190,7 +193,7 @@ namespace Noddsay.Motion
         public void Cancel(int requestId)
         {
             if (!pending.TryGetValue(requestId, out var current)) return;
-            Resolve(requestId, clock() >= current.Deadline ? "timedOut" : "cancelled");
+            Resolve(requestId, clock() >= current.Deadline - CancelAsTimeoutSeconds ? "timedOut" : "cancelled");
         }
         private void Resolve(int requestId, string result)
         {

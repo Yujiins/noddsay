@@ -33,7 +33,7 @@ README는 프로젝트 소개·빠른 시작·주요 폴더·문서 링크를 �
 
 새 팀원은 Unity 개발 안내로 실행 환경을 준비하고 [씬 구성·실행 규칙](development/unity-scene-workflow.md)으로 팀 공통 작업 방식을 확인한다. 서버 연동은 로컬 4인 전환 작업 총정리와 현재 API 계약을 읽는다. 이전 온라인 MVP·Web·비로그인 문서는 현재 기획과 달라진 부분을 구분하여 읽는다.
 
-카메라 진단 수집·지표·SSH 조회·보관 정책은 [카메라 진단 계약](api/camera-logs.md)을 따른다.
+카메라 진단 수집·지표·SSH 조회·보관 정책은 [카메라 진단 계약](api/camera-logs.md)을 따른다. 운영 경기의 동작별 인식률은 [카메라 인식률 리포트](development/camera-recognition-report.md)로 본다.
 
 ## 문서 관리 원칙
 

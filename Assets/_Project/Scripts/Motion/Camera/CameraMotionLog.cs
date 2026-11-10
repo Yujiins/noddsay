@@ -1,4 +1,5 @@
-// 카메라 인식 기록. 같은 줄 형식으로 두 가지를 쓴다(관절 좌표나 영상은 남기지 않고 판정에 쓴 값만).
+// 카메라 인식 기록. 같은 줄 형식으로 두 가지를 쓴다. 영상 · 사진은 남기지 않는다. 관절 좌표는 판정에 쓰는 것만 P · J 줄로 남긴다
+// (2026-11-10 팀 합의, S15P31A206-258 — 얼굴은 코 · 두 눈만, 형식은 CameraLogFormat).
 //   개발용(에디터 · 개발 빌드): 카메라 모듈이 켜질 때마다 파일 하나를 열어 꺼질 때까지.
 //          에디터: 프로젝트 Logs/camera/camera-날짜-시각.csv (Logs는 git 제외), 빌드: Application.persistentDataPath/camera-logs/.
 //   경기용(로그인한 계정이 있으면 늘, 출시 빌드 포함): 경기 출발 ~ 끝 한 파일. 첫 줄 #meta {"schema":1,"eventId":…}(서버 camera-logs schema 1),
@@ -14,6 +15,8 @@
 //   TRK    자리 상태 바뀜 · ROW 노 젓기 상태 바뀜 · ROUND 판 상태 · LOST 추적기가 사람을 놓침 · HL 웃음 하이라이트
 //   TEAMX  요청 없는 팀 탈출 X(팀 1 · 2) · TEAM 요청 없는 팀 동작(팀 1 · 2, 동작 — 지금은 아이템 쓰는 독수리, S15P31A206-250)
 //   RACE   경기 출발(begin) · 끝(end,completed|aborted)
+//   P · J  판정기에 넣기 직전의 장면(P,영상 비율)과 사람마다 관절 좌표(J,자리,…). 장면 하나는 P · J → (그 장면 판정에서 생긴 GES · ROW 등) → F 순서
+//   NEAR   요청이 끝날 때 대상 자리마다 요청 동작에 가장 가까웠던 정도(동작 장면 비율 최댓값, 가장 덜 모자란 조건 · 값 · 기준값)
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -112,6 +115,31 @@ namespace Noddsay.Motion
             if (m_Race != null) m_Race.WriteLine(F3(now - m_RaceStart) + "," + kind + "," + rest);
         }
 
+        // 판정기에 넣기 직전의 장면: P 줄(영상 비율) + 사람이 있는 자리마다 J 줄(관절 좌표, CameraLogFormat). 재생 벤치가 이 줄로 판정을 다시 돌린다.
+        // lagMs: 장면을 받은 때부터 지금까지(사람 찾기에 든 시간) — 재생은 P 시각에서 이만큼 빼서 판정기와 같은 장면 시각을 쓴다
+        public void Input(SeatPose[] seats, double ar, double lagMs)
+        {
+            if (!Writing) return;
+            var now = Seconds;
+            WriteBoth(now, ",P," + CameraLogFormat.Ar(ar) + "," + CameraLogFormat.Lag(lagMs));
+            if (seats == null) return;
+            for (var slot = 1; slot <= 4; slot++)
+            {
+                var s = seats[MotionBrain.TileOfSlot(slot)];
+                if (s == null || !s.present) continue;
+                m_Sb.Clear();
+                m_Sb.Append(",J,").Append(slot).Append(',');
+                CameraLogFormat.AppendJoints(m_Sb, s);
+                WriteBoth(now, m_Sb.ToString());
+            }
+        }
+
+        void WriteBoth(double now, string body)
+        {
+            if (m_Dev != null) m_Dev.WriteLine(F3(now) + body);
+            if (m_Race != null) m_Race.WriteLine(F3(now - m_RaceStart) + body);
+        }
+
         // 장면 하나: 자리마다 한 줄(사람이 없는 자리도 판정 · 상태는 남긴다)
         public void Frame(CameraMotionCore core, SeatPose[] seats, double ar, float[] smile = null)
         {
@@ -134,12 +162,7 @@ namespace Noddsay.Motion
                         .Append(core.Gate.Size(tile).ToString("0.000")).Append(',').Append(core.Gate.Upright(tile).ToString("0.00")).Append(',');
                 }
                 else m_Sb.Append(",,,,,");
-                var j = core.Brain.Solo(slot);
-                var any = false;
-                if (j.Escape) { m_Sb.Append("EscapeX"); any = true; }
-                for (var k = 0; k < j.On.Length; k++)
-                    if (j.On[k]) { m_Sb.Append(any ? "|" : "").Append((MoveKind)k); any = true; }
-                if (!any) m_Sb.Append('-');
+                m_Sb.Append(CameraLogFormat.Moves(core.Brain.Solo(slot)));
                 var rj = core.Brain.RowJudge(slot);
                 m_Sb.Append(',').Append(rj.LastFwd.ToString("0.00")).Append(',').Append(rj.LastBack.ToString("0.00")).Append(',').Append(rj.LastNone.ToString("0.00"))
                     .Append(',').Append(rj.LastSdy.ToString("0.000")).Append(',').Append(rj.LastSdz.ToString("0.000")).Append(',');

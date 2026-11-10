@@ -17,6 +17,7 @@ class GameplayLogIntegrationIT {
     @Autowired GameSupport g;
     @Autowired AuthService auth;
     @Autowired GameplayLogService logs;
+    @Autowired LiveGameplayService live;
     @LocalServerPort int port;
     AuthDtos.AuthSession session;
     AuthDtos.Principal principal;
@@ -56,6 +57,25 @@ class GameplayLogIntegrationIT {
         assertThatThrownBy(()->logs.submit(principal,UUID.randomUUID(),bad)).hasMessage("VALIDATION_FAILED");
         var unknown=body();unknown.put("mapVersion","future");assertThatThrownBy(()->logs.submit(principal,UUID.randomUUID(),unknown)).hasMessage("CONTENT_VERSION_MISMATCH");
         assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE user_id=?",Long.class,principal.userId())).isZero();
+    }
+    @Test void teamNamesPersistAndCannotDisagreeWithLiveInEitherArrivalOrder() {
+        var fixture=new LiveGameplayIntegrationIT();fixture.g=g;
+        var snapshot=fixture.body();var result=body();
+        for(var node:List.of(snapshot,result)) {
+            ((ObjectNode)node.path("teams").get(0)).put("teamName","한강 노젓기");
+            ((ObjectNode)node.path("teams").get(1)).put("teamName","사막 탐험대");
+        }
+        UUID first=UUID.randomUUID();live.submit(principal,first,snapshot);logs.submit(principal,first,result);
+        assertThat(g.db.queryForObject("SELECT body->'teams'->0->>'teamName' FROM noddsay.gameplay_logs WHERE user_id=? AND event_id=?",String.class,principal.userId(),first)).isEqualTo("한강 노젓기");
+        var changed=result.deepCopy();((ObjectNode)changed.path("teams").get(0)).put("teamName","다른 경기");
+        UUID liveFirst=UUID.randomUUID();live.submit(principal,liveFirst,snapshot);
+        assertThatThrownBy(()->logs.submit(principal,liveFirst,changed)).hasMessage("SESSION_METADATA_CHANGED");
+        UUID finalFirst=UUID.randomUUID();logs.submit(principal,finalFirst,changed);
+        assertThatThrownBy(()->live.submit(principal,finalFirst,snapshot)).hasMessage("SESSION_METADATA_CHANGED");
+        for(String value:List.of(" "," 줄바꿈","줄\n바꿈","이름이열두글자를초과합니다")) {
+            var invalid=body();((ObjectNode)invalid.path("teams").get(0)).put("teamName",value);
+            assertThatThrownBy(()->logs.submit(principal,UUID.randomUUID(),invalid)).hasMessage("VALIDATION_FAILED");
+        }
     }
     @Test void concurrentRetriesAndDifferentAccountsKeepIndependentRecords() throws Exception {
         UUID id=UUID.randomUUID();var b=body();

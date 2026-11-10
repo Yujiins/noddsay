@@ -77,12 +77,21 @@ namespace Noddsay.Editor
                 if(state==0) {
                     if(login==null || !login.IsCompleted)return;login.GetAwaiter().GetResult();
                     flow=Object.FindFirstObjectByType<NodleihiFlow>();if(!flow)return;
+                    if(Environment.GetEnvironmentVariable("NODDSAY_REVIEW_TEAM_NAMES")=="1") {
+                        flow.Match.SetTeamName(0,"한강 노젓기");flow.Match.SetTeamName(1,"사막 탐험대");
+                    }
                     var stage=AssetDatabase.LoadAssetAtPath<StageDefinition>("Assets/_Project/Settings/Stages/"+scene+".asset");
                     flow.StartCoroutine(flow.EnterEditorPlaytest(stage));state=1;return;
                 }
                 if(state==1) {
                     if(flow.EditorPlaytestError!=null)throw new Exception(flow.EditorPlaytestError);
                     if(!flow.RaceRunning)return;
+                    if(Environment.GetEnvironmentVariable("NODDSAY_REVIEW_TEAM_NAMES")=="1") {
+                        Require((string)flow.Race.Telemetry.LastSnapshot["teams"][0]["teamName"]=="한강 노젓기","team one name captured at race start");
+                        Require((string)flow.Race.Telemetry.LastSnapshot["teams"][1]["teamName"]=="사막 탐험대","team two name captured at race start");
+                        // A later UI edit must not rewrite this race's name snapshot.
+                        flow.Match.SetTeamName(0,"다음 경기 이름");
+                    }
                     if(resilience) { beforePause=flow.Race.Elapsed;Time.timeScale=0;phaseAt=Time.realtimeSinceStartup;state=10;return; }
                     phaseAt=Time.time;nextStroke=Time.time+2;nextItem=Time.time+16;
                     if(dashboard) {
@@ -121,11 +130,13 @@ namespace Noddsay.Editor
                         completedId=flow.Race.Telemetry.EventId;finishTimes=flow.Race.FinishTimesCopy();
                         Require(finishTimes.Any(t=>t>=0),"at least one boat crossed the authored finish");
                         var snapshot=flow.Race.Telemetry.LastSnapshot;
+                        CheckNames(snapshot,"한강 노젓기");
                         Require(snapshot["itemEvents"].Any(e=>(string)e["eventType"]=="USE"),"actual item use recorded");
                         Require(snapshot["collisionEvents"].Any(),"actual physics/course collision recorded");
                         File.WriteAllText(Path.Combine(output,completedId+".expected.json"),snapshot.ToString());
                         if(dashboard) {
                             var live=flow.Race.GetComponent<LiveGameplayRecorder>().LastSnapshot;
+                            CheckNames(live,"한강 노젓기");
                             for(int t=0;t<2;t++) {var boat=flow.Stage.Boat(t);
                                 Require((int)live["seats"][t*2]["forward"]+(int)live["seats"][t*2]["backward"]==boat.LeftStrokes,"left seat matches actual accepted boat strokes");
                                 Require((int)live["seats"][t*2+1]["forward"]+(int)live["seats"][t*2+1]["backward"]==boat.RightStrokes,"right seat matches actual accepted boat strokes");}
@@ -148,6 +159,8 @@ namespace Noddsay.Editor
                 }
                 if(state==4 && Time.realtimeSinceStartup-phaseAt>2) {
                     flow.Race.Abort();var record=flow.Race.Telemetry;
+                    CheckNames(record.LastSnapshot,"다음 경기 이름");
+                    if(dashboard)CheckNames(flow.Race.GetComponent<LiveGameplayRecorder>().LastSnapshot,"다음 경기 이름");
                     File.WriteAllText(Path.Combine(output,record.EventId+".expected.json"),record.LastSnapshot.ToString());
                     if(dashboard)File.WriteAllText(Path.Combine(output,record.EventId+".live.expected.json"),flow.Race.GetComponent<LiveGameplayRecorder>().LastSnapshot.ToString());
                     completedId=record.EventId;phaseAt=Time.realtimeSinceStartup;state=5;return;
@@ -234,6 +247,12 @@ namespace Noddsay.Editor
             finally {camera.rect=rect;camera.targetTexture=old;RenderTexture.active=active;Object.DestroyImmediate(target);Object.DestroyImmediate(image);}
         }
         static void Require(bool condition,string message) { if(!condition)throw new Exception(message); }
+        static void CheckNames(JObject snapshot,string first)
+        {
+            if(Environment.GetEnvironmentVariable("NODDSAY_REVIEW_TEAM_NAMES")!="1")return;
+            Require((string)snapshot["teams"][0]["teamName"]==first,"first team name remains the race-start snapshot");
+            Require((string)snapshot["teams"][1]["teamName"]=="사막 탐험대","second team name remains the race-start snapshot");
+        }
         static void Finish(string error)
         {
             EditorApplication.update-=Tick;SessionState.EraseBool(Key);

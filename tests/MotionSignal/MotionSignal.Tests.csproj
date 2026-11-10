@@ -26,8 +26,14 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/PoseTypes.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/RowingJudge.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/MiniJson.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraLogFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraLogReplay.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraShadow.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraRaceStats.cs" />
     <Compile Include="CameraCrocodileChecks.cs" />
     <Compile Include="CameraEagleChecks.cs" />
+    <Compile Include="CameraReplayChecks.cs" />
+    <Compile Include="CameraShadowChecks.cs" />
     <Compile Include="Program.cs" />
     <None Include="../../Assets/_Project/Models/Motion/rowing-model.json" Link="rowing-model.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

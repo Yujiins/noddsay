@@ -17,12 +17,13 @@ namespace Noddsay.Motion
         readonly PoseLandmark[][] m_Lm = new PoseLandmark[Seats][];
         readonly Joint3[][] m_World = new Joint3[Seats][];
 
-        public MotionBrain(RowingModel model)
+        // thresholds: 한 사람 동작 기준값(null = 기본값. 재생 벤치 · 그림자 판정만 다른 묶음을 준다, S15P31A206-258)
+        public MotionBrain(RowingModel model, MoveThresholds thresholds = null)
         {
             m_Model = model;
             for (var i = 0; i < Seats; i++)
             {
-                m_Solo[i] = new MoveJudge();
+                m_Solo[i] = new MoveJudge(thresholds);
                 m_Row[i] = new RowingLive(model);
             }
         }

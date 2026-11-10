@@ -43,10 +43,12 @@ namespace Noddsay.Gameplay
 #if UNITY_EDITOR
             if(AutomatedTest)input="AUTOMATED_TEST";
 #endif
-            var selected=UnityEngine.Object.FindFirstObjectByType<Noddsay.Nodleihi.NodleihiFlow>()?.Match.characterIds;
+            var match=UnityEngine.Object.FindFirstObjectByType<Noddsay.Nodleihi.NodleihiFlow>()?.Match;
+            var selected=match?.characterIds;
             var teams=new JArray();
             for(int team=0;team<2;team++) teams.Add(new JObject {
-                ["teamId"]=team+1,["characterIds"]=new JArray(selected?[team*2],selected?[team*2+1]),
+                ["teamId"]=team+1,["teamName"]=match!=null?new JValue(match.GetTeamName(team)):JValue.CreateNull(),
+                ["characterIds"]=new JArray(selected?[team*2],selected?[team*2+1]),
                 ["completed"]=false,["finishTimeMs"]=JValue.CreateNull(),["result"]="DNF" });
             body=new JObject { ["schema"]=1,["clientVersion"]=Application.version,["mapId"]=map["mapId"].DeepClone(),
                 ["mapName"]=map["name"].DeepClone(),["mapVersion"]=map["mapVersion"].DeepClone(),["rulesVersion"]=map["rulesVersion"].DeepClone(),

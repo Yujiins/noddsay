@@ -64,6 +64,12 @@ namespace Noddsay.Motion
         RaceMeta m_RaceMeta;
         CameraInfo m_RaceCamera;
         Func<int, TrackingState> m_GetTracking; // 장면마다 새로 만들지 않게
+        // 그림자 판정(S15P31A206-259): 경기 동안 후보 기준(Resources/camera-shadow.txt)을 실제 판정기 옆에서 같이 돌려 로그 · 요약에만 남긴다.
+        // 후보가 없으면 아무것도 안 돈다. 후보가 있으면 비교용 '지금 기준'을 하나 더 돌린다(판정기 하나에 장면당 약 0.4ms).
+        readonly List<CameraShadow> m_Shadows = new();
+        readonly HashSet<int> m_LiveHit = new(); // 실제 판정기가 잡은 요청(게임이 거둬도 그림자는 스스로 잡거나 창이 끝날 때까지 봄)
+        List<(string name, MoveThresholds thresholds)> m_ShadowCandidates;
+        RowingModel m_ShadowModel;
 
         CameraMotionCore Core => m_Core ??= new CameraMotionCore(RowingModel.FromJson(rowingModel.text), Now);
         static double Now() => Time.realtimeSinceStartupAsDouble * 1000;
@@ -172,6 +178,48 @@ namespace Noddsay.Motion
             if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, m_Stats.MetaJson(m_RaceCamera, m_RaceMeta)))
                 m_RaceUser = null;
             m_Log.Event("RACE", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+            StartShadows();
+        }
+
+        // 후보 기준: Resources/camera-shadow.txt(한 줄에 하나 "이름: 기준=값; …", # 주석, 최대 2개). 처음 한 번만 읽는다.
+        List<(string name, MoveThresholds thresholds)> ShadowCandidates()
+        {
+            if (m_ShadowCandidates != null) return m_ShadowCandidates;
+            var errors = new List<string>();
+            var asset = Resources.Load<TextAsset>("camera-shadow");
+            m_ShadowCandidates = CameraShadow.ParseCandidates(asset != null ? asset.text : null, errors);
+            foreach (var e in errors) UnityEngine.Debug.LogWarning("CameraMotionSource: 그림자 판정 후보를 못 써요 " + e);
+            return m_ShadowCandidates;
+        }
+
+        void StartShadows()
+        {
+            m_Shadows.Clear();
+            m_LiveHit.Clear();
+            var candidates = ShadowCandidates();
+            if (candidates.Count == 0) return;
+            m_ShadowModel ??= RowingModel.FromJson(rowingModel.text);
+            var all = new List<(string name, MoveThresholds thresholds)> { (CameraShadow.BaselineName, MoveThresholds.Default) };
+            all.AddRange(candidates);
+            for (var i = 0; i < all.Count; i++)
+            {
+                var idx = i;
+                var shadow = new CameraShadow(all[i].name, all[i].thresholds, m_ShadowModel) { Log = line => m_Log?.Event("SHADOW", idx + "," + line) };
+                m_Shadows.Add(shadow);
+                m_Log?.Event("SHADOW", i + ",SET," + all[i].name.Replace(',', ' ') + "," + all[i].thresholds.Diff());
+            }
+        }
+
+        // 경기 끝: 그림자마다 요약 JSON 객체를 모아 배열로(없으면 null)
+        string EndShadows()
+        {
+            if (m_Shadows.Count == 0) return null;
+            var now = Now();
+            var parts = new List<string>();
+            foreach (var s in m_Shadows) parts.Add(s.End(now));
+            m_Shadows.Clear();
+            m_LiveHit.Clear();
+            return "[" + string.Join(",", parts) + "]";
         }
 
         public void EndRace() => FinishRace(true, EndHighlight());
@@ -188,7 +236,7 @@ namespace Noddsay.Motion
             m_Log.Event("RACE", "end," + (completed ? "completed" : "aborted"));
             var clips = highlights == null ? null : new[] { highlights[0]?.Seconds ?? 0, highlights[1]?.Seconds ?? 0 };
             var id = m_Stats.EventId;
-            var summary = m_Stats.End(completed, m_RaceCamera, clips, m_RaceMeta);
+            var summary = m_Stats.End(completed, m_RaceCamera, clips, m_RaceMeta, EndShadows());
             var csv = m_Log.EndRace();
             if (m_RaceUser != null) CameraLogUploader.Enqueue(m_RaceUser, id, summary, csv);
             else CameraLogUploader.Discard(csv);
@@ -255,6 +303,7 @@ namespace Noddsay.Motion
                 m_Log?.Event("REQ", request.requestId + "," + request.playerSlot + "," + request.team + "," + string.Join("|", request.motionCodes) + "," + request.windowMs);
                 m_ReqAt[request.requestId] = Now();
                 m_Stats.Request(request);
+                foreach (var s in m_Shadows) s.Request(request, Now());
             }
             Core.Request(request);
         }
@@ -264,9 +313,16 @@ namespace Noddsay.Motion
             m_ReqAt.Remove(requestId);
             m_Log?.Event("CANCEL", requestId + "," + age);
             m_Stats.CancelRequest(requestId);
+            foreach (var s in m_Shadows) s.Cancel(requestId, Now(), m_LiveHit.Contains(requestId));
+            m_LiveHit.Remove(requestId);
             Core.Cancel(requestId);
         }
-        public void SetRound(RoundState state) { m_Log?.Event("ROUND", state.ToString()); Core.SetRound(state); }
+        public void SetRound(RoundState state)
+        {
+            m_Log?.Event("ROUND", state.ToString());
+            foreach (var s in m_Shadows) s.SetRound(state, Now());
+            Core.SetRound(state);
+        }
         public string LogPath => m_Log?.Path; // 개발용 인식 기록 파일(에디터 · 개발 빌드), 없으면 null
         public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
 
@@ -302,6 +358,7 @@ namespace Noddsay.Motion
                 Core.GestureDetected += LogGesture;
                 Core.TeamEscapeDetected += LogTeamEscape;
                 Core.TeamMotionDetected += LogTeamMotion;
+                Core.RequestNear += LogNear;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
@@ -377,7 +434,14 @@ namespace Noddsay.Motion
             var sw = Stopwatch.StartNew();
             m_Tracker.Process(m_Cam, t, m_Cam.videoVerticallyMirrored);
             sw.Stop();
-            Core.Process(t, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, (float)sw.Elapsed.TotalMilliseconds);
+            var ar = m_Cam.height / (double)m_Cam.width;
+            if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
+            if (m_Shadows.Count > 0) // 그림자 먼저: 실제 판정에 대한 게임 반응(다음 요청 등)이 그림자의 이번 장면에 섞이지 않게
+            {
+                var nowMs = Now();
+                foreach (var s in m_Shadows) s.Process(t, nowMs, m_Tracker.Seats, ar);
+            }
+            Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
             if (m_Smile != null && t >= m_NextSmile)
             {
                 m_NextSmile = t + k_SmileMs;
@@ -431,10 +495,16 @@ namespace Noddsay.Motion
         {
             m_Log?.Event("GES", e.requestId + "," + e.playerSlot + "," + e.motionCode);
             m_Stats.Gesture(e.requestId);
+            if (m_Shadows.Count > 0) m_LiveHit.Add(e.requestId);
         }
 
         void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
         void LogTeamMotion(Team team, MotionCode code) => m_Log?.Event("TEAM", ((int)team + 1) + "," + code); // 요청 없는 팀 독수리(팀 1 · 2, 동작)
+        void LogNear(int requestId, int slot, CameraMotionCore.SeatNear near) // 요청 근접 점수(S15P31A206-258): 로그 NEAR 줄 + 경기 요약 "near"
+        {
+            m_Log?.Event("NEAR", CameraLogFormat.Near(requestId, slot, near));
+            m_Stats.Near(requestId, slot, near);
+        }
 
         void OnDisable()
         {
@@ -448,6 +518,7 @@ namespace Noddsay.Motion
             if (m_Stats.Active) // 경기 중에 꺼짐: 이 경기 기록은 버린다
             {
                 m_Stats.Cancel();
+                m_Shadows.Clear();
                 m_RaceUser = null;
                 CameraLogUploader.Discard(m_Log?.EndRace());
             }
@@ -459,6 +530,7 @@ namespace Noddsay.Motion
                 m_Core.GestureDetected -= LogGesture;
                 m_Core.TeamEscapeDetected -= LogTeamEscape;
                 m_Core.TeamMotionDetected -= LogTeamMotion;
+                m_Core.RequestNear -= LogNear;
             }
             m_Log?.Dispose();
             m_Log = null;

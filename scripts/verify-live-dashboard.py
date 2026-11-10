@@ -23,10 +23,11 @@ def main():
     parser.add_argument('--artifacts', type=Path, default=Path('Artifacts/Dashboard248'))
     parser.add_argument('--user-id', required=True)
     parser.add_argument('--csv', type=Path, required=True)
+    parser.add_argument('--stage', choices=['Stage01_River', 'Stage02_Desert'], help='Verify two rounds on one authored stage instead of both stages')
     args = parser.parse_args()
     with zipfile.ZipFile(args.csv) as archive:
         expected_names = {'games.csv', 'seats.csv', 'motion_requests.csv', 'team_results.csv',
-                          'item_events.csv', 'collision_events.csv', 'game_rules.csv', 'export.json'}
+                          'item_events.csv', 'collision_events.csv', 'game_rules.csv', 'camera.csv', 'camera_requests.csv', 'export.json'}
         require(set(archive.namelist()) == expected_names, 'ZIP file set')
         tables = {}
         for name in expected_names - {'export.json'}:
@@ -36,8 +37,8 @@ def main():
         metadata = json.loads(archive.read('export.json'))
         require(metadata['games'] == len(tables['games.csv']), 'Export metadata row count')
     evidence = []
-    expected_files = sorted(args.artifacts.glob('Stage*/*.live.expected.json'))
-    require(len(expected_files) >= 4, 'Need completed and aborted runs of both authored maps')
+    expected_files = sorted(args.artifacts.glob((args.stage or 'Stage*') + '/*.live.expected.json'))
+    require(len(expected_files) >= (2 if args.stage else 4), 'Need completed and aborted runs of the selected authored maps')
     with psycopg.connect(os.environ['REVIEW_DATABASE_URL']) as db:
         db.execute('SET TRANSACTION READ ONLY')
         for path in expected_files:
@@ -72,6 +73,13 @@ def main():
             require(len(teams) == 2, event_id + ' two team results')
             for t in result['teams']:
                 row = next(r for r in teams if int(r['team_id']) == t['teamId'])
+                if t.get('teamName') is not None:
+                    require(row['team_name'] == t['teamName'], event_id + ' CSV team name')
+                    require(game[0]['team' + str(t['teamId']) + '_name'] == t['teamName'], event_id + ' CSV game name')
+                    require(live['teams'][t['teamId'] - 1]['teamName'] == t['teamName'], event_id + ' final/live frozen names')
+                    for s in seats:
+                        if (int(s['slot']) + 1) // 2 == t['teamId']:
+                            require(s['team_name'] == t['teamName'], event_id + ' CSV seat name')
                 require(row['finish_time_ms'] == ('' if t['finishTimeMs'] is None else str(t['finishTimeMs'])), event_id + ' finish time')
                 require(row['completed'] == str(t['completed']).lower(), event_id + ' completed')
                 for category, key in [('OBSTACLE', 'obstacle_collision_count'), ('TERRAIN', 'terrain_collision_count')]:
@@ -82,8 +90,9 @@ def main():
             evidence.append(dict(eventId=event_id, map=result['mapName'], endReason=result['endReason'],
                 state=state, finishTimes=[t['finishTimeMs'] for t in result['teams']],
                 seats=[dict(slot=s['slot'], forward=s['forward'], backward=s['backward']) for s in live['seats']],
-                recognized=sum(r['recognized'] for r in live['requests'] or []),
-                timedOut=sum(r['timedOut'] for r in live['requests'] or []),
+                teamNames=[t.get('teamName') for t in result['teams']],
+                recognized=sum(r['recognized'] for r in live['requests'] or [] if not (r['motion'].lower() == 'eagle' and r['target'] == 'team')),
+                timedOut=sum(r['timedOut'] for r in live['requests'] or [] if not (r['motion'].lower() == 'eagle' and r['target'] == 'team')),
                 items=len(result['itemEvents']), collisions=len(result['collisionEvents'])))
     output = args.artifacts / 'verification.json'
     output.write_text(json.dumps(dict(status='PASS', games=evidence, export=metadata), ensure_ascii=False, indent=2), encoding='utf-8')

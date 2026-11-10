@@ -4,6 +4,7 @@
 - API: [OpenAPI](openapi.yaml), [로컬 4인 계약](local4-api-contract.md)
 - 복사해서 사용할 [schema 1 JSON 예시](../../Backend/src/test/resources/camera-summary-v1.json). 자동 통합 테스트도 이 파일을 읽는다.
 - 사용자 합의: 2026-11-05. 요약은 PostgreSQL, gzip 원본은 EC2 디스크. 조회는 SSH. 서버 반납 후에는 요약과 원본을 보존하지 않는다.
+- 관절 좌표 수집: 2026-11-10 팀 합의(S15P31A206-258). 영상 · 사진은 계속 남기지 않고, 판정에 쓰는 관절 좌표만 원본에 더한다(아래 [관절 · 근접 점수 줄](#관절--근접-점수-줄)). 서버 검증 · 저장 방식은 그대로다.
 - 수집 설정 변경: 2026-11-06 팀 결정(S15P31A206-223). 처음 합의한 '수집 설정 기본 OFF'를 없애고, 로그인한 앱에서 카메라 입력으로 한 경기는 **늘 수집**한다(끄기 설정 없음). 로그인하지 않은 앱은 수집하지 않는다.
 
 ## 측정 구간과 의미
@@ -21,7 +22,7 @@
 | `forwardToBackwardFlips` | Forward 종료 후 1초 **이내** 시작한 Backward가 1초 **미만** 지속하고 끝난 횟수. 종료 시 닫힌 마지막 상태에도 같은 기준을 적용한다. 오판 의심 지표이며 확정 오판 수가 아니다. |
 | `sustainedBackwardCount` | 1초 **이상** 지속한 Backward 구간 수. Forward로부터 얼마나 떨어졌는지는 무관하다. |
 | `requests[].motion`, `target`, `targetId` | 동작별·대상별 집계. `target=slot`은 자리 1~4, `target=team`은 팀 1~2. 팀 요청 하나를 두 자리 요청으로 중복 집계하지 않는다. 동작 코드가 현재 카탈로그에 없어도 과거 로그를 수락한다. |
-| `asked`, `recognized`, `timedOut`, `cancelled` | 요청마다 성공·시간 초과·취소 중 하나. `asked = recognized + timedOut + cancelled`. 장애물 통과·요청 교체·경기 전환으로 회수한 요청은 취소다. |
+| `asked`, `recognized`, `timedOut`, `cancelled` | 요청마다 성공·시간 초과·취소 중 하나. `asked = recognized + timedOut + cancelled`. 장애물 통과·요청 교체·경기 전환으로 회수한 요청은 취소다. 단 창이 끝나기 0.25초 안에 회수한 요청은 시간 초과다(번개 방어는 방어 시간이 끝나는 장면에서 창보다 수십 ms 일찍 회수한다 — 2026-11-10 운영 기록, 그전 빌드는 이 실패를 취소로 셌다). |
 | 성공률 | `recognized / (recognized + timedOut)`. 취소는 분모에서 제외. 분모 0이면 `null`; 서버에 별도 성공률을 중복 저장하지 않고 원천 횟수로 조회한다. |
 | `trackingLostTimeouts` | 시간 초과 중 요청 창 시간의 **절반 초과** 동안 대상을 카메라가 못 본 건수. `timedOut`의 부분집합. 팀 요청에서 필요한 두 자리의 부재를 합치는 방식은 팀 요청 판정과 맞춰 Unity에서 적용·문서화한다. |
 | `medianMs`, `p90Ms` | 요청 수신부터 처음 성공 인식까지, 성공한 요청만 대상으로 한 ms. 성공 0건이면 둘 다 `null`. 서버는 재계산하지 않는다. 분산된 경기의 중앙값/p90을 평균하여 전체 분위수로 발표하지 않는다. 분위수 보간 방식은 클라이언트 버전과 함께 고정한다. |
@@ -44,6 +45,7 @@
 t,kind,slot,present,verdict,tracking,row,bowHit,nose,torso,scale,upright,moves,pFwd,pBack,pNone,sdy,sdz,smile
 ```
 
+- 서버는 첫 두 줄만 검사하므로 데이터 행에 새 줄 종류를 더해도 schema 1 그대로 받는다(아래 관절 · 근접 점수 줄).
 - 경로·summary·원본 meta의 eventId가 일치해야 한다. UUID는 소문자 표준 형식으로 보내며 소유자는 토큰에서 결정한다. 전송 filename은 저장 경로에 사용하지 않는다.
 - 업적과 같은 eventId를 사용하지만 업적 영수증이 먼저 존재할 필요는 없다. 현재 활성 맵 버전과 달라도 과거/오프라인 진단은 저장한다.
 - 계정당 60초 창에서 10회. 컨트롤러 진입 후 잘못된 요약·gzip, 중복·저장 실패도 시도로 센다. multipart 파싱 단계의 크기 오류와 미인증 요청은 이 카운터 전에 거절될 수 있다. 429의 `Retry-After: 60`을 따른다.
@@ -90,6 +92,38 @@ JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은
 - **프론트가 할 일**: 없음. 설정 화면의 켜기/끄기는 두지 않는다(`CameraLogUploader.Enabled`는 2026-11-06에 없앴다). 상태 문구가 필요하면 `CameraLogUploader.LastResult`를 쓴다.
 - **개발 확인**: 에디터 · 개발 빌드에서는 로그인하지 않아도 경기마다 요약을 `Logs/camera/race-날짜-시각.json`에 남긴다. 이 파일은 서버로 보내지 않는다. 에디터 · 개발 빌드도 로그인했으면 서버로 보낸다.
 
+### 관절 · 근접 점수 줄
+
+2026-11-10 팀 합의로 원본에 아래 줄을 더한다(S15P31A206-258). 형식은 `CameraLogFormat`, 쓰는 곳은 `CameraMotionLog.Input` · `CameraMotionSource.LogNear`다. 첫 칸은 다른 줄과 같은 경기 시각(초)이다.
+
+| 줄 | 칸 | 뜻 |
+| --- | --- | --- |
+| `P` | `ar,lag` | 판정기에 장면을 넣기 직전. 영상 세로 ÷ 가로, 장면을 받은 뒤 이 줄까지 ms(판정기 장면 시각 = 줄 시각 - lag) |
+| `J` | `자리, x,y,v ×15, wx,wy,wz ×10` | `P` 장면에서 사람이 있는 자리마다. 2D는 영상 비율 × 10000, 보임 × 1000. 3D는 mm |
+| `NEAR` | `요청,자리,동작,비율,여유,조건,값,>또는<,기준` | 요청이 끝날 때 대상 자리마다, 요청 동작에 가장 가까웠던 정도. 비율 = 요청 동안 그 동작 장면 비율의 최댓값(0.3 이상이면 켜짐). 여유 = 가장 덜 모자란 장면에서 가장 모자란 조건의 여유(+ 맞음, - 모자람). 조건 이름은 `MoveThresholds` 필드 이름 |
+
+- **남기는 관절**: 판정에 쓰는 것만. 2D 15개 = 코 · 두 눈(탈출 X와 눈 가리기를 가른다) · 어깨 · 팔꿈치 · 손목 · 검지 · 골반 · 무릎. 3D 10개 = 어깨 · 팔꿈치 · 손목 · 골반 · 무릎. 입 · 귀 · 눈꼬리 · 새끼손가락 · 엄지 · 발은 남기지 않는다.
+- **장면 순서**: `P` · `J` → 그 장면 판정에서 생긴 `GES` · `ROW` · `TEAMX` 등 → `F`. 재생 벤치는 이 순서대로 판정기를 다시 돌린다.
+- **크기**: 4명 3분 경기 원본 약 4.6MB, gzip 약 1.6MB(관절이 없을 때 약 0.13MB). gzip이 5MiB를 넘으면(약 9분 넘는 경기) Unity가 `J` 줄만 빼고 다시 압축해 올린다. 그래도 넘으면 요약만 보낸다.
+- **쓰는 곳**: [카메라 인식률 리포트](../development/camera-recognition-report.md)(근접 점수), Unity `noddsay > Motion > Replay Camera Logs`(재생 벤치 — 관절을 판정기에 다시 넣어 일치율 · 근접 점수 · 후보 기준 비교).
+- 이 줄이 없는 예전 로그(S15P31A206-258 전 버전)는 재생 벤치가 건너뛴다.
+
+### 반응 시간 · 근접 점수 확장 칸(S15P31A206-263)
+
+요약에 서버가 그대로 보관하는 확장 칸 두 개를 더한다. 16KiB를 넘게 되면 `near` → `shadow` → `latency` 순서로 뺀다(기본 요약은 그대로).
+
+- `latency`: `[{motion, target, targetId, ms:[정수 ms…]}]`. 성공한 요청마다 요청→첫 인식 ms(경기 전체 최대 400개). 경기를 넘어 중앙값 · p90을 모을 때 쓴다(경기별 `medianMs`를 평균하지 않는다).
+- `near`: `[{motion, target, targetId, slot, share, slack, cond, value, above, threshold}]`. **시간 초과한** 요청의 대상 자리마다 `NEAR` 줄과 같은 값(최대 64개). 판정기가 그 자리를 못 봤으면 항목이 없고, 조건을 못 쟀으면 `slack` · `cond` · `value` · `above` · `threshold`가 null이다.
+- 예시: 실제 코드가 만든 요약은 `tests/MotionSignal`을 `SUMMARY_DUMP=<경로>`로 돌리면 남는다.
+
+### 그림자 판정(S15P31A206-259)
+
+`Assets/_Project/Resources/camera-shadow.txt`에 후보 기준이 있으면(최대 2개) 경기 동안 실제 판정기 옆에서 후보 기준 판정기와 비교용 '지금 기준' 판정기를 같이 돌린다. 결과는 게임에 보내지 않는다.
+
+- 원본 줄: `SHADOW,번호,SET,이름,기준`(경기 출발 때), `SHADOW,번호,GES,요청,자리,동작` · `SHADOW,번호,TEAMX,팀` · `SHADOW,번호,TEAM,팀,동작`. 번호 0이 '지금 기준'이다.
+- 요약 확장 칸 `shadow`(서버가 그대로 보관): 그림자마다 `{name, thresholds, requests[{motion,target,targetId,asked,recognized,timedOut,cancelled,medianMs}], offRequestOnSec{동작:초}, forwardSec[4], teamEscapes, teamEagles}`. 요청 결과는 위 표와 같은 정의다. 다만 실제 판정기가 잡아 게임이 거둔 요청은 그림자에게는 거두지 않는다(그림자가 스스로 잡거나 창이 끝날 때까지 본다). 요약이 16KiB를 넘게 되면 `shadow`를 뺀다.
+- 그림자 판정기는 경기 출발 때 새로 켜서 처음 0.4초쯤은 실제 판정기와 다를 수 있다.
+
 ## EC2 운영·SSH 조회
 
 Docker API의 `/var/lib/noddsay/camera-logs`를 전용 named volume에 연결한다. 이 볼륨의 실제 저장 장치는 EC2 디스크이며, API 컨테이너를 교체해도 유지된다. 운영 `noddsay-camera-log-data`, 개발 `noddsay-dev-camera-log-data`, 로컬 `noddsay-backend-camera-log-data`를 분리한다. root 디렉터리는 앱 사용자 소유 0700이며 Nginx의 공개 다운로드 경로에 노출하지 않는다.
@@ -123,6 +157,8 @@ FROM noddsay.camera_log_summaries s,
 GROUP BY 1,2,3;
 SQL
 ```
+
+동작별 · 버전별 인식률과 시간 초과 원인은 [카메라 인식률 리포트](../development/camera-recognition-report.md) 스크립트가 같은 조회(읽기 전용)로 받아 HTML로 만든다.
 
 원본은 조회한 **서버 생성 log_key**를 사용해 `docker cp noddsay-api:/var/lib/noddsay/camera-logs/<log_key> ./경기.csv.gz`로 복사한 후 SCP로 가져온다. 일반 사용자에게 SSH 키를 공유하지 않는다. 요약은 psql에서 대상 계정/eventId를 지정한 `SELECT jsonb_pretty(summary)`로 확인할 수 있다.
 
