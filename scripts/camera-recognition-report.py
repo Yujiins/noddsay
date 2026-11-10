@@ -632,6 +632,40 @@ def build(games: list[Game], out: Path) -> None:
             for (v, d), p in sorted(perf.items()) if p['w']]
     sec_perf = table(['버전 · 날짜', '경기', '카메라 fps', '추론 ms', '게임 fps'], rows) if rows else '<p class="note">요약이 있는 경기가 없어요.</p>'
 
+    # 그림자 판정(S15P31A206-259): 경기 요약의 "shadow" — 같은 경기에서 후보 기준이었으면
+    shadow = {}
+    for g in games:
+        for s in (g.summary or {}).get('shadow') or []:
+            key = (s.get('name', '?'), s.get('thresholds', ''))
+            a = shadow.setdefault(key, {'games': 0, 'minutes': 0.0, 'req': defaultdict(lambda: [0, 0]), 'off': defaultdict(float), 'fwd': 0.0, 'x': 0, 'eagle': 0})
+            a['games'] += 1
+            a['minutes'] += g.minutes
+            for r in s.get('requests') or []:
+                if (r.get('motion'), r.get('target')) in LISTENING:
+                    continue
+                a['req'][(r.get('motion'), r.get('target'))][0] += int(r.get('recognized') or 0)
+                a['req'][(r.get('motion'), r.get('target'))][1] += int(r.get('timedOut') or 0)
+            for k, v in (s.get('offRequestOnSec') or {}).items():
+                a['off'][k] += float(v)
+            a['fwd'] += sum(float(v) for v in s.get('forwardSec') or [])
+            a['x'] += int(s.get('teamEscapes') or 0)
+            a['eagle'] += int(s.get('teamEagles') or 0)
+    if shadow:
+        keys = sorted(shadow, key=lambda k: (k[1] != '', k))
+        motions = sorted({m for a in shadow.values() for m in a['req']}, key=lambda m: (-sum(a['req'][m][0] + a['req'][m][1] for a in shadow.values()), m))
+        rows = []
+        for key in keys:
+            a = shadow[key]
+            rec = sum(v[0] for v in a['req'].values())
+            to = sum(v[1] for v in a['req'].values())
+            off = ' · '.join(f'{esc(k)} {v / a["minutes"]:.1f}' for k, v in sorted(a['off'].items(), key=lambda kv: -kv[1]) if a['minutes']) or '–'
+            cells = ''.join(rate_cell(*a['req'][m]) if sum(a['req'][m]) else '<td class="dim">–</td>' for m in motions)
+            rows.append(f'<tr><td>{esc(key[0])}<br><code class="dim">{esc(key[1] or "기본값")}</code></td><td>{a["games"]}</td>' + rate_cell(rec, to) + cells
+                        + f'<td style="text-align:left">{off}</td><td>{(a["fwd"] / a["minutes"] if a["minutes"] else 0):.1f}</td><td>{a["x"]}</td><td>{a["eagle"]}</td></tr>')
+        sec_shadow = table(['기준', '경기', '요청 성공률'] + [motion_label(*m) for m in motions] + ['요청 없을 때 켜짐(분당 초)', '노 젓기 전진(분당 초)', '팀 X', '팀 독수리'], rows)
+    else:
+        sec_shadow = '<p class="note">그림자 판정 결과가 있는 경기가 없어요. 후보는 <code>Assets/_Project/Resources/camera-shadow.txt</code>에 적고 빌드해야 운영 경기에서 돌아요(S15P31A206-259).</p>'
+
     # 경기 목록
     rows = []
     for g in games:
@@ -700,6 +734,11 @@ def build(games: list[Game], out: Path) -> None:
 <h2>자리별 잡힘 · 노 젓기</h2>
 <p class="note">비율은 경기 시간 대비예요. 앞→뒤 뒤집힘은 전진 직후 1초 안에 짧은 후진이 나온 횟수로, 오판 의심 지표예요.</p>
 {sec_seat}
+
+<h2>그림자 판정 (후보 기준을 운영 경기에서 같이 돌린 결과)</h2>
+<p class="note">게임에는 영향 없이, 같은 장면 · 같은 요청을 후보 기준으로도 판정해 본 결과예요. '지금 기준'은 비교용으로 같이 돌린 기본값이에요(실제 판정과 같아야 해요).
+성공률이 오르면서 '요청 없을 때 켜짐'(잘못 잡을 위험, 켜져 있으면 그 자리 노 젓기도 멈춤)과 노 젓기 전진이 지금 기준과 비슷하면 바꿔도 좋은 후보예요.</p>
+{sec_shadow}
 
 <h2>버전 · 날짜별 성능</h2>
 {sec_perf}

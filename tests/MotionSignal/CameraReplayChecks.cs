@@ -15,10 +15,10 @@ internal static class CameraReplayChecks
     private const int LKnee = 25, RKnee = 26;
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private enum Act { Rest, Eagle, X }
+    internal enum Act { Rest, Eagle, X }
 
     /// <summary>What each seat does at time t (seconds) in the synthetic game.</summary>
-    private static Act Doing(int slot, double t)
+    internal static Act Doing(int slot, double t)
     {
         if (slot == 1 && t >= 6 && t < 8) return Act.Eagle;          // answers the Eagle request at 5 s
         if ((slot == 3 || slot == 4) && t >= 16 && t < 18) return Act.X; // answers the team-B EscapeX request at 15 s
@@ -27,7 +27,7 @@ internal static class CameraReplayChecks
         return Act.Rest;
     }
 
-    private static SeatPose Pose(Act act, double t, int slot, bool jitter)
+    internal static SeatPose Pose(Act act, double t, int slot, bool jitter)
     {
         var p = new SeatPose { present = true };
         for (int i = 0; i < p.landmarks.Length; i++) p.landmarks[i] = new PoseLandmark { x = .5, y = .5, visibility = .9 };

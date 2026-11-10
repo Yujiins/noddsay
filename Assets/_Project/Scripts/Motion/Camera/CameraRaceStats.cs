@@ -273,8 +273,9 @@ namespace Noddsay.Motion
         }
 
         // 경기 끝(completed) · 그만둠. camera: 웹캠 이름 · 크기, clipSeconds[팀]: 하이라이트 길이(없으면 null), meta: 버전 · 맵.
+        // shadow: 그림자 판정 결과 JSON 배열(S15P31A206-259, 서버가 그대로 보관하는 확장 칸 "shadow") — 16KB를 넘기면 뺀다.
         // 요약 JSON(schema 1, 한 줄)을 돌려주고 기록을 멈춘다.
-        public string End(bool completed, CameraInfo camera, double[] clipSeconds, RaceMeta meta)
+        public string End(bool completed, CameraInfo camera, double[] clipSeconds, RaceMeta meta, string shadow = null)
         {
             if (!Active) return null;
             var now = Now;
@@ -357,6 +358,11 @@ namespace Noddsay.Motion
                 // 요청 묶음이 너무 많음(거의 없음): 요청 목록을 비운다(나머지 값은 그대로)
                 var end = json.IndexOf("],\"highlight\"", reqStart, StringComparison.Ordinal);
                 if (end > 0) json = json.Substring(0, reqStart) + "\"requests\":[" + json.Substring(end);
+            }
+            if (!string.IsNullOrEmpty(shadow) && json.EndsWith("}", StringComparison.Ordinal))
+            {
+                var withShadow = json.Substring(0, json.Length - 1) + ",\"shadow\":" + shadow + "}";
+                if (Encoding.UTF8.GetByteCount(withShadow) <= MaxSummaryBytes) json = withShadow;
             }
             return json;
         }
