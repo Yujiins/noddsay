@@ -22,6 +22,7 @@ class LiveGameplayIntegrationIT {
     @Autowired AuthService auth;
     @Autowired LiveGameplayService live;
     @Autowired DeveloperGameplayService dashboard;
+    @Autowired com.noddsay.backend.camera.CameraLogService cameraLogs;
     @LocalServerPort int port;
     AuthDtos.Principal p;
     AuthDtos.AuthSession session;
@@ -100,7 +101,9 @@ class LiveGameplayIntegrationIT {
         var download=get("/api/v1/web/developer/games.csv.zip?version=dashboard-test",true);
         assertThat(download.statusCode()).isEqualTo(200);
         var files=new HashMap<String,String>();try(var zip=new ZipInputStream(new ByteArrayInputStream(download.body()),StandardCharsets.UTF_8)) {java.util.zip.ZipEntry e;while((e=zip.getNextEntry())!=null)files.put(e.getName(),new String(zip.readAllBytes(),StandardCharsets.UTF_8));}
-        assertThat(files).hasSize(8);assertThat(files.get("games.csv")).startsWith("\ufeff").contains("'=unsafe\"\",name");
+        assertThat(files).hasSize(10);assertThat(files.get("games.csv")).startsWith("\ufeff").contains("'=unsafe\"\",name");
+        assertThat(files.get("camera.csv").lines().count()).isEqualTo(1);
+        assertThat(files.get("camera_requests.csv").lines().count()).isEqualTo(1);
         assertThat(files.get("seats.csv").lines().count()).isEqualTo(5);
         assertThat(files.get("motion_requests.csv").lines().count()).isEqualTo(2);
         g.db.update("DELETE FROM noddsay.developer_accounts WHERE user_id=?",p.userId());
@@ -119,5 +122,62 @@ class LiveGameplayIntegrationIT {
         result.put("endReason","ABORTED");
         g.db.update("UPDATE noddsay.gameplay_logs SET body=?::jsonb WHERE user_id=? AND event_id=?",g.encode(result),p.userId(),id);
         assertThat(g.node(dashboard.detail(p.userId(),id)).path("state").asText()).isEqualTo("INTERRUPTED");
+    }
+    @Test void namesAreFrozenAcrossSnapshotsAndLegacyNamesStayNull() {
+        var b=body();UUID id=UUID.randomUUID();
+        ((ObjectNode)b.path("teams").get(0)).put("teamName","한강 노젓기");
+        ((ObjectNode)b.path("teams").get(1)).put("teamName","사막 탐험대");
+        live.submit(p,id,b);
+        assertThat(g.node(dashboard.detail(p.userId(),id)).path("teamNames").get(0).path("teamName").asText()).isEqualTo("한강 노젓기");
+        b.put("sequence",1);((ObjectNode)b.path("teams").get(0)).put("teamName","바뀐 이름");
+        assertThatThrownBy(()->live.submit(p,id,b)).hasMessage("SESSION_METADATA_CHANGED");
+        var invalid=body();((ObjectNode)invalid.path("teams").get(0)).put("teamName","x".repeat(13));
+        assertThatThrownBy(()->live.submit(p,UUID.randomUUID(),invalid)).hasMessage("VALIDATION_FAILED");
+        UUID legacy=UUID.randomUUID();live.submit(p,legacy,body());
+        assertThat(g.node(dashboard.detail(p.userId(),legacy)).path("teamNames").get(0).path("teamName").isNull()).isTrue();
+    }
+    @Test void cameraJoinIsOwnerScopedAndMetricsCoverTheWholeFilterNotOnlyPage() throws Exception {
+        UUID first=UUID.randomUUID(),second=UUID.randomUUID(),missing=UUID.randomUUID();
+        var b=body();((ObjectNode)b.path("teams").get(0)).put("teamName","한강 노젓기");
+        ((tools.jackson.databind.node.ArrayNode)b.path("requests")).add(g.node(object("motion","EAGLE","target","team","targetId",1,"asked",10,"recognized",2,"timedOut",8,"cancelled",0,"pending",0)));
+        for(UUID id:List.of(first,second,missing))live.submit(p,id,b);
+        var camera=(ObjectNode)g.json.readTree(getClass().getResourceAsStream("/camera-summary-v1.json"));
+        camera.put("clientVersion","dashboard-test");
+        for(UUID id:List.of(first,second,UUID.randomUUID())) {
+            camera.put("eventId",id.toString());
+            cameraLogs.store(p,id,g.encode(camera).getBytes(StandardCharsets.UTF_8),null);
+        }
+        // An identical event ID belonging to another account must never attach to this account's race.
+        String email=UUID.randomUUID()+"@example.com";
+        auth.register(new AuthDtos.RegisterRequest(email,"Gameplay_test_password_123!",null,"다른 계정",SignupProofFixture.issue(g.db,email)));
+        var other=auth.authenticate(auth.login(new AuthDtos.LoginRequest(email,"Gameplay_test_password_123!")).accessToken());
+        try {
+            camera.put("eventId",missing.toString());
+            cameraLogs.store(other,missing,g.encode(camera).getBytes(StandardCharsets.UTF_8),null);
+            var page=g.node(dashboard.list(filter(),0,1));
+            assertThat(page.path("total").asInt()).isEqualTo(3);
+            assertThat(page.path("games").size()).isEqualTo(1);
+            assertThat(page.path("games").get(0).has("_camera")).isFalse();
+            assertThat(page.path("camera").path("games").asInt()).isEqualTo(2);
+            assertThat(page.path("camera").path("motions").get(0).path("recognized").asInt()).isEqualTo(20);
+            assertThat(page.path("camera").path("listeningWindows").path("asked").asInt()).isEqualTo(8);
+            assertThat(page.path("stats").get(0).path("recognized").asInt()).isEqualTo(3);
+            assertThat(g.node(dashboard.detail(p.userId(),missing)).path("camera").isNull()).isTrue();
+            assertThat(g.node(dashboard.detail(p.userId(),first)).path("camera").path("requests").size()).isEqualTo(2);
+            var excluded=new DeveloperGameplayService.Filter(null,null,null,"other-version",null,null);
+            assertThat(g.node(dashboard.list(excluded,0,50)).path("camera").path("games").asInt()).isZero();
+            var files=new HashMap<String,String>();
+            try(var zip=new ZipInputStream(new ByteArrayInputStream(dashboard.csv(filter())),StandardCharsets.UTF_8)) {
+                java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)files.put(entry.getName(),new String(zip.readAllBytes(),StandardCharsets.UTF_8));
+            }
+            assertThat(files.get("camera.csv").lines().count()).isEqualTo(9);
+            assertThat(files.get("camera_requests.csv").lines().count()).isEqualTo(5);
+            assertThat(files.get("camera_requests.csv")).contains("\"EAGLE\"").contains("\"한강 노젓기\",\"true\"");
+            assertThat(files.get("games.csv")).contains("\"한강 노젓기\"");
+        } finally {
+            g.db.update("DELETE FROM noddsay.auth_sessions WHERE user_id=?",other.userId());
+            g.db.update("DELETE FROM noddsay.accounts WHERE user_id=?",other.userId());
+            g.db.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?",email);
+        }
     }
 }

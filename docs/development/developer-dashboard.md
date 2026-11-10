@@ -1,5 +1,7 @@
 # 개발자 플레이 대시보드
 
+팀명과 카메라 지표가 추가된 최신 계약은 [카메라 대시보드](camera-dashboard.md)를 참조한다. 현재 CSV ZIP은 아래 기존 7종에 camera.csv / camera_requests.csv를 더한 9종이며, 기존 파일 뒤에 팀명 열이 추가된다.
+
 웹 저장소 `noddsaywebpage`의 `/dev-dashboard` 화면에서 실제 입력 모드, 기간, 맵, 빌드 버전, 경기 상태로 조회하고 CSV ZIP을 내려받는다. API와 DB는 기존 `S15P31A206/Backend`를 사용한다. 별도의 운영 배포는 이 작업에 포함하지 않는다.
 
 | Story | 저장소 / 브랜치 | 범위 |
