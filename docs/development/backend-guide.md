@@ -64,6 +64,85 @@ docker compose start
 
 중지·재시작해도 named volume의 DB 데이터는 유지된다. `.env`의 초기 DB 이름·사용자·비밀번호는 새 데이터 볼륨 생성 시에만 적용된다. 기존 DB의 비밀번호 변경은 PostgreSQL에서 별도로 수행하며 설정 변경 문제를 해결하려고 볼륨을 삭제하지 않는다.
 
+## 운영과 같은 버전으로 로컬 실행
+
+S15P31A206-143. 운영 서버는 `master`를 자동 배포한다([운영 문서](server-guide.md#자동-배포-jenkins)). 운영에서 난 문제를 재현하거나 운영과 같은 버전의 API에 클라이언트를 붙여 확인할 때, `master`의 `Backend`만 따로 꺼내 로컬에 띄운다. 운영 데이터는 복사하지 않는다. 빈 DB에 Flyway가 구조와 게임 콘텐츠(V14·V23 등)를 만든다.
+
+| 항목 | 값 | 이유 |
+| --- | --- | --- |
+| 폴더 | 저장소 옆 `noddsay-prod-local`(`Backend`만) | Unity 작업 폴더의 브랜치를 바꾸지 않는다 |
+| Compose 프로젝트 | `noddsay-prod-local` | 위 기본 로컬 스택(`noddsay-backend`)의 컨테이너를 덮어쓰지 않는다 |
+| DB | `127.0.0.1:5433`, 볼륨 `noddsay-prod-local-postgres-data` | 기본 5432·`noddsay-postgres-data`와 나눈다 |
+| API | `http://localhost:8081` | 기본 8080과 나눈다 |
+| 메일함 | Mailpit `http://localhost:8025` | 가입 인증번호를 받는다. 실제 메일은 나가지 않는다 |
+
+1. 저장소 루트(PowerShell)에서 `master`의 `Backend`만 꺼낸다.
+
+```powershell
+git fetch origin master
+git worktree add --detach --no-checkout ..\noddsay-prod-local origin/master
+git -C ..\noddsay-prod-local sparse-checkout set Backend
+git -C ..\noddsay-prod-local checkout
+Set-Location ..\noddsay-prod-local\Backend
+```
+
+2. `.env`를 만든다. DB 비밀번호와 메일 인증 키는 무작위로 만들고, 포트·볼륨·프로젝트 이름을 위 표대로 바꾼다. `.env`가 이미 있으면 아무것도 바꾸지 않는다. 새로 만들면 DB 비밀번호가 바뀌어 이미 만든 DB 볼륨에 접속하지 못하기 때문이다. `COMPOSE_FILE`이 Mailpit 설정을 함께 읽게 하므로, 이 폴더에서는 `-f` 없이 `docker compose`만 쓴다(구분자 `;`는 Windows 기준).
+
+```powershell
+if (Test-Path .env) { Write-Warning '.env가 이미 있어 건너뜁니다.' } else {
+  function New-LocalKey { $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) }
+  $envLines = (Get-Content .env.example) `
+    -replace '^DB_PASSWORD=.*', "DB_PASSWORD=$(New-LocalKey)" `
+    -replace '^DB_PORT=.*', 'DB_PORT=5433' `
+    -replace '^API_PORT=.*', 'API_PORT=8081' `
+    -replace '^DB_VOLUME_NAME=.*', 'DB_VOLUME_NAME=noddsay-prod-local-postgres-data' `
+    -replace '^SIGNUP_CODE_KEY=.*', "SIGNUP_CODE_KEY=$(New-LocalKey)"
+  $envLines + @(
+    '# Production-version local stack (S15P31A206-143)',
+    'COMPOSE_PROJECT_NAME=noddsay-prod-local',
+    'COMPOSE_FILE=compose.yaml;compose.mailpit.yaml',
+    'CAMERA_LOG_VOLUME_NAME=noddsay-prod-local-camera-log-data'
+  ) | Set-Content .env -Encoding ascii
+}
+```
+
+3. 실행하고 운영과 같은 버전인지 확인한다.
+
+```powershell
+docker compose up --build -d
+docker compose ps
+Invoke-RestMethod http://localhost:8081/actuator/health/readiness
+docker compose exec db psql -U noddsay -d noddsay -tAc "select version from flyway_schema_history where success order by installed_rank desc limit 1"
+```
+
+readiness는 `UP`이어야 한다. 첫 빌드는 몇 분 걸리고, API가 뜨는 동안에는 readiness가 실패할 수 있으니 잠시 뒤 다시 확인한다. 마지막 숫자는 `src\main\resources\db\migration`의 가장 큰 `V` 번호와 같아야 한다. Jenkins `noddsay-deploy`의 마지막 빌드가 성공이면 운영은 `master`와 같은 커밋이므로 이 숫자가 운영 DB 버전이다(2026-11-10 기준 `26`). 8025를 다른 Mailpit 컨테이너가 쓰고 있으면 `docker ps --filter publish=8025`로 이름을 찾아 `docker stop <이름>`으로 멈춘다. 컨테이너를 멈춘 직후 같은 포트로 다시 띄우면 Docker Desktop이 `ports are not available`을 낼 수 있다. 몇 초 뒤 같은 명령을 다시 실행한다(`stop` 직후 `start`도 같다).
+
+4. 테스트 계정으로 가입한다. [회원가입 이메일 인증](signup-email-verification.md)의 "Postman에서 한 번 가입해 보기" 01~04를 그대로 따르되, 컬렉션 변수 `apiBase`의 로컬 값을 `http://localhost:8081/api/v1`로 바꾸고 끝나면 되돌린다. 인증번호는 [Mailpit](http://localhost:8025)에서 확인한다.
+
+5. 가입한 계정으로 로그인해 콘텐츠를 조회한다. 비밀번호는 입력 창에 넣는다.
+
+```powershell
+$api = 'http://localhost:8081/api/v1'
+$body = @{ email = 'signup-test@example.test'; password = (Read-Host '비밀번호') } | ConvertTo-Json
+$auth = Invoke-RestMethod -Method Post "$api/auth/login" -ContentType 'application/json' -Body $body
+$h = @{ Authorization = "Bearer $($auth.accessToken)" }
+foreach ($p in 'maps', 'characters', 'items', 'motions') { "$p $(@((Invoke-RestMethod "$api/$p" -Headers $h).$p).Count)" }
+```
+
+`email`은 4번에서 가입한 주소로 바꾼다. `master` `789c8a79` 기준으로 `maps 2`, `characters 6`, `items 3`, `motions 6`이 나온다.
+
+운영이 새 버전으로 배포되면 `noddsay-prod-local\Backend`에서 아래를 실행한다. Flyway는 새 마이그레이션만 추가한다.
+
+```powershell
+git fetch origin master
+git checkout --detach origin/master
+docker compose up --build -d
+```
+
+멈출 때는 `docker compose stop`, 다시 켤 때는 `docker compose start`를 쓴다. 다 쓴 뒤에는 `docker compose down`으로 컨테이너를 지우고, 저장소 루트에서 `git worktree remove ..\noddsay-prod-local`로 폴더를 지운다. 로컬 DB까지 지우려면 `docker volume rm noddsay-prod-local-postgres-data noddsay-prod-local-camera-log-data`를 실행한다. 이름을 지정해서 지우므로 기본 로컬 스택의 볼륨은 남는다.
+
+2026-11-10 확인(`master` `789c8a79`, Windows, Docker Desktop): 위 1~5와 정리 명령을 그대로 실행했다. readiness `UP`, Flyway `26`(운영 DB와 같음), Postman 01~04와 같은 요청으로 가입 `AUTHENTICATED`, 로그인 후 `maps 2`·`characters 6`·`items 3`·`motions 6`.
+
 ## JDK로 API 실행
 
 JDK 21과 PostgreSQL 18.6을 준비한다. `JAVA_HOME`은 JDK 21 경로이며 `DB_PASSWORD`는 실행 프로세스 환경변수에 제공한다. DB와 계정은 미리 만들고, 마이그레이션 계정에 해당 DB의 스키마 생성 권한을 부여한다.
