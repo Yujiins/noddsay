@@ -24,6 +24,7 @@ static class Program
         checks += await ProgressQueueChecks.Run();
         checks += await DesktopLaunchChecks.Run();
         checks += await ClientUpdateChecks.Run();
+        checks += await RankingChecks.Run();
         string immutableLog="{\"startedAt\":\"2026-11-06T08:14:17.5103201+00:00\",\"endedAt\":\"2026-11-06T04:14:19.5168872-04:00\"}";
         Check(GameplayLogJson.Parse(immutableLog).ToString(Formatting.None)==immutableLog,"disk retry preserves timestamp strings and offsets exactly");
         int ownerRequests=0;
