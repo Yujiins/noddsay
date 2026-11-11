@@ -2,6 +2,8 @@
 
 S15P31A206-125 / 221 / 222. 업적 진행도와 별개로 원본을 보존한다. 클라이언트 보고값이며 경쟁 기록 검증용이 아니다.
 
+Story 267부터 `inputMode=CAMERA` 로그의 팀명·완주 시간은 공개 [맵별 완주 랭킹](local4-api-contract.md#맵별-완주-랭킹-story-267)에도 표시된다. 계정·이메일·userId는 공개하지 않는다.
+
 ## 콘텐츠 등록
 
 `V23__authored_game_content.sql`은 실제 `Stage01_River`, `Stage02_Desert`와 `GameRules.asset`에서 생성했다.

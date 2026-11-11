@@ -15,6 +15,7 @@
 | `WEB_READ_IP_REQUESTS_PER_MINUTE` | 3,000 | Google 콜백을 제외한 웹 GET 전체 / IP |
 | `WEB_UNVERIFIED_REQUESTS_PER_MINUTE` | 120 | 유효한 웹 세션이 없는 GET / IP. 세션 bootstrap의 DB 생성 전에 적용 |
 | `AUTH_LOGIN_FAILURES_PER_MINUTE` | 10 | 이메일 비밀번호 로그인 실패 / 정규화한 대상 이메일의 SHA-256. 웹·네이티브·IP·세션 간 공유 |
+| `RANKING_REQUESTS_PER_MINUTE` | 600 | 공개 `GET /api/v1/rankings` / IP. 입력 검증 전에 소모하며 인증·웹 카운터와 별도 (Story 267) |
 
 모든 값은 양수여야 한다. 이메일 발송 일일 한도, 주소별 재발송 제한, 인증번호 시도 제한과 데스크톱 PKCE 실패 제한은 별도로 유지된다. `AUTH_REQUESTS_PER_MINUTE`는 개인 한도가 아니라 IP 전체 상한이다. 교육장 환경에서 이를 60으로 낮추면 다시 여러 사람의 인증 요청이 합산되어 막힌다.
 
