@@ -151,7 +151,7 @@ namespace Noddsay.Nodleihi.Editor
             }
             // The crown floats over the first-place crew.
             float crownTop = ground - RankingPodiumArt.StandHeight(0) + FootOverlap - CrewHeight[0] - 22;
-            Image(podium, "Crown", Load<Sprite>(Pack + "Icons/crown.png"), blocksLeft + RankingPodiumArt.Centre(0) - 15, crownTop, 30, 26);
+            view.crown = Image(podium, "Crown", Load<Sprite>(Pack + "Icons/crown.png"), blocksLeft + RankingPodiumArt.Centre(0) - 15, crownTop, 30, 26).gameObject;
 
             var rows = Node(board, "Rows", left, top + ListTop, width, height - ListTop);
             view.rows = new RankingBoardView.Row[ListPlaces];
