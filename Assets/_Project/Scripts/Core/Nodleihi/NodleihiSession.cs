@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Noddsay.Nodleihi
 {
-    public enum NodleihiPage { Title, Login, Character, Map, Tutorial, Camera, Race, Result }
+    public enum NodleihiPage { Title, Login, Character, Map, Tutorial, Camera, Race, Result, Ranking }
 
     /// <summary>
     /// Selection-screen editing state over the shared <see cref="MatchSession"/>: whose turn, which card is
