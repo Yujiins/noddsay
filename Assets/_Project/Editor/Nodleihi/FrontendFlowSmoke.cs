@@ -168,7 +168,7 @@ namespace Noddsay.Nodleihi.Editor
                     case 0:
                         Require(AppBootstrap.Instance != null, "Bootstrap configured the app session");
                         AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard; // development input through the same router path
-                        Require(flow.pages.Length == 8 && flow.pages.All(p => p), "8 screen references valid");
+                        Require(flow.pages.Length == 9 && flow.pages.All(p => p), "9 screen references valid");
                         Require(flow.stages && flow.stages.Count >= 1 && flow.stages.At(0).sceneName == "Stage01_River", "stage catalog maps the river to Stage01_River");
                         Require(flow.characters.Length == 8 && flow.characters.All(c => c && c.rowerPrefab && c.modelPrefab), "8 character definitions with riding and preview models");
                         Require(Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsSortMode.None).Length == 1, "one EventSystem");

@@ -17,6 +17,8 @@ namespace Noddsay.Nodleihi.Characters
                  "Empty = not registered on the server: the card stays locked in server mode instead of guessing an id.")]
         public string assetKey = "";
         public Sprite portrait;
+        [Tooltip("Whole-figure studio render that stands on the ranking podium.")]
+        public Sprite standing;
         public GameObject modelPrefab;
         [Tooltip("Humanoid riding model (Prefabs/Characters/Nodleihi/Rowers, the approved fixed models) that RaftCrew seats on the race raft.")]
         public GameObject rowerPrefab;
