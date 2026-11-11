@@ -108,7 +108,7 @@ def check_surface():
             require("X-Request-Id" in response.get("headers", {}), "Missing request ID")
             if code == "204":
                 require("content" not in response, "204 must not have a body")
-    require(len(ops) == 46, "Expected 46 active operations")
+    require(len(ops) == 47, "Expected 47 active operations")
     require(len(ops) == sum(method in METHODS for item in SPEC["paths"].values() for method in item), "Duplicate operation IDs")
     for path, method, operation in ops.values():
         require(not path.startswith(("/rooms", "/races", "/leaderboards")) and "/versions/" not in path, "Retired path exposed")

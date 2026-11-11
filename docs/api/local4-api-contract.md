@@ -9,7 +9,7 @@
 회원가입/로그인 → 계정 홈 → 1P~4P 캐릭터 및 맵 선택 → 카메라·모션 확인 → 로컬 플레이 → 우승팀·사진 결과 화면.
 다시하기는 선택을 유지하고 카메라 확인으로, 돌아가기는 캐릭터 선택으로 간다.
 
-## 활성 API 33개
+## 활성 API 34개
 
 기본 경로는 `/api/v1`. 게임 API는 Bearer access token, 아래 웹 API는 쿠키·CSRF를 사용한다. [웹 연동 안내](../development/web-auth-guide.md)를 따른다.
 
@@ -38,6 +38,7 @@
 | `GET /web/developer/games.csv.zip` | 동일 조회 조건 전체 CSV ZIP | 개발자 쿠키 |
 | `PUT /users/me/camera-logs/{eventId}` | 사용자 선택 카메라 진단 요약·gzip 원본 수집 | 필요 |
 | `GET /client-releases/latest` | 공개된 활성 설치 파일 정보 | 공개 |
+| `GET /rankings` | `mapId`·`limit`로 활성 맵 버전의 카메라 경기 완주 기록 Top N ([맵별 완주 랭킹](#맵별-완주-랭킹-story-267)) | 공개 |
 
 ### 웹 인증 API
 
@@ -115,9 +116,31 @@
 - Unity의 미전송 요약은 메모리 최대 20판. 수락될 때까지 보존하고 앱 종료/로그아웃 시 삭제하며 화면에 안내한다. 영구 오프라인 동기화는 지원하지 않는다.
 - 서버는 클라이언트가 보고한 횟수를 집계한다. 서버 권위의 부정행위 검증이나 경쟁 랭킹용 증명은 아니다.
 
+## 맵별 완주 랭킹 (Story 267)
+
+시작 화면과 결과 화면(Story 244)에서 보여 주는 표시용 랭킹이다. 새 기록 저장 API는 없고, 이미 수집 중인 [경기 로그](gameplay-logs.md)를 읽어 계산한다.
+
+```http
+GET /api/v1/rankings?mapId=tropical-river&limit=10
+```
+
+```json
+{"mapId":"tropical-river","mapName":"포세이돈의 물장난","mapVersion":"1.0.0","rulesVersion":"1.0.0",
+ "asOf":"2026-11-11T02:00:00Z",
+ "entries":[{"rank":1,"teamName":"번개팀","finishTimeMs":28000,"recordedAt":"2026-11-11T01:58:12.345Z","eventId":"5f0c…"}]}
+```
+
+- 로그인 없이 조회한다. Authorization 헤더는 읽지 않으므로 만료된 토큰을 보내도 401이 되지 않는다. 응답에 계정·이메일·userId는 넣지 않는다.
+- 대상: 요청한 맵의 **현재 활성** mapVersion·rulesVersion과 같은 경기 로그, `inputMode=CAMERA`, 완주(`completed=true`)했고 팀명이 있는 팀, 활성 계정의 기록. 키보드·자동 테스트 경기, 미완주, 팀명이 없는 이전 버전 로그, 이전 맵 버전 기록, 비활성 계정 기록은 제외한다.
+- 같은 계정에서 같은 팀명(대소문자·공백 그대로 비교)으로 여러 번 완주하면 가장 빠른 기록 하나만 쓴다. 다른 계정의 같은 팀명은 서로 다른 팀이다.
+- 정렬: finishTimeMs 오름차순 → 서버 수신 시각(recordedAt) 오름차순. 같은 시간이면 먼저 서버에 도착한 기록이 앞이다. rank는 1부터 빈틈없이 매긴다. 기간은 전체 기간만 제공한다.
+- `limit` 기본 10, 1~100. `eventId`는 Unity가 만든 경기 로그 UUID라서 결과 화면에서 방금 끝난 경기를 강조할 때 쓴다. 경기 로그 업로드가 끝나기 전에는 방금 경기가 목록에 없을 수 있다.
+- 오류: mapId·limit 누락/숫자 아님 400 MALFORMED_REQUEST, mapId 형식·limit 범위 422 VALIDATION_FAILED, 없거나 비활성 맵 404 RESOURCE_NOT_FOUND, IP당 분당 `RANKING_REQUESTS_PER_MINUTE`(기본 600) 초과 429 RATE_LIMITED + Retry-After.
+- 경기 로그는 클라이언트 보고값이다. 서버가 실제 플레이를 증명하지 않으므로 보상·경쟁 기록의 근거로 쓰지 않는다. 팀명은 경기 시작 때 입력한 값이 그대로 공개된다.
+
 ## 종료한 API와 DB 이관
 
-기존 rooms/races/leaderboards 전체와 맵의 versions 상세 경로는 인증·본문·DB 처리 전에 410 FEATURE_RETIRED를 반환한다. 기존 방 4개·판 4개·로그 2개·결과 2개·랭킹 1개 및 맵 버전 조회 1개를 종료했다. 결과 검증 워커와 Unity의 기존 호출 코드도 제거했다.
+기존 rooms/races/leaderboards 전체와 맵의 versions 상세 경로는 인증·본문·DB 처리 전에 410 FEATURE_RETIRED를 반환한다. 기존 방 4개·판 4개·로그 2개·결과 2개·랭킹 1개 및 맵 버전 조회 1개를 종료했다. 결과 검증 워커와 Unity의 기존 호출 코드도 제거했다. 새 랭킹은 이전 앱의 업데이트 신호를 유지하도록 `/leaderboards`가 아닌 `/rankings` 경로로 제공한다.
 
 Flyway V1~V11 이력은 변경하지 않았다. V12는 계정 표시 이름을 기존 팀 이름에서 이관하고, V13은 기존 maps를 legacy_maps로 보존한 뒤 현재 카탈로그를 구성한다. V14~V16은 캐릭터/아이템/모션/업적/영수증을 추가한다. 기존 teams/rooms/races/로그/결과/idempotency 데이터는 물리 삭제하지 않으며 활성 서버 코드에서 읽거나 쓰지 않는다.
 

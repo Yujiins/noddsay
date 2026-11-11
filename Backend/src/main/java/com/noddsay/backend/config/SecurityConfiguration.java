@@ -65,6 +65,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/camera-logs/*").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/google/link").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/client-releases/latest").permitAll()
+                        // Shown before login on the start screen; RankingService applies its own per-IP limit.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/rankings").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/maps", "/api/v1/maps/**").authenticated()
                         // Enable other APIs only when their authorization is implemented.
                         .anyRequest().denyAll())
