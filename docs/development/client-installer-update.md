@@ -85,7 +85,7 @@ docker exec -i noddsay-db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_U
 
 ## 이전 zip 사용자 (1.0.0·1.1.1)
 
-업데이트 기능이 없으므로 웹에서 설치 파일을 한 번 받는다. 설치하면 `noddsay://`가 새 위치로 바뀐다. 옛 압축 폴더의 exe를 직접 실행하면 `noddsay://`가 옛 exe로 돌아가므로 옛 폴더는 지운다.
+업데이트 기능이 없으므로 웹에서 설치 파일을 한 번 받는다. 설치하면 `noddsay://`가 새 위치로 바뀐다. 옛 압축 폴더의 exe를 직접 실행하면 `noddsay://`가 옛 exe로 돌아가 게임 시작이 옛 버전을 열므로, 옛 폴더는 지워도 된다(웹 안내: "예전에 zip으로 받은 게임 폴더는 이제 지워도 돼요").
 
 ## 로컬 왕복 시험
 
@@ -108,4 +108,4 @@ docker exec -i noddsay-db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_U
 
 ## 알려진 문제
 
-- **Chrome이 예전 zip 게임을 계속 여는 경우(2026-11-10, 연호 PC)**: 설치형을 설치해 `noddsay://` 등록이 설치 폴더로 바뀐 뒤에도, Chrome만 예전 zip 폴더의 exe를 실행했다(Chrome을 다시 켜도 같음, `rundll32 url.dll`·PowerShell 등 Windows 기본 실행은 설치 폴더로 열림, 레지스트리·Chrome 프로필에 예전 경로 없음). 예전 폴더 이름을 바꾸자 Chrome은 아무것도 열지 못했다. 원인은 아직 모른다. 2026-11-10 다른 PC에서 "zip 1.1.1 사용 → 설치 파일 설치 → 같은 Chrome에서 게임 시작"을 해 보니 설치한 게임이 정상 실행돼 재현되지 않았다. 연호 PC 환경 문제로 보고, 그 PC에서는 Edge로 확인한다.
+- **(정정) "Chrome이 예전 zip 게임만 연다"고 보였던 것(2026-11-10)**: 문제가 아니었다. 시험 설치 파일을 자동화 도구(Claude) 안에서 실행했는데, 그 도구의 레지스트리 쓰기가 실제 Windows에 반영되지 않아 실제 `noddsay://` 등록은 예전 zip 그대로였고 Chrome은 그 등록을 따랐다. 2026-11-11 연호가 웹에서 받아 직접 설치하자 Chrome에서 설치한 게임이 열렸고, 다른 PC에서도 같았다. 설치·`noddsay://` 등록 시험은 사람이 직접 설치해서 하고, 등록 확인은 그 PC의 PowerShell `reg query HKCU\Software\Classes\noddsay\shell\open\command /ve`로 한다.
