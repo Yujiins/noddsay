@@ -1,5 +1,9 @@
-using System.Collections.Generic;
+using System;
+using System.Linq;
+using System.Threading;
+using Newtonsoft.Json.Linq;
 using Noddsay.Core;
+using Noddsay.Networking.Services;
 using Noddsay.Nodleihi.Characters;
 using Noddsay.Nodleihi.UI;
 using UnityEngine;
@@ -8,7 +12,7 @@ namespace Noddsay.Nodleihi
 {
     public sealed partial class NodleihiFlow
     {
-        private const string RankingUnavailable = "랭킹을 준비하고 있어요";
+        private const string RankingLoading = "랭킹을 가져오는 중…", RankingUnavailable = "랭킹을 가져오지 못했어요";
         private RankingBoardView[] rankingBoards;
         // UI roots built before the ranking page existed have eight pages.
         private bool HasRankingPage => pages != null && pages.Length > (int)NodleihiPage.Ranking && pages[(int)NodleihiPage.Ranking];
@@ -22,45 +26,61 @@ namespace Noddsay.Nodleihi
         private void EnterRanking()
         {
             rankingBoards ??= pages[(int)NodleihiPage.Ranking].GetComponentsInChildren<RankingBoardView>(true);
-            foreach (var board in rankingBoards)
+            int version = pageVersion; var token = pageLifetime.Token;
+            foreach (var board in rankingBoards) LoadRanking(board, version, token);
+        }
+
+        /// <summary>
+        /// Fills one board from the server's public map ranking, which needs no login. The ranking carries
+        /// team names and finish times but not the crews, so each record gets a stand-in pair of characters.
+        /// </summary>
+        private async void LoadRanking(RankingBoardView board, int version, CancellationToken token)
+        {
+            board.ShowNotice(RankingLoading);
+            try
             {
-                var entries = RankingFor(board.stage);
-                if (entries == null) board.ShowNotice(RankingUnavailable); else board.Show(entries);
+                string mapId = RankingMapId(board.stage);
+                if (AppSession.Api == null || mapId == null)
+                    throw new InvalidOperationException("no API client or server map for " + (board.stage ? board.stage.name : "an unassigned board"));
+                var ranking = await new RankingApi(AppSession.Api).TopAsync(mapId, board.Places, token);
+                if (!IsCurrent(version)) return;
+                board.Show(ranking.entries.Select(record =>
+                {
+                    var (first, second) = StandInCrew(record.eventId);
+                    return new RankingEntry(record.teamName, record.finishTimeMs, first, second);
+                }).ToList());
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e)
+            {
+                if (!IsCurrent(version)) return;
+                Debug.LogWarning("[Nodleihi] Ranking unavailable: " + e.Message, this);
+                board.ShowNotice(RankingUnavailable);
             }
         }
 
         /// <summary>
-        /// A map's finished teams, fastest first, or null while there is nothing to read them from.
-        /// The server stores every race's team names, crews and finish times but has no ranking request the
-        /// game can make yet. Until it does, the editor lists sample teams to check the layout and a build
-        /// says the ranking is not ready.
+        /// Two different characters picked arbitrarily for a record, the same pair every time that record is
+        /// shown. They are not the team's own characters: replace this once the ranking reports each crew.
         /// </summary>
-        private IReadOnlyList<RankingEntry> RankingFor(StageDefinition stage)
+        private (NodleihiCharacter first, NodleihiCharacter second) StandInCrew(string eventId)
         {
-#if UNITY_EDITOR
-            if (stage) return SampleRanking(stage);
-#endif
-            return null;
+            if (characters == null || characters.Length < 2) return (null, null);
+            // string.GetHashCode differs between runs, which would reshuffle the podium on every launch.
+            uint hash = 2166136261;
+            foreach (char c in eventId ?? "") hash = (hash ^ c) * 16777619;
+            int first = (int)(hash % (uint)characters.Length);
+            int second = (first + 1 + (int)(hash / (uint)characters.Length % (uint)(characters.Length - 1))) % characters.Length;
+            return (characters[first], characters[second]);
         }
 
-#if UNITY_EDITOR
-        private static readonly string[] SampleRiverTeams = { "번개노젓기", "파도타기", "물살가르기", "돌고래", "강물팀", "노도리", "집으로", "우리가 1등", "아론과 오키", "폴리팀" };
-        private static readonly string[] SampleDesertTeams = { "사막 여우", "오아시스", "스핑크스", "모래시계", "트리티", "페피", "포돈", "피기", "헤미", "노디세이" };
-
-        private IReadOnlyList<RankingEntry> SampleRanking(StageDefinition stage)
+        /// <summary>The server's id for a stage's map, from the content shipped with the build: the id its race logs are recorded under.</summary>
+        private static string RankingMapId(StageDefinition stage)
         {
-            var teams = stage.sphinxQuiz ? SampleDesertTeams : SampleRiverTeams;
-            float seconds = stage.sphinxQuiz ? 131.27f : 98.12f;
-            int crew = stage.sphinxQuiz ? 3 : 0;
-            var entries = new List<RankingEntry>(teams.Length);
-            for (int i = 0; i < teams.Length; i++)
-            {
-                entries.Add(new RankingEntry(teams[i], seconds, SampleCrew(crew++), SampleCrew(crew++)));
-                seconds += 2.31f + i * 1.17f;
-            }
-            return entries;
+            var content = Resources.Load<TextAsset>("gameplay-content");
+            if (!stage || !content) return null;
+            var map = JObject.Parse(content.text)["maps"]?.FirstOrDefault(entry => (string)entry["sceneKey"] == stage.sceneName);
+            return (string)map?["mapId"];
         }
-        private NodleihiCharacter SampleCrew(int index) => characters != null && characters.Length > 0 ? characters[index % characters.Length] : null;
-#endif
     }
 }
