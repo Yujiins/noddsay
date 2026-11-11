@@ -81,6 +81,24 @@ namespace Noddsay.Nodleihi.UI
         public Rect nextRect = new Rect(196, 264, 46, 38);
         public float controlFontSize = 18, arrowSize = 16;
 
+        [Header("Map ranking (bottom right, above the home action)")]
+        [Tooltip("Bottom-left corner. The card is as tall as the lines it shows and grows upwards, towards the celebration.")]
+        public Vector2 rankingBottomLeft = new Vector2(884, 632);
+        public float rankingWidth = 376;
+        public Vector2 rankingPadding = new Vector2(16, 12);
+        public float rankingTitleHeight = 28, rankingTitleFontSize = 20;
+        [Min(1), Tooltip("The two leading teams plus the faster team of the race just played.")]
+        public int rankingRows = 3;
+        public float rankingRowHeight = 26, rankingRowGap = 3, rankingRowFontSize = 16;
+        [Tooltip("Widths of the rank and finish time columns; the team name takes the rest.")]
+        public float rankingRankWidth = 50, rankingTimeWidth = 92;
+        [Tooltip("Height of the dots that stand for the places left out between two lines.")]
+        public float rankingSkipHeight = 10;
+        public float rankingNoticeHeight = 58, rankingNoticeFontSize = 16;
+        public Color rankingLaneTint = new Color(16 / 255f, 44 / 255f, 72 / 255f, .06f);
+        [Tooltip("Lane behind a team of the race just played.")]
+        public Color rankingOwnLaneTint = new Color32(255, 213, 79, 255);
+
         [Header("Celebration and actions")]
         public Rect viewportRect = new Rect(600, 90, 660, 483);
         public Rect retryRect = new Rect(620, 642, 300, 58);

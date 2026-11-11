@@ -596,6 +596,7 @@ namespace Noddsay.Nodleihi
             }
             ShowTeamMemories();
             SaveProgress(chemistry);
+            LoadResultRanking();
         }
         private async void SaveProgress(string chemistry)
         {

@@ -64,6 +64,7 @@ namespace Noddsay.Nodleihi.Editor
             RecordBoard(root, settings);
             for (int team = 0; team < MatchSession.TeamCount; team++) Album(root, team, settings);
             Celebration(root, settings);
+            MapRanking(root, settings);
             Order(root);
             RegisterGlyphs(root);
         }
@@ -186,6 +187,70 @@ namespace Noddsay.Nodleihi.Editor
             SetRect((RectTransform)root.Find("VictoryViewport"), s.viewportRect);
             Action(root.Find("Retry"), s.retryRect, true, s.retryIcon, s);
             Action(root.Find("Home"), s.homeRect, false, s.homeIcon, s);
+        }
+
+        /// <summary>
+        /// Pack card above the home action: the map's leading teams, then the race just played where it stands.
+        /// Rebuilt on every run. The card stacks its lines and is as tall as the ones in view; its bottom edge
+        /// stays put, so a longer list reaches up over the celebration's sand rather than down over the action.
+        /// </summary>
+        private static void MapRanking(Transform root, ResultPresentationSettings s)
+        {
+            Remove(root, "MapRanking");
+            var card = Face(root, "MapRanking", new Rect(s.rankingBottomLeft, new Vector2(s.rankingWidth, 1)), s.cardSprite, Color.white).rectTransform;
+            card.pivot = Vector2.zero;
+            card.SetSiblingIndex(root.Find("VictoryViewport").GetSiblingIndex() + 1);
+            var stack = Ensure<VerticalLayoutGroup>(card);
+            int sides = Mathf.RoundToInt(s.rankingPadding.x), ends = Mathf.RoundToInt(s.rankingPadding.y);
+            stack.padding = new RectOffset(sides, sides, ends, ends); stack.spacing = s.rankingRowGap;
+            stack.childAlignment = TextAnchor.UpperLeft;
+            stack.childControlWidth = stack.childControlHeight = stack.childForceExpandWidth = true; stack.childForceExpandHeight = false;
+            Ensure<ContentSizeFitter>(card).verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            float width = s.rankingWidth - 2 * sides, height = s.rankingRowHeight;
+
+            var title = NodleihiUi.Text(card, "Title", "맵 랭킹", 0, 0, width, s.rankingTitleHeight, s.rankingTitleFontSize, s.inkColor, true, TextAlignmentOptions.MidlineLeft);
+            Line(title, s.rankingTitleHeight);
+            // The flow puts the raced map's name before these words; a long name shrinks to stay on one line.
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+            title.enableAutoSizing = true; title.fontSizeMax = s.rankingTitleFontSize; title.fontSizeMin = 12;
+            var view = card.gameObject.AddComponent<ResultRankingView>();
+            view.title = title;
+            view.rows = new ResultRankingView.Row[s.rankingRows];
+            // The authored card previews a full ranking: two leaders, then the race just played further down.
+            int leaders = Mathf.Min(2, s.rankingRows);
+            for (int i = 0; i < view.rows.Length; i++)
+            {
+                var skip = NodleihiUi.Node(card, "Skip" + i, 0, 0, width, s.rankingSkipHeight);
+                Line(skip, s.rankingSkipHeight);
+                for (int dot = -1; dot <= 1; dot++)
+                    NodleihiUi.Panel(skip, "Dot", width / 2 + dot * 9 - 2, s.rankingSkipHeight / 2 - 2, 4, 4, s.emptyNoticeColor, 2).bottomColor = s.emptyNoticeColor;
+                skip.gameObject.SetActive(i == leaders);
+
+                var row = NodleihiUi.Node(card, "Row" + i, 0, 0, width, height);
+                Line(row, height);
+                NodleihiUi.Panel(row, "Lane", 0, 0, width, height, s.rankingLaneTint, 10).bottomColor = s.rankingLaneTint;
+                var own = NodleihiUi.Panel(row, "Own lane", 0, 0, width, height, s.rankingOwnLaneTint, 10);
+                own.bottomColor = s.rankingOwnLaneTint; own.gameObject.SetActive(i >= leaders);
+                var rank = NodleihiUi.Text(row, "Rank", (i < leaders ? i + 1 : i + 6).ToString(), 0, 0, s.rankingRankWidth, height, s.rankingRowFontSize + 1, s.inkColor, true);
+                rank.textWrappingMode = TextWrappingModes.NoWrap; rank.overflowMode = TextOverflowModes.Overflow;
+                float teamLeft = s.rankingRankWidth + 4, timeLeft = width - s.rankingTimeWidth - 10;
+                var team = NodleihiUi.Text(row, "Team", "TEAM", teamLeft, 0, timeLeft - teamLeft - 4, height, s.rankingRowFontSize, s.inkColor, true, TextAlignmentOptions.MidlineLeft);
+                // Team names are typed by players: show them as written and never as markup.
+                team.richText = false; team.textWrappingMode = TextWrappingModes.NoWrap;
+                var time = NodleihiUi.Text(row, "Time", "00:00.00", timeLeft, 0, s.rankingTimeWidth, height, s.rankingRowFontSize, s.inkColor, true, TextAlignmentOptions.MidlineRight);
+                time.textWrappingMode = TextWrappingModes.NoWrap;
+                view.rows[i] = new ResultRankingView.Row { root = row.gameObject, skip = skip.gameObject, ownLane = own.gameObject, rank = rank, team = team, time = time };
+            }
+            view.notice = NodleihiUi.Text(card, "Notice", "", 0, 0, width, s.rankingNoticeHeight, s.rankingNoticeFontSize, s.emptyNoticeColor, true);
+            Line(view.notice, s.rankingNoticeHeight);
+            view.notice.gameObject.SetActive(false);
+        }
+
+        /// <summary>Gives a stacked line of the ranking card its height.</summary>
+        private static void Line(Component node, float height)
+        {
+            var element = Ensure<LayoutElement>(node);
+            element.minHeight = element.preferredHeight = height; element.flexibleHeight = 0;
         }
 
         /// <summary>Riverbank first, the record board above it and the board's typography on top.</summary>
