@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -44,7 +45,24 @@ static class RankingChecks
             Check(await Fails(api, 404, "RESOURCE_NOT_FOUND"), "an unknown map reports the server's error");
         using (var api = new ApiClient("https://api.example/api/v1", new Handler(request => Reply(HttpStatusCode.Unauthorized, "{\"code\":\"AUTHENTICATION_REQUIRED\"}"))))
             Check(await Fails(api, 401, "AUTHENTICATION_REQUIRED"), "a server without the public ranking reports its refusal");
+        Standings();
         return count;
+    }
+
+    // The result page places the race just played on the ranking, whether or not its log has reached the server.
+    static void Standings()
+    {
+        static Noddsay.Networking.Dtos.RankingRecord Record(string team, long ms, string eventId) =>
+            new Noddsay.Networking.Dtos.RankingRecord { teamName = team, finishTimeMs = ms, eventId = eventId };
+        var ranking = new Noddsay.Networking.Dtos.MapRanking { entries = new[] { Record("A", 90000, "a"), Record("B", 95000, "b"), Record("C", 99000, "c") } };
+        string Places(string eventId, params (string, long)[] finishes) =>
+            string.Join(" ", RankingStandings.With(ranking, eventId, finishes).Select(place => place.rank + place.teamName + (place.own ? "*" : "")));
+        Check(Places("mine") == "1A 2B 3C", "a race nobody finished leaves the ranking as the server gave it");
+        Check(Places("mine", ("LOSE", 120000), ("WIN", 93000)) == "1A 2WIN* 3B 4C 5LOSE*", "the race's finishes take the places their times hold");
+        Check(Places("mine", ("TIE", 95000)) == "1A 2B 3TIE* 4C", "an equal time stays behind the record already on the server");
+        Check(Places("b", ("B", 95000)) == "1A 2B* 3C", "the race's own uploaded record is not counted twice");
+        ranking.entries = new Noddsay.Networking.Dtos.RankingRecord[0];
+        Check(Places("mine", ("FIRST", 100000)) == "1FIRST*", "the first finish on a map is first");
     }
 
     static async Task<bool> Fails(ApiClient api, int status, string code)
