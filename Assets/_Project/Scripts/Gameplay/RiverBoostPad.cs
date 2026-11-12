@@ -72,7 +72,31 @@ namespace Noddsay.Gameplay
             Vector3 local = transform.InverseTransformPoint(position);
             BoxCollider field = GetComponent<BoxCollider>();
             Vector3 half = field.size * .5f;
-            return Mathf.Abs(local.x - field.center.x) <= half.x && Mathf.Abs(local.z - field.center.z) <= half.z;
+            if (Mathf.Abs(local.z - field.center.z) > half.z) return false;
+            return Mathf.Abs(local.x - field.center.x) <= half.x || OwnsGap(position);
+        }
+
+        /// <summary>
+        /// The strip of water between two tiles of a row belongs to the nearer tile, so a hull straddling both is never ignored.
+        /// Exactly halfway between a green and a red tile the green (forward) one takes it. Outside the row's outer edges nothing changes.
+        /// Both tiles compare the same two distances in the row's frame, so exactly one of them claims the hull.
+        /// </summary>
+        private bool OwnsGap(Vector3 position)
+        {
+            Transform row = transform.parent;
+            if (row == null) return false;
+            float hull = row.InverseTransformPoint(position).x, mine = transform.localPosition.x;
+            bool neighbour = false;
+            foreach (Transform lane in row)
+            {
+                if (lane == transform || !lane.TryGetComponent(out RiverBoostPad other) || !other.isActiveAndEnabled) continue;
+                float theirs = lane.localPosition.x;
+                if ((theirs - mine) * (hull - mine) <= 0f) continue; // that tile is on the other side of this one
+                float own = Mathf.Abs(hull - mine), far = Mathf.Abs(hull - theirs);
+                if (far < own || (far == own && IsReverse && !other.IsReverse)) return false;
+                neighbour = true;
+            }
+            return neighbour;
         }
 
         private void OnTriggerExit(Collider other)

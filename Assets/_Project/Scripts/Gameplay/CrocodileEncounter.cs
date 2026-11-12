@@ -149,7 +149,8 @@ namespace Noddsay.Gameplay
         private bool CanCapture(int team, KeyboardRowingBoat boat)
         {
             var passage = stage.Passage;
-            return boat.IsAfloat && !boat.IsAirborne && !boat.IsEscapeHeld && !boat.IsCrocodileHeld && (passage == null || !passage.IsPassing(team));
+            // A raft on wings flies over the crocodile (and through its body, KeyboardRowingBoat.UpdateWingsPassThrough).
+            return boat.IsAfloat && !boat.IsAirborne && !boat.IsWingsGranted && !boat.IsEscapeHeld && !boat.IsCrocodileHeld && (passage == null || !passage.IsPassing(team));
         }
 
         private float HullGap(KeyboardRowingBoat boat)
