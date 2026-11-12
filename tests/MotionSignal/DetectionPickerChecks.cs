@@ -59,5 +59,17 @@ internal static class DetectionPickerChecks
         (s, b, a) = Build((0.20f, 110, 100, 40));
         r = DetectionPicker.Pick(s, b, Stride, a, Size, Share);
         check(r.Anchor == -1 && r.People == 0, "detect pick: nothing above the 0.3 score means nobody");
+
+        // seat owner known (hip at 100,120, size ~50): a bigger, sharper person elsewhere loses to the one where the owner was (S15P31A206-268)
+        (s, b, a) = Build((0.95f, 170, 80, 70), (0.70f, 102, 118, 45));
+        float Cost(float x, float y, float size)
+        {
+            var d = Math.Sqrt((x - 100) * (x - 100) + (y - 120) * (y - 120));
+            return d > 30 ? float.PositiveInfinity : (float)(d / 50 + Math.Abs(Math.Log(size / 50)));
+        }
+        r = DetectionPicker.Pick(s, b, Stride, a, Size, Share, ownerCost: Cost);
+        check(r.People == 2 && r.Anchor == 1 && r.ByOwner, $"detect pick: with a seat owner the candidate where the owner was wins over the largest (chose {r.Anchor})");
+        r = DetectionPicker.Pick(s, b, Stride, a, Size, Share, ownerCost: (x, y, z) => float.PositiveInfinity);
+        check(r.People == 2 && r.Anchor == -1, "detect pick: when no candidate can be the owner nobody is taken");
     }
 }

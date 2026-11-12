@@ -23,6 +23,8 @@ namespace Noddsay.Motion
             public float Score, Size;   // 고른 사람의 점수 · 크기(검출기 그림 픽셀, 몸 중심 ~ 크기 기준점 거리)
             public int TopAnchor;       // 점수가 가장 높은 후보(예전 방식이 골랐을 사람)
             public float TopScore, TopSize;
+            public bool ByOwner;        // 자리 주인과 가장 닮은 후보로 골랐나(S15P31A206-268). 맞는 후보가 없으면 Anchor = -1
+            public int[] Ranked;        // 주인과 닮은 순서의 후보(앵커, 최대 3명) — 추적기가 같은 장면에서 다음 후보를 볼 때
             public bool Switched => Anchor >= 0 && Anchor != TopAnchor; // 예전 방식과 다른 사람을 골랐나
         }
 
@@ -35,8 +37,10 @@ namespace Noddsay.Motion
         // scores[a] = 앵커 a의 점수(0~1), boxes[a * stride + …] = 검출기 원본 출력(가운데 x · y, 너비, 높이, 기준점 1 x · y, 기준점 2 x · y, …: 앵커 기준 검출기 그림 픽셀),
         // anchors[a, 0..1] = 앵커 가운데(0~1), detectorSize = 검출기 그림 한 변(224), inShare(x, y) = 검출기 그림 픽셀 점이 이 칸 몫 안인가,
         // maxSize = 이보다 큰(검출기 그림 픽셀) 후보는 가까운 사람으로 고르지 않음(헛잡힘).
+        // ownerCost(엉덩이 x, y, 크기 — 검출기 그림 픽셀) = 자리 주인과 다른 정도(작을수록 닮음, 무한대 = 주인일 수 없음). 주면 칸 몫 · 크기 대신
+        // 이 값이 가장 작은 후보를 고르고, 모두 무한대면 아무도 고르지 않는다(주인이 아닌 사람을 대신 잡지 않게, S15P31A206-268).
         public static Result Pick(float[] scores, float[] boxes, int stride, float[,] anchors, int detectorSize, Func<float, float, bool> inShare,
-            bool preferNearest = true, float maxSize = float.MaxValue)
+            bool preferNearest = true, float maxSize = float.MaxValue, Func<float, float, float, float> ownerCost = null)
         {
             var r = new Result { Anchor = -1, TopAnchor = -1 };
             if (scores == null || boxes == null || stride < 8) return r;
@@ -84,6 +88,21 @@ namespace Noddsay.Motion
                 if (pick < 0 || people[i].Size > people[pick].Size) pick = i;
             }
             var chosen = !preferNearest || pick < 0 ? top : people[pick];
+            if (ownerCost != null)
+            {
+                r.ByOwner = true;
+                var ranked = new List<(float cost, int i)>();
+                for (var i = 0; i < people.Count; i++)
+                {
+                    var c = ownerCost(people[i].K1x, people[i].K1y, people[i].Size);
+                    if (!float.IsPositiveInfinity(c)) ranked.Add((c, i));
+                }
+                if (ranked.Count == 0) return r; // 주인과 맞는 후보 없음: 비워 둔다
+                ranked.Sort((a, b) => a.cost.CompareTo(b.cost));
+                r.Ranked = new int[Math.Min(3, ranked.Count)];
+                for (var k = 0; k < r.Ranked.Length; k++) r.Ranked[k] = people[ranked[k].i].Anchor;
+                chosen = people[ranked[0].i];
+            }
             r.Anchor = chosen.Anchor;
             r.Score = chosen.Score;
             r.Size = chosen.Size;

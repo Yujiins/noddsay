@@ -15,10 +15,11 @@ namespace Noddsay.Motion
         public P2(double x, double y) { this.x = x; this.y = y; }
     }
 
-    // 영상 좌표 관절 → 몸 기준 두 손목 · 코(어깨너비 단위), 두 손목 사이, 몸 기울기(tan), 몸통(어깨너비 단위), 몸통 길이 단위 두 손목(tl · tr)
+    // 영상 좌표 관절 → 몸 기준 두 손목 · 코 · 엉덩이 가운데(어깨너비 단위), 두 손목 사이, 몸 기울기(tan), 몸통(어깨너비 단위, 0 아래로는 안 내려감), 몸통 길이 단위 두 손목(tl · tr)
     public sealed class BodyPoints
     {
         public P2 lw, rw, nose, tl, tr;
+        public P2 hip;              // 엉덩이 가운데(어깨너비 단위, 부호 그대로 — 어깨보다 위면 음수)
         public double spread, lean, torso;
     }
 
@@ -35,7 +36,7 @@ namespace Noddsay.Motion
         public double Lean = MoveRules.Lean;
         public double UpHigh = MoveRules.UpHigh, UpOut = MoveRules.UpOut, DownLow0 = MoveRules.DownLow0, DownLow1 = MoveRules.DownLow1,
             DownOut = MoveRules.DownOut, UpStill = MoveRules.UpStill;
-        public double BowNose = MoveRules.BowNose, BowTorso = MoveRules.BowTorso;
+        public double BowNose = MoveRules.BowNose, BowTorso = MoveRules.BowTorso, BowHip = MoveRules.BowHip;
         public double CrocGap = MoveRules.CrocGap, CrocDx = MoveRules.CrocDx, CrocHigh = MoveRules.CrocHigh, CrocLow0 = MoveRules.CrocLow0,
             CrocLow1 = MoveRules.CrocLow1, ShutGap = MoveRules.ShutGap, ShutDx = MoveRules.ShutDx;
         public double EscapeCross = MoveRules.EscapeCross, EscapeGather = MoveRules.EscapeGather, EscapeGap = MoveRules.EscapeGap, EscapeEye = MoveRules.EscapeEye;
@@ -53,6 +54,7 @@ namespace Noddsay.Motion
             ["DownLow0"] = (t => t.DownLow0, (t, v) => t.DownLow0 = v), ["DownLow1"] = (t => t.DownLow1, (t, v) => t.DownLow1 = v),
             ["DownOut"] = (t => t.DownOut, (t, v) => t.DownOut = v), ["UpStill"] = (t => t.UpStill, (t, v) => t.UpStill = v),
             ["BowNose"] = (t => t.BowNose, (t, v) => t.BowNose = v), ["BowTorso"] = (t => t.BowTorso, (t, v) => t.BowTorso = v),
+            ["BowHip"] = (t => t.BowHip, (t, v) => t.BowHip = v),
             ["CrocGap"] = (t => t.CrocGap, (t, v) => t.CrocGap = v), ["CrocDx"] = (t => t.CrocDx, (t, v) => t.CrocDx = v),
             ["CrocHigh"] = (t => t.CrocHigh, (t, v) => t.CrocHigh = v), ["CrocLow0"] = (t => t.CrocLow0, (t, v) => t.CrocLow0 = v),
             ["CrocLow1"] = (t => t.CrocLow1, (t, v) => t.CrocLow1 = v), ["ShutGap"] = (t => t.ShutGap, (t, v) => t.ShutGap = v),
@@ -156,6 +158,10 @@ namespace Noddsay.Motion
         // 숙이기: 코가 어깨선보다 어깨너비 0.3 위까지 와도 인정(2026-11-05 실제 플레이에서 허리만 굽히고 고개를 드는 사람이 안 잡혀 0 → -0.3,
         //   녹화 요청 채점 숙이기 10/12 → 11/12, 노 젓기 구간에서 숙이기 켜짐 0% 그대로). 몸통/어깨 < 1이 같이 맞아야 한다.
         public const double BowNose = -0.3, BowTorso = 1.0;
+        // 숙이기 뼈대 타당성: 엉덩이 가운데가 어깨선보다 어깨너비 0.25 넘게 위면 사람 모양이 아니다(2026-11-12 재생 · 실제 로그: 뒷사람에게 넘어간 자리에 붙은
+        //   쓰레기 뼈대 — 엉덩이가 어깨 위, 코가 엉덩이 아래 — 가 '코 아래 + 몸통 짧음'을 만족해 숙이기로 판정됐다. 재생 1P 성공 20개 중 13개, 실제 52개 중 6개가 가짜.
+        //   진짜 숙이기는 깊게 숙여 어깨가 엉덩이 아래로 가도 −0.11까지만 내려갔다).
+        public const double BowHip = -0.25;
         public const double CrocGap = 0.6, CrocDx = 0.5, CrocHigh = -0.15, CrocLow0 = 0.1, CrocLow1 = 1.15, ShutGap = 0.3, ShutDx = 0.35;
 
         public static BodyPoints Body(PoseLandmark[] lm, double ar)
@@ -167,6 +173,7 @@ namespace Noddsay.Motion
             P2 B(int k) => new P2((lm[k].x - cx) / sw, (lm[k].y - cy) * ar / sw);
             P2 T(int k) => new P2((lm[k].x - cx) / tor / ar, (lm[k].y - cy) / tor);
             var b = new BodyPoints { lw = B(L_WR), rw = B(R_WR), nose = B(NOSE), tl = T(L_WR), tr = T(R_WR) };
+            b.hip = new P2(((lm[L_HIP].x + lm[R_HIP].x) / 2 - cx) / sw, ((lm[L_HIP].y + lm[R_HIP].y) / 2 - cy) * ar / sw);
             b.spread = b.lw.x - b.rw.x;
             b.lean = (cx - (lm[L_HIP].x + lm[R_HIP].x) / 2) / tor / ar;
             b.torso = tor * ar / sw;
@@ -208,7 +215,7 @@ namespace Noddsay.Motion
             hit[(int)MoveKind.DodgeLeft] = b.lean > t.Lean && b.torso >= t.BowTorso;
             hit[(int)MoveKind.DodgeRight] = b.lean < -t.Lean && b.torso >= t.BowTorso;
             hit[(int)MoveKind.Surprise] = move < t.UpStill && (Up(lw, rw) || Up(rw, lw));
-            hit[(int)MoveKind.Bow] = nose.y > t.BowNose && b.torso < t.BowTorso;
+            hit[(int)MoveKind.Bow] = nose.y > t.BowNose && b.torso < t.BowTorso && b.hip.y > t.BowHip;
             hit[(int)MoveKind.Croc] = gap > t.CrocGap && dx < t.CrocDx && hi.y < t.CrocHigh && lo.y > t.CrocLow0 && lo.y < t.CrocLow1;
         }
 
@@ -253,6 +260,7 @@ namespace Noddsay.Motion
                 case MoveKind.Bow:
                     w.Need("BowNose", nose.y, t.BowNose, true);
                     w.Need("BowTorso", b.torso, t.BowTorso, false);
+                    w.Need("BowHip", b.hip.y, t.BowHip, true);
                     break;
                 case MoveKind.Croc:
                     Jaws(b, out var hi, out var lo, out var gap, out var dx);
