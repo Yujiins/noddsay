@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Noddsay.Nodleihi
 {
-    public enum NodleihiPage { Title, Login, Character, Map, Tutorial, Camera, Race, Result }
+    public enum NodleihiPage { Title, Login, Character, Map, Tutorial, Camera, Race, Result, Ranking }
 
     /// <summary>
     /// Selection-screen editing state over the shared <see cref="MatchSession"/>: whose turn, which card is
@@ -62,11 +62,8 @@ namespace Noddsay.Nodleihi
             return true;
         }
         public void Reset() { Match.ResetPicks(); turn = preview = tutorialStep = 0; Match.ResetRace(); }
-        public static string TimeText(float time)
-        {
-            if (time < 0) return "미완주";
-            int n = Mathf.FloorToInt(time * 100);
-            return $"{n / 6000:00}:{n / 100 % 60:00}.{n % 100:00}";
-        }
+        public static string TimeText(float time) => time < 0 ? "미완주" : CentisecondsText(Mathf.FloorToInt(time * 100));
+        /// <summary>The race clock, minutes:seconds.hundredths, from whole hundredths of a second.</summary>
+        public static string CentisecondsText(long n) => $"{n / 6000:00}:{n / 100 % 60:00}.{n % 100:00}";
     }
 }

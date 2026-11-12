@@ -10,9 +10,15 @@ using static Noddsay.Nodleihi.UI.NodleihiUi;
 
 namespace Noddsay.Nodleihi.Editor
 {
-    /// <summary>Place the editable Start button over the title movie.</summary>
+    /// <summary>Place the editable Start button, and the smaller cream Ranking button beneath it, over the title movie.</summary>
     public static class NodleihiTitleMenuInstaller
     {
+        private const float StartY = 148.5f, StartWidth = 444, StartHeight = 103;
+        private const float RankingWidth = 388, RankingHeight = 78;
+        // Wider than Ranking's hover lift (2 px plus 2.5 % growth), so its face never rides over Start's rim.
+        private const float ActionGap = 4;
+        private const float RankingY = StartY - StartHeight / 2 - ActionGap - RankingHeight / 2;
+
         [MenuItem("noddsay/Nodleihi/Match Title Buttons to Map Selection")]
         public static void Apply()
         {
@@ -55,15 +61,25 @@ namespace Noddsay.Nodleihi.Editor
             Heading = font;
             var panel = page.transform.Find("TitleMenuPanel");
             if (panel) Object.DestroyImmediate(panel.gameObject);
-            var ranking = page.transform.Find("Ranking");
-            if (ranking) Object.DestroyImmediate(ranking.gameObject);
             // Unity can promote added children when their old nested-prefab parent is removed.
             foreach (string name in new[] { "Sound", "Paper rim", "Cream inset", "Lift shadow", "CleanVideoMenu", "CleanVideoCorner" })
             {
                 var remnant = page.transform.Find(name);
                 if (remnant) Object.DestroyImmediate(remnant.gameObject);
             }
-            ConfigureAction(page.transform.Find("Start").GetComponent<Button>(), font);
+            ConfigureAction(page.transform.Find("Start").GetComponent<Button>(), "게임 시작", StartY, StartWidth, StartHeight, 32, true, font);
+            ConfigureRanking(page, font);
+        }
+
+        /// <summary>Adds or restyles only the Ranking action, leaving the rest of the title page untouched.</summary>
+        public static void ConfigureRanking(GameObject page, TMP_FontAsset font)
+        {
+            Heading = font;
+            var ranking = page.transform.Find("Ranking");
+            if (!ranking) ranking = Node(page.transform, "Ranking", 0, 0, RankingWidth, RankingHeight);
+            var button = ranking.GetComponent<Button>();
+            if (!button) button = ranking.gameObject.AddComponent<Button>();
+            ConfigureAction(button, "랭킹 보기", RankingY, RankingWidth, RankingHeight, 25, false, font);
         }
 
         private static void RestoreInheritedActions(GameObject page)
@@ -86,13 +102,12 @@ namespace Noddsay.Nodleihi.Editor
                 PrefabUtility.RevertPropertyOverride(target, InteractionMode.AutomatedAction);
         }
 
-        private static void ConfigureAction(Button button, TMP_FontAsset font)
+        private static void ConfigureAction(Button button, string label, float y, float width, float height, float labelSize, bool primary, TMP_FontAsset font)
         {
-            const float width = 444, height = 103;
             var root = (RectTransform)button.transform;
             root.anchorMin = root.anchorMax = new Vector2(.5f, 0);
             root.pivot = new Vector2(.5f, .5f);
-            root.anchoredPosition = new Vector2(0, 148.5f);
+            root.anchoredPosition = new Vector2(0, y);
             root.sizeDelta = new Vector2(width, height);
             root.localScale = Vector3.one;
             // Retain the Button and its listeners, replacing only its old visual children.
@@ -102,7 +117,7 @@ namespace Noddsay.Nodleihi.Editor
             visual.pivot = new Vector2(.5f, .5f); visual.anchoredPosition = new Vector2(width / 2, -height / 2);
             var focus = Panel(visual, "Focus rim", -2, -2, width + 4, height + 4, Color.clear, (height + 4) / 2);
             var face = Image(visual, "Button face", null, 0, 0, width, height);
-            var text = Text(visual, "Label", "게임 시작", 20, 0, width - 40, height - 4, 32, Navy, true);
+            var text = Text(visual, "Label", label, 20, 0, width - 40, height - 4, labelSize, Navy, true);
             text.font = font; text.textWrappingMode = TextWrappingModes.NoWrap;
             var feedback = button.GetComponent<MapButtonFeedback>();
             if (!feedback) feedback = button.gameObject.AddComponent<MapButtonFeedback>();
@@ -111,7 +126,8 @@ namespace Noddsay.Nodleihi.Editor
             feedback.hoverScale = 1.025f; feedback.pressedScale = .975f;
             feedback.selectedScale = 1; feedback.selectedOffset = Vector2.zero;
             feedback.normalBorder = Color.clear; feedback.hoverBorder = Hex("FFE3A0");
-            MapSelectionButtonPalette.Apply(button, true);
+            // Secondary actions take the palette's cream, the same as the menu pages' Back buttons.
+            MapSelectionButtonPalette.Apply(button, primary);
             // Keep a fixed depth layer beneath the moving button face.
             var cover = Image(root, "Button depth", feedback.normalSprite, 0, 0, width, height);
             cover.preserveAspect = false; cover.type = UnityEngine.UI.Image.Type.Sliced;

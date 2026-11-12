@@ -42,6 +42,13 @@ namespace Noddsay.Desert
         [SerializeField, Min(0f)] private float forwardDrag = 0.35f; // 0.55 → 0.35 on 2026-11-08 (S15P31A206-226): steady rowing reaches top speed, same as the river raft
         [SerializeField, Min(0f)] private float restingDeceleration = 0.3f;
         [SerializeField, Min(0f)] private float turnDrag = 2.5f;
+        [Header("Finish run-out")]
+        [SerializeField, Min(0f), Tooltip("After the finish the carpet glides on this far, so it never parks on the line in front of the other team. Keep it longer than the hull (4.2 m).")]
+        private float finishRunOutDistance = 6f;
+        [SerializeField, Min(.1f), Tooltip("Slowest glide speed of the run-out; a faster arrival keeps its speed.")]
+        private float finishRunOutSpeed = 3.5f;
+        /// <summary>Metres of the finish run-out still to glide; 0 once the finished carpet has parked beyond the line.</summary>
+        private float finishRunOutLeft;
         [Header("Bouncing off lane edges and obstacles (S15P31A206-255, like the river raft; no stun)")]
         [SerializeField, Range(0f, 1f), Tooltip("Fraction of the approach speed thrown back along the wall normal.")]
         private float wallBounce = 0.55f;
@@ -176,8 +183,15 @@ namespace Noddsay.Desert
             Move();
         }
 
+        /// <summary>This step flies on wings: obstacles other than the sphinx gate and the other carpet are passed through.</summary>
+        private bool flying;
+
         public void Step(float boostSpeed, bool stopped, bool followRoute)
         {
+            // The race reports a finished carpet as stopped, but it still glides clear of the line first.
+            if (Finished) { Move(); return; }
+
+            flying = followRoute && !stopped;
             if (stopped) { Speed = turnVelocity = 0; knock = Vector3.zero; return; }
             if (boostSpeed > 0) Speed = boostSpeed;
             if (followRoute && figureEight) SteerAlongLoop();
@@ -235,8 +249,22 @@ namespace Noddsay.Desert
 
         private void Move()
         {
-            if (Finished || IsQuizHeld) return;
+            if (IsQuizHeld) return;
             float dt = Time.fixedDeltaTime;
+            if (Finished)
+            {
+                if (finishRunOutLeft <= .05f) { Speed = turnVelocity = 0; return; }
+                // Brake smoothly into the stop and straighten along the course; rowing no longer steers.
+                Speed = Mathf.Min(Mathf.Clamp(Speed, finishRunOutSpeed, Mathf.Max(finishRunOutSpeed, maximumSpeed)), Mathf.Sqrt(8f * finishRunOutLeft));
+                finishRunOutLeft -= Speed * dt;
+                turnVelocity = 0;
+                knock = Vector3.zero;
+                if (figureEight)
+                {
+                    Vector3 along = DesertOasisSurface.Tangent(CourseDistance);
+                    yaw = Mathf.MoveTowardsAngle(yaw, Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg, 90f * dt);
+                }
+            }
             yaw += turnVelocity * dt;
             turnVelocity *= Mathf.Exp(-turnDrag * dt);
             // Match the river boat's drag and full stop; slope only changes the carpet's height/pitch.
@@ -264,11 +292,11 @@ namespace Noddsay.Desert
             next.y = DesertCourse.Ground(next.x, next.z) + 0.8f + Mathf.Sin(Time.time * 2.3f) * 0.06f;
             next = MoveSafely(next, Quaternion.Euler(Mathf.Sin(Time.time * 1.5f) * 0.7f, yaw,
                 Mathf.Clamp(-turnVelocity * 0.12f, -5f, 5f)));
-            if (next.z >= DesertCourse.Length)
+            if (!Finished && next.z >= DesertCourse.Length)
             {
                 Finished = true;
                 finishedAt = Time.time;
-                Speed = 0;
+                finishRunOutLeft = finishRunOutDistance;
             }
         }
 
@@ -320,11 +348,11 @@ namespace Noddsay.Desert
             if (delta < -DesertLoopCourse.Length * 0.5f) delta += DesertLoopCourse.Length;
             loopTravel += delta;
             loopPrevious = distance;
-            if (loopTravel >= DesertLoopCourse.Length - 0.5f)
+            if (!Finished && loopTravel >= DesertLoopCourse.Length - 0.5f)
             {
                 Finished = true;
                 finishedAt = Time.time;
-                Speed = 0;
+                finishRunOutLeft = finishRunOutDistance;
             }
         }
 
@@ -333,8 +361,15 @@ namespace Noddsay.Desert
 
         private Vector3 HullExtents => Vector3.Scale(hull.size * 0.5f, transform.lossyScale);
 
+        // A finished carpet is out of the race: it does not block the carpets still racing, nor do they block its run-out.
+        private bool PassableCarpet(Collider other) =>
+            other.GetComponentInParent<DesertCarpetController>() is DesertCarpetController carpet && (Finished || carpet.Finished);
+
         private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other)
+            && !PassableCarpet(other)
             && (!(other.GetComponentInParent<SphinxPassageGate>() is SphinxPassageGate gate) || gate.Blocks(this))
+            // On wings the carpet flies through rocks, chests and walls; the sphinx gate (above) and the other team's carpet still block.
+            && (!flying || other.GetComponentInParent<SphinxPassageGate>() != null || other.GetComponentInParent<DesertCarpetController>() != null)
             && !(Mathf.Abs(body.position.y - DesertOasisSurface.WaterLevel) < 4f
                 && DesertOasisSurface.PondMeasure(body.position) < 1.1f
                 && (other.name == "Sand shoulder 1" || other.name == "Sand shoulder -1"
@@ -565,6 +600,7 @@ namespace Noddsay.Desert
             leftFrom = rightFrom = leftPose = rightPose = default;
             startedAt = -1;
             Finished = false;
+            finishRunOutLeft = 0;
             BoundaryHits = ObstacleHits = 0;
             if (followCamera != null)
             {
