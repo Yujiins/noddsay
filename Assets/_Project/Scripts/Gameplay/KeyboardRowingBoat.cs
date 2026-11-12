@@ -77,6 +77,11 @@ namespace Noddsay.Gameplay
         private float escapeCooldownSeconds = 20f;
         [SerializeField, Min(0f), Tooltip("How far behind its earned progress an escape puts the boat on the centreline.")]
         private float escapeSetback = 4f;
+        [Header("Finish run-out")]
+        [SerializeField, Min(0f), Tooltip("After the finish plane the hull glides on until its origin is this far beyond it, so a finished boat never parks on the line in front of the other team. Keep it longer than the hull (5.4 m).")]
+        private float finishRunOutDistance = 7f;
+        [SerializeField, Min(.1f), Tooltip("Slowest glide speed of the run-out; a faster arrival keeps its speed, up to the rowing maximum.")]
+        private float finishRunOutSpeed = 3.5f;
         [Header("Paddle visuals")]
         [SerializeField, Min(0.01f), Tooltip("One full stroke: reach to the catch, drive through the water, lift out, swing back to rest.")]
         private float strokeAnimationSeconds = 0.7f;
@@ -139,6 +144,11 @@ namespace Noddsay.Gameplay
         private bool blinkHidden;
         private RigidbodyConstraints? constraintsBeforeEscape;
         private RigidbodyConstraints? constraintsBeforeCrocodile;
+        private const float FinishRunOutBraking = 4f, FinishRunOutSeconds = 5f;
+        /// <summary>The finished hull is still gliding past the line; false once it has parked beyond it.</summary>
+        private bool finishRunOut;
+        /// <summary>Collisions with the other boats are switched off from the finish until the next restart.</summary>
+        private bool ghostForBoats;
         /// <summary>Internal gates every 5% of the course that stop shortcuts; the visible respawn checkpoints are coarser.</summary>
         private const int RouteCheckpointCount = 20;
 
@@ -801,10 +811,15 @@ namespace Noddsay.Gameplay
                     planar = IsRiverBoostActive ? RiverBoostVelocity(projection.Tangent) : wings ? wingsDirection * wingsSpeed : ComboBoostVelocity();
                     body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
                 }
+                float yaw = wingsSteer ? WingsAlignedYaw(wingsDirection) : RiverBoostAlignedYaw(projection.Tangent);
+                if (HasFinished)
+                {
+                    planar = FinishRunOutVelocity(planar, ref yaw);
+                    body.linearVelocity = new Vector3(planar.x, body.linearVelocity.y, planar.z);
+                }
                 lastPlanarVelocity = planar;
                 ApplyPitch(-Mathf.Atan(TropicalRiverCourse.Slope(projection.Parameter)
-                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg,
-                    wingsSteer ? WingsAlignedYaw(wingsDirection) : RiverBoostAlignedYaw(projection.Tangent));
+                    * Vector3.Dot(forward, projection.Tangent)) * Mathf.Rad2Deg, yaw);
             }
             else
             {
@@ -846,6 +861,46 @@ namespace Noddsay.Gameplay
             body.MoveRotation(Quaternion.Euler(pitch, yaw, 0f));
         }
 
+        /// <summary>
+        /// Planar velocity of a finished hull. It keeps gliding along the finish straight until its origin is
+        /// <see cref="finishRunOutDistance"/> beyond the finish plane (the whole hull clear of the line), braking smoothly into the
+        /// stop and turning the bow downstream. Once parked, or after the time limit if something holds it up, the drag takes over.
+        /// </summary>
+        private Vector3 FinishRunOutVelocity(Vector3 planar, ref float yaw)
+        {
+            if (!finishRunOut) return planar;
+            float gateT = TropicalRiverCourse.ParameterAtDistance(CheckpointDistance(RouteCheckpointCount - 1));
+            Vector3 downstream = TropicalRiverCourse.Tangent(gateT);
+            float remaining = finishRunOutDistance - Vector3.Dot(body.position - TropicalRiverCourse.Center(gateT), downstream);
+            if (remaining <= .05f || Time.time - finishedAt > FinishRunOutSeconds)
+            {
+                finishRunOut = false;
+                return Vector3.zero;
+            }
+            float speed = Mathf.Clamp(Vector3.Dot(planar, downstream), finishRunOutSpeed, Mathf.Max(finishRunOutSpeed, maximumSpeed));
+            speed = Mathf.Min(speed, Mathf.Sqrt(2f * FinishRunOutBraking * remaining));
+            yaw = Mathf.MoveTowardsAngle(yaw, Mathf.Atan2(downstream.x, downstream.z) * Mathf.Rad2Deg, 90f * Time.fixedDeltaTime);
+            return downstream * speed;
+        }
+
+        /// <summary>
+        /// A finished boat is out of the race: the boats still racing pass through it instead of being blocked behind it at the line.
+        /// Collisions come back on the restart; a pair stays passable while the other boat is itself still finished.
+        /// </summary>
+        private void SetGhostForOtherBoats(bool ghost)
+        {
+            if (ghost == ghostForBoats) return;
+            ghostForBoats = ghost;
+            var mine = GetComponentsInChildren<Collider>();
+            foreach (var other in FindObjectsByType<KeyboardRowingBoat>())
+            {
+                if (other == this || (!ghost && other.ghostForBoats)) continue;
+                foreach (var theirs in other.GetComponentsInChildren<Collider>())
+                    foreach (var own in mine)
+                        if (own.enabled && theirs.enabled) Physics.IgnoreCollision(own, theirs, ghost);
+            }
+        }
+
         public void Restart()
         {
             riverBoostUntil = comboBoostUntil = wingsUntil = -1f; teamBumpUntil = -100f;
@@ -872,6 +927,8 @@ namespace Noddsay.Gameplay
             IsAirborne = false;
             startedAt = -1f;
             HasFinished = false;
+            finishRunOut = false;
+            SetGhostForOtherBoats(false);
             FallRecoveries = EmergencyEscapes = 0;
             escapeHoldUntil = escapeReadyAt = LastRespawnTime = -100f;
             Blink();
@@ -968,7 +1025,10 @@ namespace Noddsay.Gameplay
             HasFinished = true;
             routeDistance = TropicalRiverCourse.ApproximateLength;
             finishedAt = Time.time;
-            body.linearVelocity = body.angularVelocity = Vector3.zero;
+            // Do not park on the line: glide on past it and stop being an obstacle for the boats still racing.
+            body.angularVelocity = Vector3.zero;
+            finishRunOut = true;
+            SetGhostForOtherBoats(true);
             // The finish line is the last checkpoint of the race log.
             LastCheckpointIndex = TropicalRiverCourse.Checkpoints.Length - 1;
             CheckpointPassed?.Invoke(LastCheckpointIndex, ElapsedSeconds);
