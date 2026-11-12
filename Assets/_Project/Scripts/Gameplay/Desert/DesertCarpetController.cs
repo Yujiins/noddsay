@@ -176,8 +176,12 @@ namespace Noddsay.Desert
             Move();
         }
 
+        /// <summary>This step flies on wings: obstacles other than the sphinx gate and the other carpet are passed through.</summary>
+        private bool flying;
+
         public void Step(float boostSpeed, bool stopped, bool followRoute)
         {
+            flying = followRoute && !stopped;
             if (stopped) { Speed = turnVelocity = 0; knock = Vector3.zero; return; }
             if (boostSpeed > 0) Speed = boostSpeed;
             if (followRoute && figureEight) SteerAlongLoop();
@@ -335,6 +339,8 @@ namespace Noddsay.Desert
 
         private bool Obstacle(Collider other) => other != null && !other.transform.IsChildOf(transform) && !CourseSurface(other)
             && (!(other.GetComponentInParent<SphinxPassageGate>() is SphinxPassageGate gate) || gate.Blocks(this))
+            // On wings the carpet flies through rocks, chests and walls; the sphinx gate (above) and the other team's carpet still block.
+            && (!flying || other.GetComponentInParent<SphinxPassageGate>() != null || other.GetComponentInParent<DesertCarpetController>() != null)
             && !(Mathf.Abs(body.position.y - DesertOasisSurface.WaterLevel) < 4f
                 && DesertOasisSurface.PondMeasure(body.position) < 1.1f
                 && (other.name == "Sand shoulder 1" || other.name == "Sand shoulder -1"

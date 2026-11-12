@@ -563,7 +563,8 @@ namespace Noddsay.Gameplay
         /// </summary>
         public bool StrikeLowObstacle(LowLogObstacle log)
         {
-            if (!Application.isPlaying || HasFinished || IsDucking || Time.time < obstacleImmunityUntil) return false;
+            // A flight on wings passes over the log like over every other obstacle.
+            if (!Application.isPlaying || HasFinished || IsDucking || IsWingsGranted || Time.time < obstacleImmunityUntil) return false;
             body = Body;
             obstacleImmunityUntil = Time.time + 1.5f;
             stunnedUntil = Time.time + logHitStunSeconds;
@@ -653,6 +654,69 @@ namespace Noddsay.Gameplay
             return flat.sqrMagnitude > 1e-4f && Vector3.Dot(flat, projection.Tangent) > 0f ? flat.normalized : projection.Tangent;
         }
 
+        /// <summary>Colliders the flying hull currently passes through; collision with each comes back once the hull is clear of it.</summary>
+        private readonly System.Collections.Generic.List<Collider> wingsIgnored = new System.Collections.Generic.List<Collider>();
+        private readonly System.Collections.Generic.List<Collider> hullColliders = new System.Collections.Generic.List<Collider>();
+        private static readonly Collider[] WingsOverlaps = new Collider[64];
+        /// <summary>Pass-through reach around the hull: sideways/up and, scaled by the flight speed, ahead and behind.</summary>
+        private const float WingsPassSideReach = .75f, WingsPassAheadSeconds = .3f;
+
+        /// <summary>
+        /// On wings the hull flies through rocks, the crocodile, banks and every other solid that is not another team's raft: each one
+        /// met ahead is ignored by the physics for this hull. After the flight a collider is solid again only once the hull no longer
+        /// overlaps it, so a flight that ends inside a boulder is not thrown out of it. Pairs another system already ignores (the
+        /// crocodile after an escape) are left to that system. River only; the desert carpet resolves its own obstacles.
+        /// </summary>
+        private void UpdateWingsPassThrough()
+        {
+            bool flying = IsWingsGranted && isActiveAndEnabled;
+            if (!flying && wingsIgnored.Count == 0) return;
+            if (hullColliders.Count == 0)
+                foreach (var own in GetComponentsInChildren<Collider>(true))
+                    if (own != null && !own.isTrigger) hullColliders.Add(own);
+            if (hullColliders.Count == 0) return;
+            Bounds hull = hullColliders[0].bounds;
+            for (int i = 1; i < hullColliders.Count; i++) hull.Encapsulate(hullColliders[i].bounds);
+
+            if (flying)
+            {
+                // Axis-aligned box: the flight heads anywhere in the plane, so the speed reach goes both ways along x and z.
+                float ahead = WingsPassSideReach + Mathf.Max(maximumSpeed, wingsSpeed) * WingsPassAheadSeconds;
+                Vector3 reach = new Vector3(ahead, WingsPassSideReach, ahead);
+                int count = Physics.OverlapBoxNonAlloc(hull.center, hull.extents + reach, WingsOverlaps, Quaternion.identity, ~0,
+                    QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
+                {
+                    Collider other = WingsOverlaps[i];
+                    if (other == null || other.isTrigger || wingsIgnored.Contains(other) || other.transform.IsChildOf(transform)) continue;
+                    if (other.attachedRigidbody != null && other.attachedRigidbody.GetComponent<KeyboardRowingBoat>() != null) continue;
+                    if (Physics.GetIgnoreCollision(hullColliders[0], other)) continue;
+                    foreach (var own in hullColliders) if (own != null) Physics.IgnoreCollision(own, other, true);
+                    wingsIgnored.Add(other);
+                }
+                return;
+            }
+
+            for (int i = wingsIgnored.Count - 1; i >= 0; i--)
+            {
+                Collider other = wingsIgnored[i];
+                if (other != null && other.enabled && other.gameObject.activeInHierarchy && HullOverlaps(other)) continue;
+                if (other != null) foreach (var own in hullColliders) if (own != null) Physics.IgnoreCollision(own, other, false);
+                wingsIgnored.RemoveAt(i);
+            }
+        }
+
+        private bool HullOverlaps(Collider other)
+        {
+            foreach (var own in hullColliders)
+            {
+                if (own == null || !own.enabled) continue;
+                if (Physics.ComputePenetration(own, own.transform.position, own.transform.rotation,
+                        other, other.transform.position, other.transform.rotation, out _, out float depth) && depth > 0f) return true;
+            }
+            return false;
+        }
+
         /// <summary>Yaw for this step during a flight: the bow turns towards the flight direction.</summary>
         private float WingsAlignedYaw(Vector3 direction)
         {
@@ -688,6 +752,8 @@ namespace Noddsay.Gameplay
             if (float.IsNaN(targetSpeed) || float.IsInfinity(targetSpeed) || targetSpeed < .1f || float.IsNaN(duration) || float.IsInfinity(duration)) return false;
             if (float.IsNaN(headingFollowDegreesPerSecond) || float.IsInfinity(headingFollowDegreesPerSecond) || headingFollowDegreesPerSecond < 0f) return false;
             if (!Application.isPlaying || !isActiveAndEnabled || HasFinished || IsStunned || !IsAfloat) return false;
+            // A flight on wings passes over every pad: a red one would push it back, a green one would slow it (12 < 13 m/s) and steer it.
+            if (IsWingsGranted) return false;
             // Crossing to the adjacent colour changes direction only; the speed and steering reference stay those of the first tile.
             if (!IsRiverBoostActive)
             {
@@ -738,6 +804,7 @@ namespace Noddsay.Gameplay
                 return;
             }
             if (!IsEscapeHeld) ReleaseEscapeConstraints();
+            UpdateWingsPassThrough();
             TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(body.position);
             float surface = projection.SurfaceHeight;
             bool afloat = IsAfloat;
