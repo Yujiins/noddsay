@@ -30,12 +30,15 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraLogReplay.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraShadow.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/DetectionPicker.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/SeatOwner.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraRaceStats.cs" />
     <Compile Include="CameraCrocodileChecks.cs" />
     <Compile Include="CameraEagleChecks.cs" />
     <Compile Include="CameraReplayChecks.cs" />
     <Compile Include="CameraShadowChecks.cs" />
     <Compile Include="DetectionPickerChecks.cs" />
+    <Compile Include="SeatOwnerChecks.cs" />
+    <Compile Include="MoveRulesChecks.cs" />
     <Compile Include="Program.cs" />
     <None Include="../../Assets/_Project/Models/Motion/rowing-model.json" Link="rowing-model.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

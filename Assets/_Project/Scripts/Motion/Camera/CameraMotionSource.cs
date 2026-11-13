@@ -24,6 +24,26 @@ namespace Noddsay.Motion
         [SerializeField, Tooltip("실험실 train-model.mjs가 만든 노 젓기 모델(rowing-model.json)")] TextAsset rowingModel;
         [SerializeField, Tooltip("설정 화면에서 고른 웹캠(CameraDevicePreference)이 없을 때 쓸 장치 이름, 비우면 첫 번째 웹캠")] string webcamName = "";
         [SerializeField] int requestWidth = 1280, requestHeight = 720, requestFps = 30;
+        [SerializeField, Tooltip("자리 주인 고정 추적(S15P31A206-268): O 확인 때 등록한 플레이어를 끝까지 따라간다. 끄면 예전 방식(칸 안의 사람이면 누구든)")]
+        bool ownerLock = true;
+        [SerializeField, Tooltip("숙이는 동안 관절 영역을 주인에게 붙여 두기(S15P31A206-268): 거절 · 보류 때 믿을 수 있는 영역으로 되돌림")]
+        bool roiKeep = true;
+        [SerializeField, Range(0f, 0.5f), Tooltip("숙이는 동안 관절 입력 그림의 위쪽을 이 비율만큼 지움(뒷사람 머리 · 어깨). 0이면 안 지움")]
+        float topCut = 0.375f;
+
+        /// <summary>자리 주인 고정 추적 켜기 · 끄기(시험 · 비교용). 끄면 지금 주인을 모두 잊는다.</summary>
+        public bool OwnerLock
+        {
+            get => ownerLock;
+            set
+            {
+                ownerLock = value;
+                if (m_Tracker == null) return;
+                m_Tracker.Owners.Enabled = value;
+                if (!value) m_Tracker.Owners.Clear();
+                m_Log?.Event("OWN", "0,SWITCH," + (value ? "on" : "off"));
+            }
+        }
 
         // 웹캠이 느리면 해상도를 낮춘다: Logitech C920은 Unity에서 1280×720을 압축 안 된 형식으로 받아 10 fps뿐이고 800×448부터 30 fps(2026-11-04 측정).
         // 첫 장면부터 3초 동안 15 fps가 안 나오면 다음 단계로 다시 연다(켤 때마다 다시 잰다, 저장하지 않음). 노트북 내장 카메라는 1280×720 30 fps.
@@ -233,6 +253,13 @@ namespace Noddsay.Motion
         void FinishRace(bool completed, Highlight[] highlights)
         {
             if (!m_Stats.Active || m_Log == null) return;
+            // 경기가 끝나면 자리 주인을 모두 잊는다(다음 경기는 연결 확인의 O로 새로 등록 — 남겨 두면 새 사람이 O를 하기 전에 거절된다).
+            // 출발 전 준비를 그만둔 것(경기 기록 없음)으로는 지우지 않는다: 연결 확인에서 등록한 주인이 출발 직전에 사라지지 않게.
+            if (m_Tracker != null && m_Tracker.Owners.Enabled)
+            {
+                m_Tracker.Owners.Clear();
+                m_Log.Event("OWN", "0,CLEAR," + (completed ? "completed" : "aborted"));
+            }
             m_Log.Event("RACE", "end," + (completed ? "completed" : "aborted"));
             var clips = highlights == null ? null : new[] { highlights[0]?.Seconds ?? 0, highlights[1]?.Seconds ?? 0 };
             var id = m_Stats.EventId;
@@ -302,6 +329,8 @@ namespace Noddsay.Motion
             {
                 m_Log?.Event("REQ", request.requestId + "," + request.playerSlot + "," + request.team + "," + string.Join("|", request.motionCodes) + "," + request.windowMs);
                 m_ReqAt[request.requestId] = Now();
+                m_OpenReq[request.requestId] = request;
+                UpdateCandidateSeats();
                 m_Stats.Request(request);
                 foreach (var s in m_Shadows) s.Request(request, Now());
             }
@@ -311,6 +340,7 @@ namespace Noddsay.Motion
         {
             var age = m_ReqAt.TryGetValue(requestId, out var at) ? ((long)(Now() - at)).ToString() : "";
             m_ReqAt.Remove(requestId);
+            if (m_OpenReq.Remove(requestId)) UpdateCandidateSeats();
             m_Log?.Event("CANCEL", requestId + "," + age);
             m_Stats.CancelRequest(requestId);
             foreach (var s in m_Shadows) s.Cancel(requestId, Now(), m_LiveHit.Contains(requestId));
@@ -361,6 +391,10 @@ namespace Noddsay.Motion
                 Core.RequestNear += LogNear;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Tracker.Detected += LogDetect;
+                m_Tracker.Owners.Enabled = ownerLock;
+                m_Tracker.RoiKeep = roiKeep;
+                m_Tracker.TopCut = topCut;
+                m_Tracker.OwnerNote += LogOwner;
                 m_Smile = SmileScorer.TryCreate();
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = 0;
@@ -472,6 +506,8 @@ namespace Noddsay.Motion
             }
             for (var tile = 0; tile < 4; tile++)
             {
+                // 뒷사람으로 걸러지면 1초마다 놓고 다시 찾는다. 자리 주인을 지키는 칸은 하지 않는다(주인 검사가 다른 사람을 처음부터 받지 않음)
+                if (m_Tracker.Owners.Guarding(tile)) continue;
                 var v = Core.Gate.Verdict[tile];
                 if ((v != SeatVerdict.Background && v != SeatVerdict.NotStanding) || t - m_Redetect[tile] < k_RedetectMs) continue;
                 m_Redetect[tile] = t;
@@ -502,12 +538,45 @@ namespace Noddsay.Motion
             m_Stats.Tracking(e.playerSlot, e.state);
         }
 
+        // 자리마다 열린 요청(자동 교대는 요청이 없을 때만)과 열린 O 요청(교대 대기에서 새 사람의 관절을 판정에 넘겨 O 등록이 되게). 팀 요청(playerSlot 0)은 그 팀 두 자리
+        readonly Dictionary<int, MotionRequest> m_OpenReq = new();
+        void UpdateCandidateSeats()
+        {
+            if (m_Tracker == null) return;
+            var allow = m_Tracker.Owners.AllowCandidate;
+            var has = m_Tracker.Owners.HasRequest;
+            var up = m_Tracker.ArmsUp;
+            Array.Clear(allow, 0, allow.Length);
+            Array.Clear(has, 0, has.Length);
+            Array.Clear(up, 0, up.Length);
+            foreach (var r in m_OpenReq.Values)
+                for (var slot = 1; slot <= 4; slot++)
+                    if (r.playerSlot == slot || (r.playerSlot == 0 && MotionBrain.TeamOfSlot(slot) == (int)r.team))
+                    {
+                        var tile = MotionBrain.TileOfSlot(slot);
+                        has[tile] = true;
+                        if (Array.IndexOf(r.motionCodes, MotionCode.CircleO) >= 0) allow[tile] = true;
+                        if (PoseTracker4.WantsArmsUp(r.motionCodes)) up[tile] = true; // O 요청: 몸통 밴드 밖 지우기
+                    }
+        }
+
         void LogGesture(GestureEvent e)
         {
             m_Log?.Event("GES", e.requestId + "," + e.playerSlot + "," + e.motionCode);
+            if (m_OpenReq.Remove(e.requestId)) UpdateCandidateSeats();
             m_Stats.Gesture(e.requestId);
             if (m_Shadows.Count > 0) m_LiveHit.Add(e.requestId);
+            // O를 성공한 사람을 그 자리 주인으로(출발 전 연결 확인 · 교대한 사람의 O). 경기 중 퀴즈 O는 같은 사람이면 기록만 새로 고친다.
+            if (e.motionCode == MotionCode.CircleO && e.playerSlot >= 1 && e.playerSlot <= 4 && m_Tracker != null)
+            {
+                var tile = MotionBrain.TileOfSlot(e.playerSlot);
+                var note = m_Tracker.Owners.Register(tile, Now(), "O");
+                if (note != null) LogOwner(tile, note);
+            }
         }
+
+        // 자리 주인 판단(S15P31A206-268): 자리, 종류(REG · REFRESH · ADOPT · HOLD · SAME · REJECT · FOUND · OPEN · BACK), 까닭, 어깨 가운데 x · 엉덩이 y, 거리 척도 ÷ 주인 기준, 주인 옷 색 겹침
+        void LogOwner(int tile, string note) => m_Log?.Event("OWN", MotionBrain.SlotOfTile(tile) + "," + note);
 
         void LogTeamEscape(Team team) => m_Log?.Event("TEAMX", ((int)team + 1).ToString()); // 요청 없는 팀 탈출 X(팀 1 · 2)
         void LogTeamMotion(Team team, MotionCode code) => m_Log?.Event("TEAM", ((int)team + 1) + "," + code); // 요청 없는 팀 독수리(팀 1 · 2, 동작)

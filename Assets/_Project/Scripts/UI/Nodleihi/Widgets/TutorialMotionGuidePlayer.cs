@@ -12,7 +12,7 @@ namespace Noddsay.Nodleihi.UI
         private void OnEnable()
         {
             player = GetComponent<MotionGuideSpritePlayer>();
-            // Both front/side and open/clap views must fit in the five-second tutorial step.
+            // Both bow views fit in the five-second step; the complete crocodile loop plays at its authored speed.
             player.Play(clips, Color.white, clips != null && clips.Length > 1 ? 2.5f : 1);
         }
 

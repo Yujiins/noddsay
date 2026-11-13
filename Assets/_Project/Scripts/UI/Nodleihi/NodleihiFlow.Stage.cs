@@ -81,11 +81,13 @@ namespace Noddsay.Nodleihi
             for (int t = 0; t < MatchSession.TeamCount; t++) crocodileHeldText[t] = null;
             if (raceMotionGuide) raceMotionGuide.Bind(Stage);
             if (raceWrongWay) raceWrongWay.Bind(Stage);
+            if (raceAttackAlert) raceAttackAlert.Bind(Stage);
         }
         private void UnsubscribeStage()
         {
             if (raceMotionGuide) raceMotionGuide.Bind(null);
             if (raceWrongWay) raceWrongWay.Bind(null);
+            if (raceAttackAlert) raceAttackAlert.Bind(null);
             if (subscribedRouter != null)
             {
                 subscribedRouter.GestureReceived -= OnGesture; subscribedRouter.RequestExpired -= OnRequestExpired;
@@ -444,7 +446,7 @@ namespace Noddsay.Nodleihi
             string recovery = boat && boat.IsEscapeHeld && sos && sos.style
                 ? string.Format(sos.style.sosRecoveryNoticeFormat, Mathf.CeilToInt(boat.EscapeHoldRemaining)) : null;
             string text = finish >= 0f ? "도착! " + NodleihiSession.TimeText(finish)
-                : crocodileHeldText[t] ?? recovery ?? (subscribedItems != null && subscribedItems.IsLightningStruck(t) ? "번개에 맞았어요! 안내된 방어 동작을 둘이 함께"
+                : crocodileHeldText[t] ?? recovery ?? (subscribedItems != null && subscribedItems.IsLightningStruck(t) ? "" // the attack banner and defence prompt say it
                 : race.GraceRemaining > 0f ? "완주까지 " + Mathf.CeilToInt(race.GraceRemaining) + "초"
                 : Time.unscaledTime <= calloutUntil[t] ? transientCallout[t] ?? "" : "");
             Set(NodleihiPage.Race, "Callout" + t, text);
@@ -596,6 +598,7 @@ namespace Noddsay.Nodleihi
             }
             ShowTeamMemories();
             SaveProgress(chemistry);
+            LoadResultRanking();
         }
         private async void SaveProgress(string chemistry)
         {

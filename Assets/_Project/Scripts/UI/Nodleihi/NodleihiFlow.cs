@@ -35,6 +35,8 @@ namespace Noddsay.Nodleihi
         [Tooltip("Team-local translucent guidance observing the stage's existing motion requests.")]
         public RaceMotionGuideOverlay raceMotionGuide;
         public RaceWrongWayHud raceWrongWay;
+        [Tooltip("Team-local \"under attack\" banner and edge flash when an attack item lands (presentation only).")]
+        public RaceAttackAlert raceAttackAlert;
         public RaceIntroDirector RaceIntro => raceIntro;
         private RaceIntroDirector raceIntro;
         private Coroutine countdownRoutine;
@@ -117,6 +119,8 @@ namespace Noddsay.Nodleihi
                 });
             }
             Bind(NodleihiPage.Title, "Start", () => Navigate(NodleihiPage.Character));
+            Bind(NodleihiPage.Title, "Ranking", OpenRanking);
+            if (HasRankingPage) Bind(NodleihiPage.Ranking, "Back", () => Navigate(NodleihiPage.Title));
             for (int i = 0; i < 8; i++) { int c = i; Bind(NodleihiPage.Character, "Card" + i, () => SelectCharacter(c)); }
             for (int i = 0; i < 4; i++)
             {
@@ -243,6 +247,7 @@ namespace Noddsay.Nodleihi
                 case NodleihiPage.Camera: EnterCamera(); break;
                 case NodleihiPage.Race: EnterRace(); break;
                 case NodleihiPage.Result: ShowResult(); break;
+                case NodleihiPage.Ranking: EnterRanking(); break;
             }
             RefreshCameraFeeds(); UpdateInputMode();
         }
