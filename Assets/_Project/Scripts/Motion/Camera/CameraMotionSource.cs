@@ -68,6 +68,7 @@ namespace Noddsay.Motion
         const double k_RedetectMs = 1000; // 뒷사람 · 앉은 사람으로 걸러진 칸은 1초마다 사람을 다시 찾는다(추적기는 한 번 잡은 사람을 놓칠 때까지 따라가서)
         float m_OpenedAt, m_LongestFrame;
         bool m_SpeedChecked;
+        bool m_Foldable, m_Unfolded; // 폴더블 폰: 연 카메라가 펼침/접힘 중 어느 상태 것인지(상태가 바뀌면 다시 연다)
         // 웃음 점수(웃음 하이라이트용, SmileScorer): 플레이어 자리만, 0.05초마다 한 명씩 돌아가며(4명이면 한 사람당 초당 약 5번).
         // 4명을 한 번에 매기면 약 7ms가 한 장면에 몰려서 나눴다. 모델(Resources/Models/SmileFerPlus)이 없으면 안 함.
         SmileScorer m_Smile;
@@ -357,7 +358,40 @@ namespace Noddsay.Motion
         public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
 
         // ---- IMotionPreviewSource: 인식에 쓰는 같은 웹캠 그림(원본, 거울 아님) ----
-        public Texture PreviewTexture => m_Cam != null && m_Cam.isPlaying && m_Cam.width > 16 ? m_Cam : null;
+        public Texture PreviewTexture => m_Cam != null && m_Cam.isPlaying && m_Cam.width > 16 ? Frame : null;
+
+        // 인식 · 미리보기에 쓰는 그림. 폰 카메라가 180° 돌아서 오거나(가로 방향에 따라) Android에서 위아래로 뒤집혀 오면 바로 세운 사본,
+        // 아니면 웹캠 그대로(PC는 예전과 같음 — 미리보기 화면들은 위아래 뒤집힘을 보지 않아서 Android는 사본으로 맞춘다).
+        RenderTexture m_Upright;
+        Texture Frame => m_Upright != null ? m_Upright : m_Cam;
+        bool FrameFlipY => m_Upright == null && m_Cam.videoVerticallyMirrored;
+
+        void UpdateUpright()
+        {
+            var android = Application.platform == RuntimePlatform.Android;
+            if (m_Cam.videoRotationAngle != 180 && !(android && m_Cam.videoVerticallyMirrored))
+            {
+                ReleaseUpright();
+                return;
+            }
+            if (m_Upright == null || m_Upright.width != m_Cam.width || m_Upright.height != m_Cam.height)
+            {
+                ReleaseUpright();
+                m_Upright = new RenderTexture(m_Cam.width, m_Cam.height, 0);
+            }
+            // 180° = 가로 · 세로 모두 뒤집기. 위아래 뒤집힘은 세로를 한 번 더 뒤집는다.
+            var flipX = m_Cam.videoRotationAngle == 180;
+            var flipY = flipX != m_Cam.videoVerticallyMirrored;
+            Graphics.Blit(m_Cam, m_Upright, new Vector2(flipX ? -1f : 1f, flipY ? -1f : 1f), new Vector2(flipX ? 1f : 0f, flipY ? 1f : 0f));
+        }
+
+        void ReleaseUpright()
+        {
+            if (m_Upright == null) return;
+            m_Upright.Release();
+            Destroy(m_Upright);
+            m_Upright = null;
+        }
         public bool PreviewMirrored => false;
 
         // 자리 영역(거울 화면, 왼쪽 위 원점, 0~1): 가로는 화면 4등분 고정 자리(1P = 왼쪽 끝, 인식이 사람을 찾는 칸 몫과 같음),
@@ -389,16 +423,19 @@ namespace Noddsay.Motion
                 Core.TeamEscapeDetected += LogTeamEscape;
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
+                // 폰: 웃음 점수는 끈다(장면당 약 14 ms, Android는 하이라이트 저장도 없음).
+                var android = Application.platform == RuntimePlatform.Android;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Tracker.Detected += LogDetect;
                 m_Tracker.Owners.Enabled = ownerLock;
                 m_Tracker.RoiKeep = roiKeep;
                 m_Tracker.TopCut = topCut;
                 m_Tracker.OwnerNote += LogOwner;
-                m_Smile = SmileScorer.TryCreate();
-                if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
+                m_Smile = android ? null : SmileScorer.TryCreate();
+                // Android에는 MP4 저장이 없어서(HighlightSaver) 녹화 비용(장면마다 GPU 읽기 + JPG)을 쓰지 않는다.
+                if (m_Smile != null && !android) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = 0;
-                OpenCamera();
+                OpenCameraWhenAllowed();
             }
             catch (Exception e)
             {
@@ -407,13 +444,42 @@ namespace Noddsay.Motion
             }
         }
 
+        // Android: 카메라 권한이 있어야 장치 목록이 보인다. 권한 창은 비동기라 허용된 뒤에 연다.
+        void OpenCameraWhenAllowed()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            const string camera = UnityEngine.Android.Permission.Camera;
+            if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(camera))
+            {
+                m_Error = "카메라 권한을 기다리는 중이에요";
+                var callbacks = new UnityEngine.Android.PermissionCallbacks();
+                callbacks.PermissionGranted += _ =>
+                {
+                    if (!this || !isActiveAndEnabled || m_Tracker == null || m_Cam != null) return;
+                    m_Error = null;
+                    try { OpenCamera(); }
+                    catch (Exception e) { m_Error = e.Message; UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message); }
+                };
+                callbacks.PermissionDenied += _ => m_Error = "카메라 권한이 필요해요. 휴대폰 설정 > 앱 > noddsay에서 카메라를 허용해 주세요";
+                UnityEngine.Android.Permission.RequestUserPermission(camera, callbacks);
+                return;
+            }
+#endif
+            OpenCamera();
+        }
+
         // 쓸 웹캠: 설정 화면(CameraDevicePreference)에서 고른 장치 → Inspector의 webcamName → 첫 번째 장치
         void OpenCamera()
         {
             var devices = WebCamTexture.devices;
             if (devices.Length == 0) throw new InvalidOperationException("웹캠을 찾지 못했어요");
             var name = CameraDevicePreference.Resolve(devices, webcamName); // 설정 화면에서 고른 장치 → Inspector webcamName → 첫 번째
+            m_Foldable = CameraDevicePreference.Foldable;
+            m_Unfolded = CameraDevicePreference.Unfolded;
             var size = m_Level == 0 ? new Vector2Int(requestWidth, requestHeight) : k_Fallback[m_Level - 1];
+            if (Application.platform == RuntimePlatform.Android)
+                UnityEngine.Debug.Log($"[camera] open {name} foldable={m_Foldable} unfolded={m_Unfolded} screen={Screen.width}x{Screen.height} devices=" +
+                    string.Join(", ", Array.ConvertAll(devices, d => $"{d.name}({(d.isFrontFacing ? "front" : "back")})")));
             m_Cam = new WebCamTexture(name, size.x, size.y, requestFps);
             m_Cam.Play();
             m_OpenedAt = Time.unscaledTime;
@@ -446,15 +512,51 @@ namespace Noddsay.Motion
 
         void CloseCamera()
         {
+            ReleaseUpright();
             if (m_Cam == null) return;
             m_Cam.Stop();
             Destroy(m_Cam);
             m_Cam = null;
         }
 
+        // Android 성능 측정(docs/design/android-mobile-port.md 2단계): 2초마다 logcat에 한 줄(adb logcat -s Unity | grep "[perf]").
+        float m_PerfAt;
+        int m_PerfGame, m_PerfCam, m_PerfDetect;
+        double m_PerfMs, m_PerfMaxMs;
+
+        void PerfTick()
+        {
+            if (Application.platform != RuntimePlatform.Android) return;
+            m_PerfGame++;
+            var now = Time.unscaledTime;
+            if (m_PerfAt == 0) m_PerfAt = now;
+            var span = now - m_PerfAt;
+            if (span < 2f) return;
+            var tracked = 0;
+            foreach (var s in m_Tracker.Seats) if (s.present) tracked++;
+            UnityEngine.Debug.Log($"[perf] backend={MotionBackend.Current} gpu={SystemInfo.graphicsDeviceName} api={SystemInfo.graphicsDeviceType} " +
+                $"game={m_PerfGame / span:0.0}fps cam={m_PerfCam / span:0.0}fps {m_Cam.width}x{m_Cam.height} rot={m_Cam.videoRotationAngle} vflip={m_Cam.videoVerticallyMirrored} " +
+                $"pose={(m_PerfCam > 0 ? m_PerfMs / m_PerfCam : 0):0}ms max={m_PerfMaxMs:0}ms detect={(m_Tracker.DetectorCalls - m_PerfDetect) / span:0.0}/s tracked={tracked} smile={SmileMs:0.0}ms " +
+                $"queue={QualitySettings.maxQueuedFrames} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]}");
+            m_PerfAt = now;
+            m_PerfGame = m_PerfCam = 0;
+            m_PerfMs = m_PerfMaxMs = 0;
+            m_PerfDetect = m_Tracker.DetectorCalls;
+        }
+
         void Update()
         {
             if (m_Tracker == null || m_Cam == null) return;
+            // 폴더블을 접거나 펴면 플레이어 쪽 카메라가 바뀐다(펼침 = 안쪽 화면 카메라, 텐트 = 커버 화면 카메라)
+            if (m_Foldable && CameraDevicePreference.Unfolded != m_Unfolded)
+            {
+                UnityEngine.Debug.Log($"CameraMotionSource: 폴더블 {(m_Unfolded ? "펼침 → 접힘" : "접힘 → 펼침")}, 카메라를 다시 열어요");
+                CloseCamera();
+                m_Level = 0;
+                OpenCamera();
+                return;
+            }
+            PerfTick();
             m_Stats.GameFrame();
             if (m_CamFrames > 0)
             {
@@ -467,8 +569,12 @@ namespace Noddsay.Motion
             if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
             var t = Now(); // 이 장면을 받은 시각
             var sw = Stopwatch.StartNew();
-            m_Tracker.Process(m_Cam, t, m_Cam.videoVerticallyMirrored);
+            UpdateUpright();
+            m_Tracker.Process(Frame, t, FrameFlipY);
             sw.Stop();
+            m_PerfCam++;
+            m_PerfMs += sw.Elapsed.TotalMilliseconds;
+            m_PerfMaxMs = Math.Max(m_PerfMaxMs, sw.Elapsed.TotalMilliseconds);
             var ar = m_Cam.height / (double)m_Cam.width;
             if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
             if (m_Shadows.Count > 0) // 그림자 먼저: 실제 판정에 대한 게임 반응(다음 요청 등)이 그림자의 이번 장면에 섞이지 않게
@@ -480,12 +586,12 @@ namespace Noddsay.Motion
             if (m_Smile != null && t >= m_NextSmile)
             {
                 m_NextSmile = t + k_SmileMs;
-                m_Smile.ScoreNext(m_Cam, m_Tracker.Seats, m_Cam.videoVerticallyMirrored, Core.Gate.Verdict);
+                m_Smile.ScoreNext(Frame, m_Tracker.Seats, FrameFlipY, Core.Gate.Verdict);
             }
             if (m_Highlight != null && m_Highlight.Recording)
             {
                 for (var slot = 1; slot <= 4; slot++) m_SlotSmile[slot - 1] = Smile(slot);
-                m_Highlight.AddFrame(m_Cam, m_Cam.videoVerticallyMirrored, t, m_SlotSmile);
+                m_Highlight.AddFrame(Frame, FrameFlipY, t, m_SlotSmile);
             }
             if (m_Stats.Active)
             {

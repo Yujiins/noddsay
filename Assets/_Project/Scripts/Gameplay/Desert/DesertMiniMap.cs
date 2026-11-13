@@ -93,7 +93,7 @@ namespace Noddsay.Desert
         {
             if (text == null)
             {
-                font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 15);
+                font = KoreanGuiFont.Create(15);
                 text = new GUIStyle(GUI.skin.label) { font = font, fontSize = 15, alignment = TextAnchor.MiddleCenter };
                 legend = new GUIStyle(text) { fontSize = 11, wordWrap = false };
             }
@@ -123,7 +123,7 @@ namespace Noddsay.Desert
         {
             if (map != null) Destroy(map);
             if (arrow != null) Destroy(arrow);
-            if (font != null) Destroy(font);
+            KoreanGuiFont.Release(font);
         }
     }
 }

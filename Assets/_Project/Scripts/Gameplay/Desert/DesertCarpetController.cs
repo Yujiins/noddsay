@@ -648,7 +648,7 @@ namespace Noddsay.Desert
             if (raceBoat != null) return;
             if (label == null)
             {
-                font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 20);
+                font = KoreanGuiFont.Create(20);
                 label = new GUIStyle(GUI.skin.label) { font = font, fontSize = 18, alignment = TextAnchor.MiddleCenter };
                 title = new GUIStyle(label) { fontSize = 26, fontStyle = FontStyle.Bold };
             }
@@ -669,7 +669,7 @@ namespace Noddsay.Desert
         private void OnDestroy()
         {
             AllCarpets.Remove(this);
-            if (font != null) Destroy(font);
+            KoreanGuiFont.Release(font);
         }
     }
 }

@@ -16,6 +16,7 @@ namespace Noddsay.Editor
         public const string BootstrapScene = "Assets/_Project/Scenes/Bootstrap.unity";
         public const string WindowsExecutable = "Builds/Windows/noddsay.exe";
         private const string RulesPath = "Assets/_Project/Settings/GameRules.asset";
+        private const string WindowsAutoSwitchKey = "Noddsay.Windows64.AutoSwitch.v1";
 
         // The active target lives in Library, so each checkout applies the shared Windows default.
         [InitializeOnLoadMethod]
@@ -34,10 +35,9 @@ namespace Noddsay.Editor
             EditorApplication.update -= EnsureWindowsTarget;
             if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64) return;
 
-            const string attemptKey = "Noddsay.Windows64.AutoSwitch.v1";
             // Avoid repeated attempts or reimport loops if switching fails in this Editor session.
-            if (SessionState.GetBool(attemptKey, false)) return;
-            SessionState.SetBool(attemptKey, true);
+            if (SessionState.GetBool(WindowsAutoSwitchKey, false)) return;
+            SessionState.SetBool(WindowsAutoSwitchKey, true);
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
             {
                 Debug.LogWarning("noddsay requires Windows 64-bit support. Install Windows Build Support (Mono), then use noddsay > Switch To Windows.");
@@ -194,6 +194,67 @@ namespace Noddsay.Editor
                 return git != null && git.ExitCode == 0 ? head : null;
             }
             catch (Exception) { return null; }
+        }
+
+        // Android phone build (docs/design/android-mobile-port.md). Opening the Editor still selects Windows by default.
+        public const string AndroidPackage = "Builds/Android/noddsay.apk";
+
+        private static void ConfigureAndroidPlayer()
+        {
+            PlayerSettings.productName = "noddsay";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.a206.noddsay");
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            // One fixed landscape side: flipping the phone would rotate the camera 180° and swap the 1P~4P seat order.
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            // Foldables: keep running when folded/unfolded instead of restarting or letterboxing (camera switches with the screen).
+            PlayerSettings.Android.resizeableActivity = true;
+            // Pose inference runs on GPU compute: Vulkan first, GLES 3.1 (compute capable) as fallback.
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.Vulkan, UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+            PlayerSettings.openGLRequireES31 = true;
+            // The API uses HttpClient, which Unity does not detect when deciding the INTERNET permission.
+            PlayerSettings.Android.forceInternetPermission = true;
+        }
+
+        [MenuItem("noddsay/Switch To Android")]
+        public static void SwitchToAndroid()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new InvalidOperationException("Install Android Build Support for this Editor version in Unity Hub.");
+            ConfigureAndroidPlayer();
+            // The domain reload after switching would otherwise run EnsureWindowsTarget and switch straight back this session.
+            SessionState.SetBool(WindowsAutoSwitchKey, true);
+            if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android))
+                throw new InvalidOperationException("Could not switch the active build target to Android.");
+            AssetDatabase.SaveAssets();
+        }
+
+        [MenuItem("noddsay/Build Android")]
+        public static void BuildAndroid()
+        {
+            if (!File.Exists(BootstrapScene)) throw new InvalidOperationException("Initialize the project first.");
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                throw new InvalidOperationException("Use noddsay > Switch To Android first, or pass -buildTarget Android in batch mode.");
+            ConfigureAndroidPlayer();
+            AssetDatabase.SaveAssets();
+            string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
+            if (scenes.Length == 0) throw new InvalidOperationException("Enable at least one scene in Build Profiles.");
+            Directory.CreateDirectory(Path.GetDirectoryName(AndroidPackage));
+            EditorUserBuildSettings.buildAppBundle = false;
+            var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = scenes,
+                locationPathName = AndroidPackage,
+                target = BuildTarget.Android,
+                options = BuildOptions.None
+            });
+            if (result.summary.result != BuildResult.Succeeded)
+                throw new InvalidOperationException("Android build failed: " + result.summary.result);
+            // A missing Android module fails packaging after the build already reports Succeeded.
+            if (!File.Exists(AndroidPackage))
+                throw new InvalidOperationException("Android build reported success but produced no " + AndroidPackage + ". Restart the Editor after installing Android Build Support.");
+            Debug.Log("noddsay Android build succeeded: " + AndroidPackage);
         }
     }
 }

@@ -185,7 +185,7 @@ namespace Noddsay.Desert
                 questionPanel = Resources.Load<Texture2D>("Desert/QuizUI/Question");
                 recognizedPanel = Resources.Load<Texture2D>("Desert/QuizUI/Recognized");
                 resultPanel = Resources.Load<Texture2D>("Desert/QuizUI/Results");
-                font = Font.CreateDynamicFontFromOSFont("Malgun Gothic", 42);
+                font = KoreanGuiFont.Create(42);
                 questionStyle = Style(42);
                 caption = Style(22);
                 panelTitle = Style(32);
@@ -258,6 +258,6 @@ namespace Noddsay.Desert
             GUI.DrawTextureWithTexCoords(target, texture, new Rect(pixels.x / 1774f,
                 1f - pixels.yMax / 887f, pixels.width / 1774f, pixels.height / 887f));
         }
-        private void OnDestroy() { if (font != null) Destroy(font); }
+        private void OnDestroy() => KoreanGuiFont.Release(font);
     }
 }
