@@ -35,6 +35,8 @@ namespace Noddsay.Nodleihi
         [Tooltip("Team-local translucent guidance observing the stage's existing motion requests.")]
         public RaceMotionGuideOverlay raceMotionGuide;
         public RaceWrongWayHud raceWrongWay;
+        [Tooltip("Team-local \"under attack\" banner and edge flash when an attack item lands (presentation only).")]
+        public RaceAttackAlert raceAttackAlert;
         public RaceIntroDirector RaceIntro => raceIntro;
         private RaceIntroDirector raceIntro;
         private Coroutine countdownRoutine;
