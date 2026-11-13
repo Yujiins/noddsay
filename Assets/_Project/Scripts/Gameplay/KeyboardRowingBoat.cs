@@ -148,6 +148,8 @@ namespace Noddsay.Gameplay
         private GameRules emergencyRules;
         /// <summary>How long the boat has sat still out of the water; a fall that misses the pool must not strand it.</summary>
         private float strandedSeconds;
+        /// <summary>Where the out-of-water hull was when <see cref="strandedSeconds"/> started counting.</summary>
+        private Vector3 strandedAnchor;
         /// <summary>Last time the hull touched a rock or another raft above the water, the planar way off that contact, and how long it has sat there.</summary>
         private float rideContactUntil = -100f, rideSeconds;
         private Vector3 rideAway;
@@ -490,18 +492,20 @@ namespace Noddsay.Gameplay
         /// still count and <see cref="FixedUpdate"/> slides it off the contact and pulls it down to the water.
         /// </summary>
         public bool IsRidingObstacle => CourseMotor == null && Time.time < rideContactUntil && !IsCrocodileHeld && !IsEscapeHeld
-            && !IsAfloat && IsOverRiver(Body.position);
+            && !IsAfloat && IsBesideWater(TropicalRiverCourse.Project(Body.position));
 
         /// <summary>
-        /// A rock or another raft touched the hull over the river near the water. Remembers which way is off the contact and
-        /// drops any climbing speed, so the round raft is not lifted onto what it hit (S15P31A206-278).
+        /// A rock, the bank or another raft touched the hull on or right beside the river near the water. Remembers which way is
+        /// off the contact (towards the middle of the river when on the bank) and drops any climbing speed, so the round raft is
+        /// not lifted onto what it hit (S15P31A206-278).
         /// </summary>
         private void NoteRideContact(Collision collision)
         {
             if (CourseMotor != null || !Application.isPlaying || HasFinished || IsEscapeHeld || collision.contactCount == 0) return;
             body = Body;
             Vector3 position = body.position;
-            if (!IsOverRiver(position)) return;
+            TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(position);
+            if (!IsBesideWater(projection)) return;
             float relative = position.y - (SurfaceAt(position) + floatingHeight);
             if (relative < -0.2f || relative > 4f) return;
             Vector3 contact = Vector3.zero, normal = Vector3.zero;
@@ -515,6 +519,8 @@ namespace Noddsay.Gameplay
             Vector3 away = Vector3.ProjectOnPlane(position - contact, Vector3.up);
             if (away.sqrMagnitude < 0.01f) away = Vector3.ProjectOnPlane(normal, Vector3.up);
             if (away.sqrMagnitude < 0.01f) away = -Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            // Wedged on the bank beside the water: slide towards the middle of the river, back into the water.
+            if (!IsOverRiver(position)) away = Vector3.Cross(Vector3.up, projection.Tangent) * -Mathf.Sign(projection.SignedOffset);
             rideAway = away.normalized;
             rideContactUntil = Time.time + 0.15f;
             Vector3 velocity = body.linearVelocity;
@@ -987,16 +993,23 @@ namespace Noddsay.Gameplay
                     velocity = body.linearVelocity;
                 }
                 else rideSeconds = 0f;
-                // Landed on rock or bank instead of water: nothing can move it again, so send it back to its checkpoint.
-                strandedSeconds = !riding && velocity.sqrMagnitude < 0.09f ? strandedSeconds + Time.fixedDeltaTime : 0f;
+                // Landed on rock or bank instead of water: nothing can move it again. Wedged on the bank right beside the water,
+                // it goes back on the water at its own progress (S15P31A206-278: before the first gate the checkpoint was the start
+                // line); a fall away from the river (off the sky river, say) still returns to the checkpoint.
+                // Stuck means it has not moved half a metre sideways for the whole wait and is not falling: a hull wedged on a bank
+                // keeps jittering, so its momentary speed alone never settled below the threshold (S15P31A206-278).
+                bool still = Vector3.ProjectOnPlane(body.position - strandedAnchor, Vector3.up).sqrMagnitude < 0.25f && Mathf.Abs(velocity.y) < 1f;
+                if (riding || !still) strandedAnchor = body.position;
+                strandedSeconds = !riding && still ? strandedSeconds + Time.fixedDeltaTime : 0f;
                 if (strandedSeconds >= strandedRecoverySeconds && !HasFinished)
                 {
                     strandedSeconds = 0f;
-                    RecoverToCourse();
+                    if (IsBesideWater(projection)) RecoverWhereStuck(); else RecoverToCourse();
                     return;
                 }
             }
             strandedSeconds = afloat ? 0f : strandedSeconds;
+            if (afloat) strandedAnchor = body.position;
             pendingLeft = pendingRight = 0;
             UpdateRouteProgress(afloat);
             // A fallback outside the sky river recovery volume, relative to the local water level.
@@ -1238,6 +1251,14 @@ namespace Noddsay.Gameplay
             Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
         }
 
+        /// <summary>The hull is on the bank or a rock at the water's edge: within a raft's length of the river and near its water level.</summary>
+        private bool IsBesideWater(TropicalRiverCourse.RouteProjection projection)
+        {
+            const float reach = 4f, height = 4f;
+            return Mathf.Abs(projection.SignedOffset) <= TropicalRiverCourse.HalfWidth(projection.Parameter) + reach
+                && Mathf.Abs(Body.position.y - projection.SurfaceHeight) < height;
+        }
+
         /// <summary>Another raft within a raft's length of the spot, or a rock or bank standing out of the water under it.</summary>
         private bool IsRecoverySpotBlocked(Vector3 spot, float surface)
         {
@@ -1268,6 +1289,7 @@ namespace Noddsay.Gameplay
             pendingLeft = pendingRight = 0;
             lastPlanarVelocity = Vector3.zero;
             strandedSeconds = rideSeconds = 0f;
+            strandedAnchor = position;
             rideContactUntil = -100f;
             pitch = 0f;
             IsAirborne = false;

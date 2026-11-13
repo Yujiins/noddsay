@@ -247,16 +247,50 @@ namespace Noddsay.Editor
             Add(1.2f, CheckFallback);
             Add(.1f, () =>
             {
-                // Dropped onto the bank beside the river, as after a plunge that misses the pool: it must not sit there forever.
+                // Dropped far from the river, as after a plunge that misses the pool: it must not sit there forever.
                 boat.Restart(); float t = .18f;
-                boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 3f) + Vector3.up * 3f;
+                boat.Body.position = TropicalRiverCourse.Center(t) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 15f) + Vector3.up * 3f;
                 boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
             });
             Add(3.5f, () =>
             {
                 Vector3 delta = boat.Body.position - start; delta.y = 0;
                 Check(boat.FallRecoveries == 1 && boat.IsAfloat && delta.magnitude < 2f && Time.time - boat.LastRespawnTime < 3.5f,
-                    "boat stranded on the bank returns to its checkpoint", "recoveries=" + boat.FallRecoveries + " afloat=" + boat.IsAfloat + " pos=" + boat.Body.position);
+                    "boat stranded away from the river returns to its checkpoint", "recoveries=" + boat.FallRecoveries + " afloat=" + boat.IsAfloat + " pos=" + boat.Body.position);
+                boat.Restart();
+            });
+            // S15P31A206-278: wedged on the bank right beside the water some 30 m into the race (before the first gate), the raft
+            // goes back on the water at the progress it earned, not to the start line.
+            Add(.1f, () =>
+            {
+                boat.Restart();
+                rideProgress = boat.RouteDistance;
+                boat.TryStroke(KeyboardRowingBoat.OarSide.Left);
+            });
+            for (int i = 1; i <= 8; i++)
+            {
+                float step = i * 4f;
+                Add(.06f, () => PlaceOnCentreline(rideProgress + step));
+            }
+            Add(.1f, () =>
+            {
+                float d = boat.RouteDistance, t = TropicalRiverCourse.ParameterAtDistance(d);
+                rideStart = rideProgress;
+                rideProgress = d;
+                rideRecoveries = boat.FallRecoveries;
+                boat.Body.position = TropicalRiverCourse.CenterAtDistance(d) + TropicalRiverCourse.Right(t) * (TropicalRiverCourse.HalfWidth(t) + 2f) + Vector3.up * 3f;
+                boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+            });
+            Add(3.5f, () =>
+            {
+                var p = TropicalRiverCourse.Project(boat.Body.position);
+                // It may slide back into the water by itself or be put back after 2.5 s; either way not at the start line.
+                // Back on the water it may drift on a little with the current; it must neither rewind nor skip ahead.
+                Check(boat.FallRecoveries <= rideRecoveries + 1 && boat.IsAfloat && rideProgress > rideStart + 20f
+                        && boat.RouteDistance > rideProgress - 1.5f && boat.RouteDistance < rideProgress + 5f
+                        && Mathf.Abs(p.SignedOffset) < TropicalRiverCourse.HalfWidth(p.Parameter),
+                    "raft wedged on the bank beside the water goes back on the water at its own progress, not the start line",
+                    "recoveries=" + (boat.FallRecoveries - rideRecoveries) + " afloat=" + boat.IsAfloat + " progress=" + boat.RouteDistance.ToString("F1") + "/" + rideProgress.ToString("F1") + " start=" + rideStart.ToString("F1") + " pos=" + boat.Body.position);
                 boat.Restart();
             });
             // S15P31A206-278: a raft that rides up onto a rock in the river still takes strokes and slides back into the water.
@@ -300,14 +334,7 @@ namespace Noddsay.Editor
             for (int i = 1; i <= 8; i++)
             {
                 float step = i * 4f;
-                Add(.06f, () =>
-                {
-                    float d = rideProgress + step;
-                    Vector3 center = TropicalRiverCourse.CenterAtDistance(d);
-                    boat.Body.position = new Vector3(center.x, TropicalRiverCourse.SurfaceHeightAtDistance(d) + 0.03f, center.z);
-                    boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(d)));
-                    boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
-                });
+                Add(.06f, () => PlaceOnCentreline(rideProgress + step));
             }
             Add(.1f, () =>
             {
@@ -501,6 +528,14 @@ namespace Noddsay.Editor
                 "start recovery resets airborne state and records respawn time");
         }
         private static void Add(float wait, Action action) => steps.Enqueue((wait, action));
+        /// <summary>Moves the stopped raft onto the water on the centreline; 4 m steps stay under the teleport threshold, so progress counts.</summary>
+        private static void PlaceOnCentreline(float distance)
+        {
+            Vector3 center = TropicalRiverCourse.CenterAtDistance(distance);
+            boat.Body.position = new Vector3(center.x, TropicalRiverCourse.SurfaceHeightAtDistance(distance) + 0.03f, center.z);
+            boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(distance)));
+            boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+        }
         private static void RecordCheckpoint(int index, float elapsed) => earnedCheckpoints.Add(index);
         private static string Pose(KeyboardRowingBoat.OarPose p) => $"sweep={p.Sweep:F1} dip={p.Dip:F1} feather={p.Feather:F1}";
 
