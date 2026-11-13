@@ -54,6 +54,13 @@ namespace Noddsay.Core
         {
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
+            // Phone build: players move in front of the camera without touching the screen.
+            if (Application.platform == RuntimePlatform.Android)
+            {
+                Screen.sleepTimeout = SleepTimeout.NeverSleep;
+                // TV mirroring adds its own delay; don't let the GPU queue extra frames ahead of the newest pose.
+                QualitySettings.maxQueuedFrames = 1;
+            }
             ApiBaseUrl = ResolveApiBaseUrl();
             AppSession.Configure(ApiBaseUrl);
         }

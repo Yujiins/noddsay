@@ -62,7 +62,7 @@ namespace Noddsay.UI.Flow
         private void Acquire()
         {
             if (using_) return;
-            if (shared == null) shared = new WebCamTexture(WebCamTexture.devices[0].name, 640, 360, 30);
+            if (shared == null) shared = new WebCamTexture(Noddsay.Motion.CameraDevicePreference.Resolve(WebCamTexture.devices), 640, 360, 30);
             if (users++ == 0) shared.Play();
             using_ = true;
         }
