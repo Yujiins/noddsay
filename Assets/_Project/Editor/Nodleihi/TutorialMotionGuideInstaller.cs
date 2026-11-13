@@ -30,7 +30,7 @@ namespace Noddsay.Nodleihi.Editor
             if (PrefabUtility.IsPartOfPrefabInstance(board)) return;
             string[][] steps = {
                 new[] { "16-rowing" }, new[] { "01-escape-x" },
-                new[] { "06-bow-front", "07-bow-side" }, new[] { "02-croc-open", "03-croc-close" }
+                new[] { "06-bow-front", "07-bow-side" }, new[] { "02-croc-open" }
             };
             for (int i = 0; i < steps.Length; i++)
             {

@@ -6,8 +6,8 @@ namespace Noddsay.Nodleihi.UI
     public sealed class MotionGuideStyle : ScriptableObject
     {
         [Header("Presentation")]
-        [Range(0, 1)] public float opacity = .92f;
-        [Range(0, 1)] public float figureOpacity = .68f;
+        [Range(0, 1)] public float opacity = 1f;
+        [Range(0, 1)] public float figureOpacity = .8f;
         [Min(.01f)] public float fadeSeconds = .18f;
         [Min(.1f)] public float animationSpeed = 1.2f;
         [Range(0, 1)] public float spriteOpacity = 1f;
