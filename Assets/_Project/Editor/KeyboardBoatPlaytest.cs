@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Noddsay.EnvironmentSandbox;
 using Noddsay.Gameplay;
 using UnityEditor;
@@ -38,6 +39,11 @@ namespace Noddsay.Editor
         private static bool recoveryTrial, recoveryFalling, ducking;
         private static float recoveryDue, recoveryElapsed, recoveryProgress;
         private static int recoveryStrokeCount, recoveryCheckpointCount;
+        private static GameObject rideRock;
+        private static int rideRecoveries;
+        private static float rideProgress, rideStart, rideSurface, rideHighest;
+        private static int rideCheckpoint;
+        private static KeyboardRowingBoat rideOther;
         private static float escapeRoute, maxSubmersion, maxSubmersionProgress;
         private static Vector3 escapePosition;
         private static Renderer disabledRenderer, hiddenRenderer;
@@ -251,6 +257,111 @@ namespace Noddsay.Editor
                 Vector3 delta = boat.Body.position - start; delta.y = 0;
                 Check(boat.FallRecoveries == 1 && boat.IsAfloat && delta.magnitude < 2f && Time.time - boat.LastRespawnTime < 3.5f,
                     "boat stranded on the bank returns to its checkpoint", "recoveries=" + boat.FallRecoveries + " afloat=" + boat.IsAfloat + " pos=" + boat.Body.position);
+                boat.Restart();
+            });
+            // S15P31A206-278: a raft that rides up onto a rock in the river still takes strokes and slides back into the water.
+            Add(.1f, () =>
+            {
+                boat.Restart();
+                float d = boat.RouteDistance + 8f, t = TropicalRiverCourse.ParameterAtDistance(d);
+                float surface = TropicalRiverCourse.SurfaceHeight(t);
+                rideRock = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rideRock.name = "Playtest | rock to ride up on";
+                Vector3 center = TropicalRiverCourse.CenterAtDistance(d);
+                // A 1.5 m block standing 1 m out of the water: a raft dropped on it sits clear of the waterline.
+                rideRock.transform.SetPositionAndRotation(new Vector3(center.x, surface + 0.25f, center.z), Quaternion.LookRotation(TropicalRiverCourse.Tangent(t)));
+                rideRock.transform.localScale = new Vector3(1.6f, 1.5f, 1.6f);
+                boat.Body.position = rideRock.transform.position + TropicalRiverCourse.Right(t) * 0.5f + Vector3.up * 1.6f;
+                boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(t));
+                boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+                rideRecoveries = boat.FallRecoveries;
+            });
+            Add(.6f, () =>
+            {
+                bool riding = boat.IsRidingObstacle;
+                bool stroke = riding && boat.TryStroke(KeyboardRowingBoat.OarSide.Left, KeyboardRowingBoat.StrokeDirection.Backward);
+                Check(riding && stroke, "raft riding a rock still takes a backstroke", "riding=" + riding + " stroke=" + stroke + " afloat=" + boat.IsAfloat + " pos=" + boat.Body.position);
+            });
+            Add(2.5f, () =>
+            {
+                Check(boat.IsAfloat && !boat.IsRidingObstacle && boat.FallRecoveries == rideRecoveries && boat.Body.position.y < rideRock.transform.position.y + 1.5f,
+                    "raft slides off the rock back into the water", "afloat=" + boat.IsAfloat + " riding=" + boat.IsRidingObstacle + " recoveries=" + (boat.FallRecoveries - rideRecoveries) + " pos=" + boat.Body.position);
+                UnityEngine.Object.Destroy(rideRock);
+                boat.Restart();
+            });
+            // A long rock ridge on the centreline, too long to slide off within 2.5 s, some 30 m into the race: the raft goes back
+            // on the water beside the ridge at the progress it had earned there, not to its checkpoint or the start line.
+            Add(.1f, () =>
+            {
+                boat.Restart();
+                rideProgress = boat.RouteDistance;
+                boat.TryStroke(KeyboardRowingBoat.OarSide.Left);
+            });
+            for (int i = 1; i <= 8; i++)
+            {
+                float step = i * 4f;
+                Add(.06f, () =>
+                {
+                    float d = rideProgress + step;
+                    Vector3 center = TropicalRiverCourse.CenterAtDistance(d);
+                    boat.Body.position = new Vector3(center.x, TropicalRiverCourse.SurfaceHeightAtDistance(d) + 0.03f, center.z);
+                    boat.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(d)));
+                    boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+                });
+            }
+            Add(.1f, () =>
+            {
+                float d = boat.RouteDistance, t = TropicalRiverCourse.ParameterAtDistance(d);
+                Vector3 center = TropicalRiverCourse.CenterAtDistance(d);
+                rideRock = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                rideRock.name = "Playtest | rock ridge";
+                rideRock.transform.SetPositionAndRotation(new Vector3(center.x, TropicalRiverCourse.SurfaceHeight(t) + 0.25f, center.z), Quaternion.LookRotation(TropicalRiverCourse.Tangent(t)));
+                rideRock.transform.localScale = new Vector3(2.4f, 1.5f, 20f);
+                boat.Body.position = rideRock.transform.position + Vector3.up * 1.6f;
+                boat.Body.linearVelocity = boat.Body.angularVelocity = Vector3.zero;
+                rideRecoveries = boat.FallRecoveries;
+                rideStart = rideProgress;
+                rideProgress = boat.RouteDistance;
+                rideCheckpoint = boat.LastCheckpointIndex;
+            });
+            Add(4f, () =>
+            {
+                Vector3 off = Vector3.ProjectOnPlane(boat.Body.position - rideRock.transform.position, Vector3.up);
+                float aside = Mathf.Abs(Vector3.Dot(off, rideRock.transform.right));
+                Check(boat.FallRecoveries == rideRecoveries + 1 && boat.IsAfloat && rideProgress > rideStart + 20f && Mathf.Abs(boat.RouteDistance - rideProgress) < 1f
+                        && boat.LastCheckpointIndex == rideCheckpoint && aside > 1.2f + 1f,
+                    "raft stuck on a rock for 2.5 s is put back on the water beside it at its own progress",
+                    "recoveries=" + (boat.FallRecoveries - rideRecoveries) + " afloat=" + boat.IsAfloat + " progress=" + boat.RouteDistance.ToString("F1") + "/" + rideProgress.ToString("F1") + " start=" + rideStart.ToString("F1")
+                    + " checkpoint=" + boat.LastCheckpointIndex + "/" + rideCheckpoint + " aside=" + aside.ToString("F2"));
+                UnityEngine.Object.Destroy(rideRock);
+                boat.Restart();
+            });
+            // The other team's raft dropped onto this one: neither is thrown into the air or sent back to the start line.
+            Add(.1f, () =>
+            {
+                boat.Restart();
+                rideOther = UnityEngine.Object.FindObjectsByType<KeyboardRowingBoat>(FindObjectsInactive.Exclude).FirstOrDefault(b => b != boat && b.CourseMotor == null);
+                if (rideOther == null) return;
+                rideOther.Restart();
+                float d = boat.RouteDistance + 20f, t = TropicalRiverCourse.ParameterAtDistance(d);
+                Vector3 center = TropicalRiverCourse.CenterAtDistance(d);
+                rideSurface = TropicalRiverCourse.SurfaceHeight(t);
+                boat.Body.position = new Vector3(center.x, rideSurface + 0.03f, center.z);
+                boat.Body.rotation = rideOther.Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(t));
+                rideOther.Body.position = boat.Body.position + TropicalRiverCourse.Right(t) * 0.8f + Vector3.up * 1.2f;
+                boat.Body.linearVelocity = boat.Body.angularVelocity = rideOther.Body.linearVelocity = rideOther.Body.angularVelocity = Vector3.zero;
+                rideRecoveries = boat.FallRecoveries + rideOther.FallRecoveries;
+                rideHighest = -1000f;
+            });
+            for (int i = 0; i < 30; i++)
+                Add(.1f, () => { if (rideOther != null) rideHighest = Mathf.Max(rideHighest, boat.Body.position.y, rideOther.Body.position.y); });
+            Add(.1f, () =>
+            {
+                if (rideOther == null) { Check(false, "team rafts that land on each other stay on the water", "no second raft in the scene"); return; }
+                Check(rideHighest < rideSurface + 2.5f && boat.IsAfloat && rideOther.IsAfloat && boat.FallRecoveries + rideOther.FallRecoveries == rideRecoveries,
+                    "team rafts that land on each other stay on the water",
+                    "highest=" + (rideHighest - rideSurface).ToString("F2") + " afloat=" + boat.IsAfloat + "/" + rideOther.IsAfloat + " recoveries=" + (boat.FallRecoveries + rideOther.FallRecoveries - rideRecoveries));
+                rideOther.Restart();
                 boat.Restart();
             });
             for (int i = 0; i < 5; i++)
