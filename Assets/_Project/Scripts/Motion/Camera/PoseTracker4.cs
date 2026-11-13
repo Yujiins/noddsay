@@ -69,6 +69,9 @@ namespace Noddsay.Motion
 
         public SeatPose[] Seats { get; } = { new(), new(), new(), new() };
         public int DetectorCalls { get; private set; }
+        // 진단(fps): 단계별 누적 시간(ms)과 횟수 — 관절 모델(그림 만들기+실행 걸기 / 결과 읽기 대기), 사람 찾기, 옷 색 읽기
+        public double MsLandmarkSubmit, MsLandmarkWait, MsDetect, MsColor;
+        public int NLandmark, NColor;
         /// <summary>사람을 새로 찾을 때 후보 중 칸 몫 안의 가장 크게 보이는(가까운) 사람을 고른다. false면 예전처럼 점수가 가장 높은 사람(비교 시험용).</summary>
         public bool PreferNearest = true;
         /// <summary>사람 찾기를 돌릴 때마다(칸, 결과): 후보 수 · 고른 사람 · 예전 방식이 골랐을 사람. 진단 로그 DET 줄용.</summary>
@@ -107,6 +110,27 @@ namespace Noddsay.Motion
         // 빈 자리 사람 찾기는 한 장면에 DetectPerFrame 자리까지만(돌아가며). 사람 찾기는 자리마다 약 8ms라 빈 자리가 둘이면 장면당 16ms가 더 들어
         //   출발 전 O 확인 화면(자리 둘이 빔)에서 카메라가 끊겨 보였다(11-12 16:03: 빈 자리 2 → 장면당 사람 찾기 2.1번 · 65ms, 경기 중 0.5번 · 49ms)
         public int DetectPerFrame = 2;
+        // 오래 빈 자리 사람 찾기 줄이기: 주인을 지키지 않는 자리가 EmptyIdleMs 넘게 비어 있으면 EmptySearchEvery 장면에 한 번만 찾는다(자리마다 엇갈림).
+        //   사람 찾기 1번이 약 11ms라, 빈 자리 둘이 매 장면 찾으면 장면당 20ms 넘게 들었다(11-13 측정: rec3 장면당 60ms 중 사람 찾기 19ms).
+        //   새 사람이 들어와도 3장면(약 0.25초) 안에 잡힌다. 경기 중 주인을 놓친 자리와 방금 놓친 자리는 매 장면 그대로.
+        public int EmptySearchEvery = 3;
+        public double EmptyIdleMs = 1000;
+        readonly double[] m_LastPresentMs = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
+        // 두 손을 머리 위로 드는 O 요청 중 '몸통 밴드 밖 지우기'(ArmsBand): 관절 입력 크롭(몸이 똑바로 선 좌표, 엉덩이가 가로 가운데)에서
+        //   가운데 ± ArmsBandPx 열만 남기고 밖은 0으로 — 바로 뒤 사람의 내린 팔(몸통 양옆)을 지워 플레이어 팔로 붙지 않게. 크롭 · 보조점은 그대로.
+        //   밴드는 어깨너비(약 ±20px) + 몸통 길이 0.4(약 23px). 앞 보고 악어박수에서는 바로 뒤 사람이 있을 때 4/15 → 6/15였지만, 악어박수를 몸을 옆으로 돌려
+        //   팔을 앞(화면에선 옆)으로 뻗는 동작으로 바꿔(11-13 시험: 바로 뒤 사람 있을 때 앞 보고 4/12 → 옆으로 7/12, 4명 나란히 12/12) 옆으로 뻗은 팔이
+        //   밴드에 잘리므로 악어박수에서는 끈다. 독수리 · 상상도 못한 정체도 팔을 옆으로 뻗어 제외.
+        public bool ArmsBand = true;
+        public int ArmsBandPx = 48;
+        public readonly bool[] ArmsUp = new bool[4]; // 칸별: 손 드는 요청이 열려 있나(CameraMotionSource · 재생 도구가 채움)
+        public int ArmsBandFrames; // 진단
+        public static bool WantsArmsUp(MotionCode[] codes)
+        {
+            if (codes == null) return false;
+            foreach (var code in codes) if (code == MotionCode.CircleO) return true; // 악어박수(옆으로) · 독수리 · 상상도 못한 정체는 팔을 옆으로 뻗어 밴드 밖이라 제외
+            return false;
+        }
         // (시도했다 뺀 것, 11-12) 손 올리는 요청 중 관절 크롭을 위로 넓히기(반지름 ×1.16 · 가운데를 머리 쪽으로 0.2): 악어박수 때 머리 위로 든 손이 크롭 밖이라 바로 뒤 사람의
         //   손이 플레이어 손목으로 붙는 것을 막으려 했으나, 넓힌 크롭에서 모델이 내놓는 다음 영역이 자꾸 커져(사람이 크롭 안에서 작아짐) 거리 척도가 흔들리고 주인 검사가 깨졌다.
         //   rec3 재생 악어박수 4/15 → 0/15. 크롭 크기는 모델이 학습된 1.25배를 지켜야 한다.
@@ -272,13 +296,16 @@ namespace Noddsay.Motion
             for (var k = 0; k < 4; k++) // 빈 자리 중 이번 장면에 사람 찾기를 할 자리: 장면마다 시작 자리를 돌려 공평하게
             {
                 var i = (m_Frame + k) % 4;
-                m_DetectNow[i] = m_State[i].kp1 == null && budget > 0;
+                var lost = m_State[i].kp1 == null;
+                var idle = lost && !(Owners.Enabled && Owners.Guarding(i)) && timeMs - m_LastPresentMs[i] > EmptyIdleMs; // 주인 없는 자리가 1초 넘게 빔
+                m_DetectNow[i] = lost && budget > 0 && (!idle || EmptySearchEvery <= 1 || (m_Frame + i) % EmptySearchEvery == 0);
                 if (m_DetectNow[i]) budget--;
             }
             for (var i = 0; i < 4; i++)
             {
                 m_Checked[i] = m_OwnerOk[i] = false;
                 Seats[i].present = Track(i, frame, timeMs / 1000.0, flipY);
+                if (Seats[i].present) m_LastPresentMs[i] = timeMs;
                 if (!m_Checked[i]) Note(i, Owners.Missing(i, timeMs)); // 사람이 안 잡힌 장면: 주인이 3초 넘게 없으면 교대 대기
             }
             // 이웃 칸이 같은 사람을 잡았으면(여유 때문에 생길 수 있음) 놓을 칸을 고른다:
@@ -348,10 +375,12 @@ namespace Noddsay.Motion
             }
             if (protect && RotationLock && m_TrustStand[i].valid) LockRotation(i, st);
             var cut = protect && TopCut > 0 ? Mathf.RoundToInt(TopCut * k_LandmarkerSize) : 0;
+            int keepX0 = 0, keepX1 = 0; // 손 드는 요청 중: 몸통 밴드 밖 지우기
+            if (ArmsBand && ArmsUp[i]) { keepX0 = k_LandmarkerSize / 2 - ArmsBandPx; keepX1 = k_LandmarkerSize / 2 + ArmsBandPx; ArmsBandFrames++; }
             if (protect) ProtectFrames++;
 
             // 1) 관절(보호 중이면 위쪽을 지운 입력)
-            Landmarks(img, st.kp1.Value, st.kp2.Value, out var pts, out var vis, out var world, out var presence, k_NoMask, cut);
+            Landmarks(img, st.kp1.Value, st.kp2.Value, out var pts, out var vis, out var world, out var presence, k_NoMask, cut, keepX0, keepX1);
             var fail = Evaluate(i, img, x0, W, H, tile, fresh, pts, world, presence, timeSec, out var obs);
             // 새로 찾은 첫 후보가 주인이 아니면 같은 장면에서 다음 후보도 본다(점수 0.3 이상인 보통 후보들, 최대 3명 — 뒷사람이 먼저 잡혀 주인을 몇 초씩 못 찾던 일을 막는다)
             while (fresh && fail == "owner" && alts != null && tried < alts.Count && tried < 3)
@@ -359,7 +388,7 @@ namespace Noddsay.Motion
                 st.kp1 = alts[tried].a;
                 st.kp2 = alts[tried].b;
                 tried++;
-                Landmarks(img, st.kp1.Value, st.kp2.Value, out var pts3, out var vis3, out var world3, out var presence3, k_NoMask, cut);
+                Landmarks(img, st.kp1.Value, st.kp2.Value, out var pts3, out var vis3, out var world3, out var presence3, k_NoMask, cut, keepX0, keepX1);
                 var fail3 = Evaluate(i, img, x0, W, H, tile, fresh, pts3, world3, presence3, timeSec, out var obs3);
                 if (fail3 == "owner" || fail3 == "presence" || fail3 == "share") continue;
                 pts = pts3; vis = vis3; world = world3; presence = presence3; obs = obs3; fail = fail3;
@@ -512,6 +541,7 @@ namespace Noddsay.Motion
             var size = Mathf.Max(img.width, img.height);
             var scale = size / (float)k_DetectorSize;
             var M = BlazeUtils.mul(BlazeUtils.TranslationMatrix(0.5f * (new float2(img.width, img.height) + new float2(-size, size))), BlazeUtils.ScaleMatrix(new float2(scale, -scale)));
+            var swD = System.Diagnostics.Stopwatch.StartNew();
             BlazeUtils.SampleImageAffine(img, m_DetectorInput, M);
             m_Detector.Schedule(m_DetectorInput);
             using var boxT = (m_Detector.PeekOutput(0) as Tensor<float>).ReadbackAndClone();
@@ -549,6 +579,7 @@ namespace Noddsay.Motion
             }
             // 가까운 사람이라도 크기가 화면 높이의 1.2배를 넘으면 헛잡힘으로 본다(플레이어는 0.3~0.5, 카메라 바로 앞도 1 안쪽)
             var r = DetectionPicker.Pick(scores, boxes, stride, m_Anchors, k_DetectorSize, InShare, PreferNearest, k_MaxNearSize * h / scale, ownerCost);
+            MsDetect += swD.Elapsed.TotalMilliseconds;
             // 크기를 원본 영상 높이 비율로 바꿔 알린다(검출기 그림 1픽셀 = 칸 그림 scale 픽셀)
             r.Size *= scale / h;
             r.TopSize *= scale / h;
@@ -571,7 +602,8 @@ namespace Noddsay.Motion
         }
 
         // 관절: 가운데 kp1, 반지름 1.25 × |kp2 − kp1|, 몸이 똑바로 서게 돌린 256 그림 → 39점(칸 그림 픽셀) · 보임 · 3D 관절(돌린 만큼 되돌림) · 사람 있음.
-        void Landmarks(Texture img, float2 kp1, float2 kp2, out float[] pts, out float[] vis, out float[] world, out float presence, float4 mask, int cutRows = 0)
+        // keepX0 < keepX1: 출력 그림의 그 가로 열만 남김(손 드는 요청 중 몸통 밴드)
+        void Landmarks(Texture img, float2 kp1, float2 kp2, out float[] pts, out float[] vis, out float[] world, out float presence, float4 mask, int cutRows = 0, int keepX0 = 0, int keepX1 = 0)
         {
             var delta = kp2 - kp1;
             var radius = 1.25f * math.length(delta);
@@ -579,11 +611,14 @@ namespace Noddsay.Motion
             var origin = new float2(0.5f * k_LandmarkerSize, 0.5f * k_LandmarkerSize);
             var s = radius / (0.5f * k_LandmarkerSize);
             var M2 = BlazeUtils.mul(BlazeUtils.mul(BlazeUtils.mul(BlazeUtils.TranslationMatrix(kp1), BlazeUtils.ScaleMatrix(new float2(s, -s))), BlazeUtils.RotationMatrix(0.5f * Mathf.PI - theta)), BlazeUtils.TranslationMatrix(-origin));
-            BlazeUtils.SampleImageAffine(img, m_LandmarkerInput, M2, mask, cutRows);
+            var swL = System.Diagnostics.Stopwatch.StartNew();
+            BlazeUtils.SampleImageAffine(img, m_LandmarkerInput, M2, mask, cutRows, keepX0, keepX1);
             m_Landmarker.Schedule(m_LandmarkerInput);
+            var submitMs = swL.Elapsed.TotalMilliseconds;
             using var raw = (m_Landmarker.PeekOutput("Identity") as Tensor<float>).ReadbackAndClone();     // (1, 195) = 39 × (x, y, z, 보임, 있음)
             using var pres = (m_Landmarker.PeekOutput("Identity_1") as Tensor<float>).ReadbackAndClone();  // (1, 1)
             using var wraw = (m_Landmarker.PeekOutput("Identity_4") as Tensor<float>).ReadbackAndClone();  // (1, 117) = 39 × 3D
+            MsLandmarkSubmit += submitMs; MsLandmarkWait += swL.Elapsed.TotalMilliseconds - submitMs; NLandmark++;
 
             pts = new float[2 * k_Points];
             vis = new float[k_Points];
@@ -621,8 +656,36 @@ namespace Noddsay.Motion
                 var name = System.IO.Path.Combine(DumpDir, $"{m_NowMs / 1000:000.000}_{m_DumpN++:000}");
                 System.IO.File.WriteAllBytes(name + ".png", tex.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(tex);
-                var sb = new System.Text.StringBuilder($"presence {presence:0.00} mask {(mask.x <= mask.z ? 1 : 0)}\n");
+                var sb = new System.Text.StringBuilder($"presence {presence:0.00} mask {(mask.x <= mask.z ? 1 : 0)} band {keepX0}-{keepX1}\n");
                 for (var k = 0; k < 33; k++) sb.Append($"{raw[5 * k]:0.0},{raw[5 * k + 1]:0.0}\n");
+                // 손목 히트맵(Identity_3) 봉우리: 회귀 좌표가 허리로 뭉개져도 히트맵에 진짜 손 자리가 남아 있나 보려고(악어박수 · 뒤에 바짝 선 사람)
+                try
+                {
+                    using var hm = (m_Landmarker.PeekOutput("Identity_3") as Tensor<float>).ReadbackAndClone();
+                    var hs = hm.shape; var ha = hm.DownloadToArray();
+                    var nhwc = hs.rank == 4 && hs[3] == k_Points; var hh = nhwc ? hs[1] : hs[2]; var Wd = nhwc ? hs[2] : hs[3];
+                    sb.Append($"heatmap shape {hs} layout {(nhwc ? "NHWC" : "NCHW")}\n");
+                    foreach (var ch in new[] { 15, 16, 13, 14 })
+                    {
+                        var peaks = new System.Collections.Generic.List<(float v, int x, int y)>();
+                        for (var y = 0; y < hh; y++) for (var x = 0; x < Wd; x++)
+                        {
+                            var val = ha[nhwc ? (y * Wd + x) * k_Points + ch : (ch * hh + y) * Wd + x];
+                            var best = true; // 3×3 국소 최댓값
+                            for (var dy = -1; dy <= 1 && best; dy++) for (var dx = -1; dx <= 1; dx++)
+                            {
+                                int yy = y + dy, xx = x + dx; if ((dx == 0 && dy == 0) || yy < 0 || xx < 0 || yy >= hh || xx >= Wd) continue;
+                                if (ha[nhwc ? (yy * Wd + xx) * k_Points + ch : (ch * hh + yy) * Wd + xx] > val) { best = false; break; }
+                            }
+                            if (best) peaks.Add((val, x, y));
+                        }
+                        peaks.Sort((p1, p2) => p2.v.CompareTo(p1.v));
+                        sb.Append($"heat{ch}");
+                        for (var q = 0; q < peaks.Count && q < 4; q++) sb.Append($" ({peaks[q].x * k_LandmarkerSize / Wd},{peaks[q].y * k_LandmarkerSize / hh},{peaks[q].v:0.00})");
+                        sb.Append('\n');
+                    }
+                }
+                catch (System.Exception ex) { sb.Append("heatmap error " + ex.Message + "\n"); }
                 System.IO.File.WriteAllText(name + ".txt", sb.ToString());
                 m_DumpLast = name + ".txt";
             }
@@ -813,12 +876,14 @@ namespace Noddsay.Motion
                 m_ColorTex = new Texture2D(k_ColorSize, k_ColorSize, TextureFormat.RGBA32, false);
                 m_ColorBytes = new byte[k_ColorSize * k_ColorSize * 4];
             }
+            var swC = System.Diagnostics.Stopwatch.StartNew();
             Graphics.Blit(img, m_ColorRT, new Vector2((bx1 - bx0) / img.width, (by1 - by0) / img.height), new Vector2(bx0 / img.width, by0 / img.height));
             var prev = RenderTexture.active;
             RenderTexture.active = m_ColorRT;
             m_ColorTex.ReadPixels(new Rect(0, 0, k_ColorSize, k_ColorSize), 0, 0, false);
             RenderTexture.active = prev;
             var px = m_ColorTex.GetPixels32();
+            MsColor += swC.Elapsed.TotalMilliseconds; NColor++;
             for (var k = 0; k < px.Length; k++)
             {
                 m_ColorBytes[4 * k] = px[k].r;
