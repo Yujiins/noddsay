@@ -126,17 +126,21 @@ GET /api/v1/rankings?mapId=tropical-river&limit=10
 
 ```json
 {"mapId":"tropical-river","mapName":"포세이돈의 물장난","mapVersion":"1.0.0","rulesVersion":"1.0.0",
- "asOf":"2026-11-11T02:00:00Z",
- "entries":[{"rank":1,"teamName":"번개팀","finishTimeMs":28000,"recordedAt":"2026-11-11T01:58:12.345Z","eventId":"5f0c…"}]}
+ "asOf":"2026-11-13T02:00:00Z",
+ "entries":[{"rank":1,"teamName":"번개팀","finishTimeMs":140000,"recordedAt":"2026-11-13T01:58:12.345Z","eventId":"5f0c…"}]}
 ```
 
 - 로그인 없이 조회한다. Authorization 헤더는 읽지 않으므로 만료된 토큰을 보내도 401이 되지 않는다. 응답에 계정·이메일·userId는 넣지 않는다.
-- 대상: 요청한 맵의 **현재 활성** mapVersion·rulesVersion과 같은 경기 로그, `inputMode=CAMERA`, 완주(`completed=true`)했고 팀명이 있는 팀, 활성 계정의 기록. 키보드·자동 테스트 경기, 미완주, 팀명이 없는 이전 버전 로그, 이전 맵 버전 기록, 비활성 계정 기록은 제외한다.
+- 대상: 요청한 맵의 **현재 활성** mapVersion·rulesVersion과 같은 경기 로그, `inputMode=CAMERA`, 완주(`completed=true`)했고 보정 후 팀명이 있는 팀, 활성 계정의 기록. 키보드·자동 테스트 경기, 미완주, 보정 대상이 아닌 팀명 없는 이전 버전 로그, 이전 맵 버전 기록, 비활성 계정 기록은 제외한다.
+- Story 279: 별도 `ranking_team_name_overrides`에서 확인된 계정·전체 경기 ID·팀 ID와 맵·완주 시간이 일치할 때만 BLG·황덕의 표시명을 보정한다. 원본 경기 JSON·해시·접수 시각은 보존한다. 정확한 대상과 검증은 [랭킹 보정 운영 기록](../development/ranking-policy.md)을 참고한다.
+- 보정 후 팀명이 정확히 `개발자`인 팀은 항상 제외한다. 같은 계정 또는 같은 경기의 다른 팀은 독립적으로 판정한다.
+- `received_at <= 2026-11-13T00:59:57Z`(한국시간 11월 13일 09:59:57)인 팀 기록 중 `tropical-river`는 **138050ms 미만**, `desert-oasis`는 **135362ms 미만**만 제외한다. 같은 완주 기록과 기준 시각 이후 신기록은 유지하며 다른 맵에는 이 시간 기준을 적용하지 않는다. 클라이언트 시작·종료 시각은 이 조건에 사용하지 않는다.
+- **표시명 보정 → 제외 → 계정·팀명별 최고 기록 선택 → 순위·limit 적용** 순서다. 제외된 최고 기록 대신 다음 유효 기록이 집계된다.
 - 같은 계정에서 같은 팀명(대소문자·공백 그대로 비교)으로 여러 번 완주하면 가장 빠른 기록 하나만 쓴다. 다른 계정의 같은 팀명은 서로 다른 팀이다.
 - 정렬: finishTimeMs 오름차순 → 서버 수신 시각(recordedAt) 오름차순. 같은 시간이면 먼저 서버에 도착한 기록이 앞이다. rank는 1부터 빈틈없이 매긴다. 기간은 전체 기간만 제공한다.
 - `limit` 기본 10, 1~100. `eventId`는 Unity가 만든 경기 로그 UUID라서 결과 화면에서 방금 끝난 경기를 강조할 때 쓴다. 경기 로그 업로드가 끝나기 전에는 방금 경기가 목록에 없을 수 있다.
 - 오류: mapId·limit 누락/숫자 아님 400 MALFORMED_REQUEST, mapId 형식·limit 범위 422 VALIDATION_FAILED, 없거나 비활성 맵 404 RESOURCE_NOT_FOUND, IP당 분당 `RANKING_REQUESTS_PER_MINUTE`(기본 600) 초과 429 RATE_LIMITED + Retry-After.
-- 경기 로그는 클라이언트 보고값이다. 서버가 실제 플레이를 증명하지 않으므로 보상·경쟁 기록의 근거로 쓰지 않는다. 팀명은 경기 시작 때 입력한 값이 그대로 공개된다.
+- 경기 로그는 클라이언트 보고값이다. 서버가 실제 플레이를 증명하지 않으므로 보상·경쟁 기록의 근거로 쓰지 않는다. 팀명은 경기 시작 때 입력한 값 또는 승인된 표시명 보정값으로 공개된다.
 
 ## 종료한 API와 DB 이관
 
