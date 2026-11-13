@@ -545,8 +545,10 @@ namespace Noddsay.Motion
             if (m_Tracker == null) return;
             var allow = m_Tracker.Owners.AllowCandidate;
             var has = m_Tracker.Owners.HasRequest;
+            var up = m_Tracker.ArmsUp;
             Array.Clear(allow, 0, allow.Length);
             Array.Clear(has, 0, has.Length);
+            Array.Clear(up, 0, up.Length);
             foreach (var r in m_OpenReq.Values)
                 for (var slot = 1; slot <= 4; slot++)
                     if (r.playerSlot == slot || (r.playerSlot == 0 && MotionBrain.TeamOfSlot(slot) == (int)r.team))
@@ -554,6 +556,7 @@ namespace Noddsay.Motion
                         var tile = MotionBrain.TileOfSlot(slot);
                         has[tile] = true;
                         if (Array.IndexOf(r.motionCodes, MotionCode.CircleO) >= 0) allow[tile] = true;
+                        if (PoseTracker4.WantsArmsUp(r.motionCodes)) up[tile] = true; // O 요청: 몸통 밴드 밖 지우기
                     }
         }
 

@@ -84,6 +84,7 @@ public static class BlazeUtils
     static int s_affineMatrix = Shader.PropertyToID("affineMatrix");
     static int s_maskRect = Shader.PropertyToID("maskRect");
     static int s_cutRows = Shader.PropertyToID("cutRows");
+    static int s_keepX0 = Shader.PropertyToID("keepX0"), s_keepX1 = Shader.PropertyToID("keepX1");
 
     static int IDivC(int v, int div)
     {
@@ -96,7 +97,10 @@ public static class BlazeUtils
     public static void SampleImageAffine(Texture srcTexture, Tensor<float> dstTensor, float2x3 M, float4 mask) => SampleImageAffine(srcTexture, dstTensor, M, mask, 0);
 
     // cutRows = 출력 그림의 위 몇 줄을 0으로 지울지(0 = 안 지움)
-    public static void SampleImageAffine(Texture srcTexture, Tensor<float> dstTensor, float2x3 M, float4 mask, int cutRows)
+    public static void SampleImageAffine(Texture srcTexture, Tensor<float> dstTensor, float2x3 M, float4 mask, int cutRows) => SampleImageAffine(srcTexture, dstTensor, M, mask, cutRows, 0, 0);
+
+    // keepX0 < keepX1이면 출력 그림의 그 가로 열만 남기고 밖은 0으로(손 드는 동작 중 바로 뒤 사람의 내린 팔 지우기)
+    public static void SampleImageAffine(Texture srcTexture, Tensor<float> dstTensor, float2x3 M, float4 mask, int cutRows, int keepX0, int keepX1)
     {
         var tensorData = ComputeTensorData.Pin(dstTensor, false);
 
@@ -111,6 +115,8 @@ public static class BlazeUtils
 
         s_ImageTransformShader.SetVector(s_maskRect, new Vector4(mask.x, mask.y, mask.z, mask.w));
         s_ImageTransformShader.SetInt(s_cutRows, cutRows);
+        s_ImageTransformShader.SetInt(s_keepX0, keepX0);
+        s_ImageTransformShader.SetInt(s_keepX1, keepX1);
         s_ImageTransformShader.SetMatrix(s_affineMatrix, new Matrix4x4(new Vector4(M[0][0], M[0][1]), new Vector4(M[1][0], M[1][1]), new Vector4(M[2][0], M[2][1]), Vector4.zero));
 
         s_ImageTransformShader.Dispatch(s_ImageSample, IDivC(dstTensor.shape[1], 8), IDivC(dstTensor.shape[1], 8), 1);
