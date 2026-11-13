@@ -50,6 +50,9 @@
 - `Settings/UI/MotionGuideAnimations/`: 15개 `MotionGuideAnimationClip`과 원본 매핑 `manifest.json`.
 - `Art/UI/Nodleihi/MotionGuides/Loops/`: 투명 아틀라스 75장. 각 시범은 72프레임, 12fps, 6초 반복이다.
 - 카탈로그의 `animations` 배열이 입력 코드와 시범을 연결한다. 악어 박수와 숙이기는 각각 두 시범을 이어 재생한다.
+- 악어 박수의 기존 두 클립(`02-croc-open`, `03-croc-close`)은 팔꿈치를 편 측면 동작으로 교체했다.
+  각각 6초 동안 세 번 박수 치는 동일한 반복이며, 기존 GUID와 15개 시범 연결을 유지한다.
+  튜토리얼은 첫 클립 하나를 원래 속도로 재생한다. 원본과 재생성 스크립트는 `SourceArt/CrocodileMotion/`에 있다.
 - `MotionGuideSpritePlayer`는 `RawImage` UV를 바꿔 재생한다. 매 프레임 텍스처를 생성하거나 영상을 디코딩하지 않는다.
   아틀라스는 CPU 읽기 복사·밉맵 없이 압축 임포트하며, 그림 비율을 유지한다.
 - 시범 자세부터 시작하고 준비·동작을 반복한다. 동일 요청의 상태 갱신은 재생 시계를 초기화하지 않는다.
@@ -57,6 +60,8 @@
 - 독수리(`09-eagle`)는 차렷부터 시작(`startFrame: 0`)해 팔을 들고, 손목을 바깥으로 꺾은 자세를 유지한 뒤
   팔을 내리는 6초 동작을 반복한다. 팔꿈치뿐 아니라 손목 각도가 보이도록 승인된 프레임으로 교체했다.
 - `MotionGuide.asset`의 `spriteOpacity`와 기존 전체 `opacity`로 투명도를 조절한다.
+- 공통 `MotionGuideOpacity` 재질은 원본 색을 유지하며 이미지에 들어 있는 알파를 1.1배 보정한다(몸통 약 86% → 94%).
+  전체 `opacity`는 1, 벡터 대체 그림의 `figureOpacity`는 0.8이다. 짝 동작의 전용 재질은 그대로 사용한다.
   애니메이션 참조가 없는 항목은 기존 벡터 시범으로 표시한다.
 - `noddsay > UI > Apply Animated Motion Guides`는 해당 아틀라스 설정·클립·공통 위젯만 갱신한다.
   전체 `SandboxBuilder`를 실행할 필요가 없다.

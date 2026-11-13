@@ -19,10 +19,21 @@ namespace Noddsay.Nodleihi.UI
         public int CurrentFrame => shownFrame;
         public double StartedAt => started;
 
-        private void Awake() { if (!image) image = GetComponent<RawImage>(); aspect = GetComponent<AspectRatioFitter>(); image.raycastTarget = false; }
-        public bool Play(MotionGuideAnimationClip[] sequence, Color tint, float speed = 1)
+        private void Awake()
+        {
+            PrepareImage();
+            aspect = GetComponent<AspectRatioFitter>(); image.raycastTarget = false;
+        }
+        private void PrepareImage()
         {
             if (!image) image = GetComponent<RawImage>();
+            // Lift the baked atlas alpha slightly while retaining the original colours and soft edges.
+            if (image.material == image.defaultMaterial)
+                image.material = Resources.Load<Material>("Nodleihi/MotionGuideOpacity");
+        }
+        public bool Play(MotionGuideAnimationClip[] sequence, Color tint, float speed = 1)
+        {
+            PrepareImage();
             playbackSpeed = Mathf.Max(.01f, speed);
             if (sequence == null || sequence.Length == 0) { Stop(); return false; }
             if (!ReferenceEquals(clips, sequence))
