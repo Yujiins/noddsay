@@ -7,7 +7,7 @@
 - Title/Result에는 이 BGM을 정지한다. 랜딩영상 자체오디오는 변경하지 않는다.
 - Pickup: ItemPickupBox 실제획득 성공시. 룰렛확정까지 기다리지 않는다.
 - Boost: RiverBoostPad 발동성공시1회.
-- Stun: 통나무 기절 또는 아이템 기절적용성공시. 벽충격에는 재생하지 않는다.
+- Stun: 통나무 충돌(S15P31A206-283부터 기절은 없고 충돌 알림으로만 재생) 또는 아이템 기절적용성공시. 벽충격에는 재생하지 않는다.
 - Finish: RaceSession 팀별 최초완주기록시1회, 강/사막공통.
 - Waterfall: 강보트가 물위에서 공중하강할때루프, 마지막낙하팀착수/리셋/비활성시종료.
 - Click: 기존 Unity UI Button onClick에 중복없이연결, 새로생성된버튼도재검색. 기존 AudioListener.volume음소거설정을그대로따른다.

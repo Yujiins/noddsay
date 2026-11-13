@@ -1,6 +1,8 @@
 // 카메라 판정 → 게임 신호(IMotionSource, 모션 규격 v0.1)(UnityEngine 없이 — 녹화 장면을 넣어 Unity 밖에서도 시험한다).
 // 장면 하나마다 Process를 부르면 그 장면에서 생긴 이벤트를 바로(같은 스레드에서) 낸다. 요청 · 판 · 자리 규칙은 팀 ManualMotionSource와 같게 맞췄다:
 //   · 자리 상태: 사람이 잡히면 Tracked, 아니면 Lost(바뀔 때만 TrackingChanged). 놓치면 그 자리 젓기를 None으로 내리고 젓기 판정도 처음부터.
+//     잡혀 있던 자리는 k_LostAfterMs(0.5초) 넘게 안 잡혀야 Lost로 알린다 — 자리 주인 검사가 숙이는 순간 1~2장면을 보류 · 거절하면 Lost가 0.1초씩 깜빡였고,
+//     게임은 팀원 한 명이라도 Lost면 두 사람 숙이기 요청을 바로 취소해 실패 164개 중 약 100개가 이렇게 취소됐다(11-13 실제 게임 로그). 그 사이 판정기에는 장면이 안 들어간다.
 //     뒷사람(카메라에서 4.7m쯤 밖이거나 다른 플레이어의 절반도 안 되게 작음) · 서 있지 않은 사람(카메라 앞에 앉은 사람)은 Lost, 엉덩이가 화면 밖인 채로 5초 넘으면 OutOfArea로 보고 판정하지 않는다(SeatGate).
 //   · 노 젓기: RowStateChanged(Forward · Backward · None)만 낸다(스트로크 한 번씩 세기는 아직 — 게임 HeldRowRepeater가 상태를 스트로크로 바꾼다).
 //     판이 Start이고, 잡혀 있고, 그 자리를 대상으로 한 요청이 없을 때만 젓기를 알린다.
@@ -19,6 +21,7 @@ namespace Noddsay.Motion
     public sealed class CameraMotionCore : IMotionSource, ITeamEscapeSource, ITeamMotionSource
     {
         const double k_GraceMs = 500; // 규격 6항: windowMs에 여유 0.5초
+        const double k_LostAfterMs = 500; // 잡혀 있던 자리를 Lost로 알리기까지 안 잡힌 시간(순간 끊김 유예)
 
         sealed class Pending
         {
@@ -44,6 +47,7 @@ namespace Noddsay.Motion
         readonly SeatPose m_Empty = new();
         readonly Func<double> m_Clock; // 요청 받은 시각(ms, 장면 시각과 같은 시계: Time.realtimeSinceStartupAsDouble * 1000)
         readonly TrackingState[] m_Tracking = { TrackingState.Lost, TrackingState.Lost, TrackingState.Lost, TrackingState.Lost };
+        readonly double[] m_SeenAt = { double.MinValue, double.MinValue, double.MinValue, double.MinValue }; // 자리별 마지막으로 사람이 잡힌 장면 시각
         readonly RowState[] m_Rows = new RowState[4];
         readonly Dictionary<int, Pending> m_Requests = new();
         readonly Queue<double> m_Recent = new();
@@ -147,8 +151,12 @@ namespace Noddsay.Motion
             // 자리 상태
             for (var slot = 1; slot <= 4; slot++)
             {
-                var state = m_Brain.Present(slot) ? TrackingState.Tracked
+                var present = m_Brain.Present(slot);
+                if (present) m_SeenAt[slot - 1] = capturedAtMs;
+                var state = present ? TrackingState.Tracked
                     : m_Gate.Verdict[MotionBrain.TileOfSlot(slot)] == SeatVerdict.TooClose ? TrackingState.OutOfArea : TrackingState.Lost;
+                // 순간 끊김 유예: 잡혀 있던 자리가 0.5초 안에 다시 잡힐 수 있으면 Tracked 그대로(게임이 요청을 취소하거나 젓기를 내리지 않게)
+                if (!present && m_Tracking[slot - 1] == TrackingState.Tracked && capturedAtMs - m_SeenAt[slot - 1] < k_LostAfterMs) continue;
                 if (m_Tracking[slot - 1] == state) continue;
                 m_Tracking[slot - 1] = state;
                 if (state != TrackingState.Tracked)
