@@ -1,6 +1,6 @@
 # 수면 부스터 가로 배치 (S15P31A206-152)
 
-`Stage01_River`(구 TropicalRiverSandbox)에는 사용자가 놓은 위치를 기준으로 7개 영역, 16칸을 배치한다. 영역별 칸 수와 방향(왼쪽부터, Y 정방향 초록·R 역방향 빨강. 문자 Y는 예전 노랑 표기를 그대로 쓴다)은 루트 순서대로 **RYYR / Y / Y / Y / RYY / YYR / YYR**이며 역방향은 5칸이다. 가운데 칸은 모두 정방향(초록)이다(중앙 역방향 칸은 중앙선 주행 시 밀려났다 재진입하는 루프를 만든다). S15P31A206-144에서 칸 확대·좌우 간격 확대와 함께 7칸 행을 4칸으로, 급류의 4칸 행을 3칸으로 줄이고 역방향을 9칸에서 5칸으로 줄였다(플레이 조정값, 확정 기획값 아님). 각 칸의 색과 효과는 고정이다.
+`Stage01_River`(구 TropicalRiverSandbox)에는 사용자가 놓은 위치를 기준으로 7개 영역, 16칸을 배치한다. 영역별 칸 수와 방향(왼쪽부터, Y 정방향 초록·R 역방향 빨강. 문자 Y는 예전 노랑 표기를 그대로 쓴다)은 루트 순서대로 **RYYY / Y / Y / Y / RYY / YYR / YYR**이며 역방향은 4칸이다. 가운데 칸은 모두 정방향(초록)이다(중앙 역방향 칸은 중앙선 주행 시 밀려났다 재진입하는 루프를 만든다). S15P31A206-144에서 칸 확대·좌우 간격 확대와 함께 7칸 행을 4칸으로, 급류의 4칸 행을 3칸으로 줄이고 역방향을 9칸에서 5칸으로 줄였다(플레이 조정값, 확정 기획값 아님). S15P31A206-277에서 악어 뒤 첫 줄(BoostArea_01)의 오른쪽 끝 칸을 정방향으로 바꿔 RYYR → RYYY, 역방향 5칸 → 4칸이 됐다. 각 칸의 색과 효과는 고정이다.
 
 - 각 칸은 4.0m × 4.0m 정사각형이며(이전 3.2m), 같은 행의 칸 사이는 1.2m다(이전 0.35m). 전체 폭은 3열 14.4m, 4열 19.6m다. 급류(강폭 17m)에는 3열까지, 섬 회전(26m)에는 4열까지 들어간다.
 - 행의 피벗은 전체 배열의 중앙이다. 3열의 로컬 X는 -5.2 / 0 / 5.2m, 4열은 -7.8 / -2.6 / 2.6 / 7.8m다. 자식 이름은 `Lane_01_Yellow_Forward`, `Lane_02_Red_Reverse`처럼 통일한다.
@@ -22,7 +22,7 @@
    - `RiverBoostRow_3_RYR.prefab`: 빨노빨
    - `RiverBoostRow_3_YRY.prefab`: 노빨노
 3. 행 루트의 **Fit to River Surface and Route**는 메시의 모든 정점을 코스 수면 위 0.06m에 맞추고 강둑 간격 0.2m를 검사한다. 기본 강 수면 메시의 높이 오프셋은 0.03m이므로 실제 수면 메시와는 약 0.03m 차이다. **Centre and Space Lanes**는 간격·이름·중앙 기준 좌표를 정리한다. 크기·간격·높이·허용 오차는 공유 설정 에셋에서 조정한다.
-3-1. 행 루트의 `Lane Pattern`(예: `YRY`)에 칸마다 Y/R을 적으면 칸 수와 방향이 그 패턴으로 바뀐다. 비워 두면 기존처럼 `Starts With Red`부터 번갈아 배치한다. 정리·재정렬 도구는 저장된 패턴을 유지하므로 다시 실행해도 교대 배치로 돌아가지 않는다. 배치 실행: `-executeMethod Noddsay.Editor.RiverBoostSetup.ApplyLanePatternsBatch -boostPatterns BoostArea_01=RYYR;BoostArea_05=RYY`.
+3-1. 행 루트의 `Lane Pattern`(예: `YRY`)에 칸마다 Y/R을 적으면 칸 수와 방향이 그 패턴으로 바뀐다. 비워 두면 기존처럼 `Starts With Red`부터 번갈아 배치한다. 정리·재정렬 도구는 저장된 패턴을 유지하므로 다시 실행해도 교대 배치로 돌아가지 않는다. 배치 실행: `-executeMethod Noddsay.Editor.RiverBoostSetup.ApplyLanePatternsBatch -boostPatterns BoostArea_01=RYYY;BoostArea_05=RYY`.
 4. `Normalize Existing Rows (Keep Placement)`는 가까운 같은 단면의 행을 합치고 루트·강폭에 맞춘다. 단일 타일은 한 칸을 유지한다. 강둑을 침범하는 경우 설정에 허용된 범위 안에서 최소한으로 위치를 보정하며, 규격을 맞출 수 없으면 적용 전에 오류를 알린다. `Place Side-by-Side River Boosts`는 이 정리를 수행하고 씬을 저장한다.
 5. 개별 정사각형 칸 원본은 기존 참조 호환을 위해 `AlternatingRiverBoost.prefab` 경로를 유지한다.
 
