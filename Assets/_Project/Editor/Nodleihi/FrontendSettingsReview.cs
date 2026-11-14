@@ -166,11 +166,10 @@ namespace Noddsay.Nodleihi.Editor
                         var launcher = (RectTransform)flow.frontendSettings.launcher.transform;
                         Assert(Mathf.Approximately(launcher.rect.width, launcher.rect.height), "race gear keeps the circular button layout");
                         var progress = flow.frontendSettings.raceProgress;
-                        Assert(progress == flow.Find<RectTransform>(NodleihiPage.Race, "Progress"), "gear is bound to the race progress bar");
-                        Vector3 gearOrigin = progress.InverseTransformPoint(launcher.position);
-                        Assert(Mathf.Abs(gearOrigin.x - progress.rect.xMax - settings.layoutSettings.raceProgressGap) < .1f
-                            && Mathf.Abs(gearOrigin.y - progress.rect.center.y) < .1f,
-                            "gear sits immediately to the right of the progress bar");
+                        Assert(launcher.anchorMin == Vector2.one && launcher.anchorMax == Vector2.one
+                            && launcher.pivot == Vector2.one && launcher.anchoredPosition == -settings.layoutSettings.menuInset
+                            && (launcher.position - preparationGearPosition).sqrMagnitude < .01f,
+                            "race settings stays at the same top-right position as the menu and preparation");
                         foreach (var view in flow.pages[(int)NodleihiPage.Race].GetComponentsInChildren<RaceComboView>())
                             Assert(!view.caption.gameObject.activeSelf && !view.transform.Find("CaptionPlate").gameObject.activeSelf
                                 && view.valueLabel.text == "SYNC", "SYNC replaces the counter without a caption panel");
@@ -190,9 +189,8 @@ namespace Noddsay.Nodleihi.Editor
                         var gear = (RectTransform)flow.frontendSettings.launcher.transform;
                         var rankCorners = new Vector3[4]; var gearCorners = new Vector3[4];
                         rank.GetWorldCorners(rankCorners); gear.GetWorldCorners(gearCorners);
-                        Assert(rank.gameObject.activeInHierarchy && rankCorners[0].x > gearCorners[2].x
-                            && Mathf.Approximately(rank.anchoredPosition.x, -20),
-                            "right rank aligns to the viewport edge, clear of the progress-bar gear");
+                        Assert(rank.gameObject.activeInHierarchy && rankCorners[2].x < gearCorners[0].x,
+                            "right rank leaves room for the fixed top-right settings button");
                         Capture("race-gear"); Next(); break;
                     case 9:
                         openedRace = flow.Race; openedAt = openedRace.Elapsed;

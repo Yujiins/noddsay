@@ -55,16 +55,18 @@ namespace Noddsay.Nodleihi.UI
         {
             if (!launcher || !layoutSettings) return;
             var rect = (RectTransform)launcher.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+            rect.anchoredPosition = -layoutSettings.menuInset;
+            // Keep the shared launcher at the title-screen position; reserve space in the race HUD for it.
             if (racePage && raceProgress)
             {
-                rect.anchorMin = rect.anchorMax = new Vector2(0, 1);
-                rect.pivot = new Vector2(0, .5f);
-                rect.position = raceProgress.TransformPoint(new Vector3(raceProgress.rect.xMax + layoutSettings.raceProgressGap, raceProgress.rect.center.y, 0));
-            }
-            else
-            {
-                rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
-                rect.anchoredPosition = -layoutSettings.menuInset;
+                var rank = raceProgress.parent.Find("Rank1") as RectTransform;
+                if (rank)
+                {
+                    rank.anchorMin = rank.anchorMax = rank.pivot = Vector2.one;
+                    rank.anchoredPosition = new Vector2(-layoutSettings.menuInset.x - rect.rect.width - layoutSettings.raceProgressGap,
+                        rank.anchoredPosition.y);
+                }
             }
         }
         public void Open()
