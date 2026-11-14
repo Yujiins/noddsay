@@ -182,7 +182,7 @@ namespace Noddsay.Nodleihi.Editor
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
                         Click(NodleihiPage.Tutorial, "Next");
                         tutorial++;
-                        if (tutorial < 4) { step = 2; entered = EditorApplication.timeSinceStartup; }
+                        if (tutorial < NodleihiFlow.MotionCodes.Length) { step = 2; entered = EditorApplication.timeSinceStartup; }
                         else Next();
                         break;
                     case 4:

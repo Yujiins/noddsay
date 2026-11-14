@@ -215,7 +215,7 @@ namespace Noddsay.Nodleihi.Editor
                     case 4:
                         Require(flow.tutorialPresentation.next.interactable, "tutorial step " + tutorialStep + " advances without player validation");
                         Click(NodleihiPage.Tutorial, "Next"); tutorialStep++;
-                        state = tutorialStep < 4 ? 3 : 5; stateAt = now; break;
+                        state = tutorialStep < NodleihiFlow.MotionCodes.Length ? 3 : 5; stateAt = now; break;
                     case 5:
                         if (flow.Current != NodleihiPage.Camera || !flow.StageReady) return;
                         Require(Stage != null && Stage.IsComplete, "stage root with boats, cameras and input rig connected");

@@ -251,11 +251,20 @@ namespace Noddsay.Nodleihi
         }
 
         // ---------------------------------------------------------------- tutorial
+        private CameraMotionSource tutorialObserver;
+        private void CloseTutorialObserver()
+        {
+            if (!tutorialObserver) return;
+            tutorialObserver.gameObject.SetActive(false); // Ends the cue and releases the camera before the stage opens it.
+            Destroy(tutorialObserver.gameObject);
+            tutorialObserver = null;
+        }
+
         private void EnterTutorial()
         {
             Array.Clear(ready, 0, ready.Length); CancelPageRequests();
             int s = Session.tutorialStep;
-            bool sphinx = s == MotionNames.Length - 1 && SelectedStage && SelectedStage.sphinxQuiz;
+            bool sphinx = s == EncounterTutorialStep && SelectedStage && SelectedStage.sphinxQuiz;
             Set(NodleihiPage.Tutorial, "StepBadge/Step", (s + 1) + " / " + MotionNames.Length);
             Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", sphinx ? SphinxMotionHint : MotionHints[s]);
             Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + (sphinx ? SphinxMotionName : MotionNames[s]));
@@ -263,6 +272,20 @@ namespace Noddsay.Nodleihi
             for (int step = 0; step < MotionNames.Length; step++)
                 Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s && !sphinx);
             Find<RectTransform>(NodleihiPage.Tutorial, SphinxStepName).gameObject.SetActive(sphinx);
+            var rowing = TryFind<TutorialRowingSequence>(NodleihiPage.Tutorial, "TutorialStep" + s);
+            if (rowing)
+            {
+                if (DesiredInputMode == MotionInputMode.Camera)
+                {
+                    var config = tutorialPresentation.settings;
+                    if (!tutorialObserver) tutorialObserver = CameraMotionSource.CreateTutorialObserver(transform,
+                        config.poseDetector, config.poseLandmarker, config.anchorsCsv);
+                    tutorialObserver.BeginTutorialCue(rowing.backward);
+                }
+                tutorialPresentation.ShowStep(s, rowing);
+                return;
+            }
+            CloseTutorialObserver();
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
             bool animated = demo.transform.parent.GetComponentInChildren<TutorialMotionGuidePlayer>(true);

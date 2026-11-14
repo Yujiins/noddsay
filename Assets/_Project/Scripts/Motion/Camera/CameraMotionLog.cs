@@ -35,6 +35,7 @@ namespace Noddsay.Motion
         readonly StringBuilder m_Sb = new();
         StreamWriter m_Dev, m_Race;
         double m_RaceStart;
+        string m_RowingCue;
 
         public string Path { get; }            // 개발용 파일(에디터 · 개발 빌드), 없으면 null
         public string RacePath { get; private set; } // 지금 쓰는 경기용 파일, 없으면 null
@@ -70,6 +71,45 @@ namespace Noddsay.Motion
                 }
             }
             return new CameraMotionLog(null);
+        }
+
+        // Tutorial traces have their own local files and clock. Never open a race upload for them.
+        public static CameraMotionLog OpenTutorial(string directory = null)
+        {
+            try
+            {
+                var root = Application.isEditor
+                    ? System.IO.Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, "Logs", "camera")
+                    : System.IO.Path.Combine(Application.persistentDataPath, "camera-logs");
+                var dir = Directory.CreateDirectory(directory ?? System.IO.Path.Combine(root, "tutorial"));
+                var files = dir.GetFiles("rowing-*.csv");
+                Array.Sort(files, (a, b) => string.CompareOrdinal(b.Name, a.Name));
+                for (int i = 4; i < files.Length; i++)
+                    try { files[i].Delete(); } catch (IOException) { }
+                return new CameraMotionLog(System.IO.Path.Combine(dir.FullName,
+                    $"rowing-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.csv"));
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("CameraMotionLog: 튜토리얼 기록을 열 수 없어요 " + e.Message);
+                return new CameraMotionLog(null);
+            }
+        }
+
+        public void BeginRowingCue(bool backward)
+        {
+            EndRowingCue();
+            m_RowingCue = backward ? "backward" : "forward";
+            Event("RREQ", m_RowingCue + ",3");
+            Flush();
+        }
+
+        public void EndRowingCue()
+        {
+            if (m_RowingCue == null) return;
+            Event("RREQEND", m_RowingCue + ",3");
+            m_RowingCue = null;
+            Flush();
         }
 
         double Seconds => m_Clock.Elapsed.TotalSeconds;
@@ -182,6 +222,7 @@ namespace Noddsay.Motion
 
         public void Dispose()
         {
+            EndRowingCue();
             EndRace();
             try { m_Dev?.Flush(); m_Dev?.Dispose(); } catch (Exception) { }
             m_Dev = null;

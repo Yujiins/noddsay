@@ -6,8 +6,12 @@ namespace Noddsay.Nodleihi.UI
     public sealed class TutorialPresentationSettings : ScriptableObject
     {
         [Header("Playback")]
-        [Range(3, 5)] public float secondsPerStep = 5;
+        [Range(3, 6)] public float secondsPerStep = 6;
         public Vector2Int videoResolution = new Vector2Int(1280, 720);
+
+        [Header("Rowing tutorial joint log")]
+        public Unity.InferenceEngine.ModelAsset poseDetector, poseLandmarker;
+        public TextAsset anchorsCsv;
 
         [Header("Authoring layout")]
         public Vector2 panelSize = new Vector2(1080, 492);

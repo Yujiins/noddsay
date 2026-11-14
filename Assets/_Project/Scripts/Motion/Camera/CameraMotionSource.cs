@@ -355,6 +355,23 @@ namespace Noddsay.Motion
             Core.SetRound(state);
         }
         public string LogPath => m_Log?.Path; // 개발용 인식 기록 파일(에디터 · 개발 빌드), 없으면 null
+        bool m_TutorialOnly;
+
+        public static CameraMotionSource CreateTutorialObserver(Transform parent, ModelAsset detector, ModelAsset landmarks, TextAsset anchors)
+        {
+            var go = new GameObject("Tutorial joint log");
+            go.SetActive(false);
+            go.transform.SetParent(parent, false);
+            var source = go.AddComponent<CameraMotionSource>();
+            source.m_TutorialOnly = true;
+            source.poseDetector = detector;
+            source.poseLandmarker = landmarks;
+            source.anchorsCsv = anchors;
+            go.SetActive(true);
+            return source;
+        }
+
+        public void BeginTutorialCue(bool backward) => m_Log?.BeginRowingCue(backward);
         public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
 
         // ---- IMotionPreviewSource: 인식에 쓰는 같은 웹캠 그림(원본, 거울 아님) ----
@@ -411,6 +428,14 @@ namespace Noddsay.Motion
             m_Error = null;
             try
             {
+                if (m_TutorialOnly)
+                {
+                    m_Log = CameraMotionLog.OpenTutorial();
+                    if (!m_Log.Writing) return;
+                    m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+                    OpenCameraWhenAllowed();
+                    return;
+                }
                 if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
                     throw new InvalidOperationException("모델 · anchors.csv · rowing-model.json 참조가 비었어요");
                 _ = Core;
@@ -440,7 +465,8 @@ namespace Noddsay.Motion
             catch (Exception e)
             {
                 m_Error = e.Message;
-                UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message);
+                if (m_TutorialOnly) UnityEngine.Debug.LogWarning("튜토리얼 관절 입력 없음: " + e.Message);
+                else UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message);
             }
         }
 
@@ -577,6 +603,7 @@ namespace Noddsay.Motion
             m_PerfMaxMs = Math.Max(m_PerfMaxMs, sw.Elapsed.TotalMilliseconds);
             var ar = m_Cam.height / (double)m_Cam.width;
             if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
+            if (m_TutorialOnly) return; // No gesture judgement, game input, images or race statistics.
             if (m_Shadows.Count > 0) // 그림자 먼저: 실제 판정에 대한 게임 반응(다음 요청 등)이 그림자의 이번 장면에 섞이지 않게
             {
                 var nowMs = Now();

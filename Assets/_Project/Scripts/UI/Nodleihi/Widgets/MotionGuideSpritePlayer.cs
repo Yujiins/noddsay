@@ -59,17 +59,21 @@ namespace Noddsay.Nodleihi.UI
                 if (!clip) continue;
                 if (elapsed >= clip.Duration) { elapsed -= clip.Duration; continue; }
                 int frame = ((int)(elapsed * clip.framesPerSecond) + clip.startFrame) % clip.frameCount;
-                if (shownClip == clip && shownFrame == frame) return;
-                if (!clip.TryGetFrame(frame, out var texture, out var uv)) { image.enabled = false; return; }
-                if (shownClip != clip)
-                {
-                    if (!aspect) aspect = GetComponent<AspectRatioFitter>();
-                    if (aspect) aspect.aspectRatio = clip.AspectRatio;
-                }
-                shownClip = clip; shownFrame = frame;
-                image.texture = texture; image.uvRect = uv; image.enabled = true;
+                ShowFrame(clip, frame);
                 return;
             }
+        }
+        public void ShowFrame(MotionGuideAnimationClip clip, int frame)
+        {
+            if (shownClip == clip && shownFrame == frame) return;
+            if (!clip.TryGetFrame(frame, out var texture, out var uv)) { image.enabled = false; return; }
+            if (shownClip != clip)
+            {
+                if (!aspect) aspect = GetComponent<AspectRatioFitter>();
+                if (aspect) aspect.aspectRatio = clip.AspectRatio;
+            }
+            shownClip = clip; shownFrame = frame;
+            image.texture = texture; image.uvRect = uv; image.enabled = true;
         }
         public void Stop()
         {
