@@ -66,7 +66,6 @@ namespace Noddsay.Gameplay
         private float logBounce = 0.45f;
         [SerializeField, Min(0f), Tooltip("An upright log hit pushes the boat back at least this fast (never faster than it arrived).")]
         private float logReboundMinimumSpeed = 1.5f;
-        [SerializeField, Min(0f)] private float logHitStunSeconds = 0.9f;
         [SerializeField, Tooltip("Trigger volume for the seated rowers' heads, relative to the hull.")]
         private Vector3 rowerHeadCenter = new Vector3(0f, 1.6f, -0.65f);
         [SerializeField] private Vector3 rowerHeadSize = new Vector3(2.4f, 0.8f, 1.4f);
@@ -237,6 +236,24 @@ namespace Noddsay.Gameplay
         public float RightStrokeLift => StrokeLift(rightOarPose);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
+        /// <summary>How far the hull coasts in <paramref name="seconds"/> with nobody rowing, starting at <paramref name="speed"/> and never
+        /// slower than <paramref name="floorSpeed"/>: the forward water drag and resting deceleration of FixedUpdate, without current or boosts.</summary>
+        public float CoastDistance(float speed, float seconds, float floorSpeed)
+        {
+            if (seconds <= 0f) return 0f;
+            floorSpeed = Mathf.Max(0f, floorSpeed);
+            if (speed <= floorSpeed) return floorSpeed * seconds;
+            float k = forwardDrag, c = restingDeceleration;
+            if (k > 1e-4f)
+            {
+                // dv/dt = -k v - c  →  v(t) = (v0 + c/k) e^(-kt) - c/k
+                float a = speed + c / k, b = floorSpeed + c / k;
+                float t = b > 0f ? Mathf.Min(seconds, Mathf.Log(a / b) / k) : seconds;
+                return a / k * (1f - Mathf.Exp(-k * t)) - c / k * t + floorSpeed * (seconds - t);
+            }
+            float u = c > 0f ? Mathf.Min(seconds, (speed - floorSpeed) / c) : seconds;
+            return speed * u - .5f * c * u * u + floorSpeed * (seconds - u);
+        }
         /// <summary>No strokes right now: an impact or item stun, the emergency-escape hold, a crocodile hold, or a course motor that does not let the crew row.</summary>
         public bool IsStunned => IsDazed || IsEscapeHeld || IsCrocodileHeld || (CourseMotor != null && !CourseMotor.CanRow);
         /// <summary>
@@ -570,21 +587,26 @@ namespace Noddsay.Gameplay
         /// Called by a log trigger touching the rowers' heads. Ducked rowers pass underneath; upright
         /// ones are knocked back the way they came, like hitting a wall, so the boat cannot get past
         /// a log without ducking. The log lies across the river, so its forward axis is the course.
+        /// No stun (S15P31A206-283, like walls since S15P31A206-255): in 20 camera races 58% of the rowers still upright at the hit
+        /// bowed within 1.5 s after it, and the 0.9 s stun ended their Bow requests, so the crew could not duck until it wore off.
         /// </summary>
         public bool StrikeLowObstacle(LowLogObstacle log)
         {
             // A flight on wings passes over the log like over every other obstacle.
-            if (!Application.isPlaying || HasFinished || IsDucking || IsWingsGranted || Time.time < obstacleImmunityUntil) return false;
+            if (!Application.isPlaying || HasFinished || IsDucking || IsWingsGranted) return false;
             body = Body;
-            obstacleImmunityUntil = Time.time + 1.5f;
-            stunnedUntil = Time.time + logHitStunSeconds;
-            LastLogHitTime = Time.time;
-            GameAudio.Play("Stun");
-            LogHits++;
             Vector3 velocity = body.linearVelocity;
             Vector3 axis = Vector3.ProjectOnPlane(log.transform.forward, Vector3.up).normalized;
             Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
             float through = Vector3.Dot(planar, axis);
+            // The rebound leaves back out through the trigger, so it is spared for a moment; a boat rowed or carried into the log
+            // again is knocked back again (with no stun, rowing straight back in would otherwise pass upright under the log).
+            float side = Mathf.Sign(Vector3.Dot(body.position - log.transform.position, axis));
+            if (Time.time < obstacleImmunityUntil && through * side >= 0f) return false;
+            obstacleImmunityUntil = Time.time + 1.5f;
+            LastLogHitTime = Time.time;
+            GameAudio.Play("Stun");
+            LogHits++;
             Vector3 across = planar - axis * through;
             float rebound = Mathf.Max(Mathf.Abs(through) * logBounce, Mathf.Min(logReboundMinimumSpeed, Mathf.Abs(through)));
             planar = axis * (-Mathf.Sign(through) * rebound) + across * (1f - wallFriction);

@@ -39,6 +39,7 @@
     <Compile Include="DetectionPickerChecks.cs" />
     <Compile Include="SeatOwnerChecks.cs" />
     <Compile Include="MoveRulesChecks.cs" />
+    <Compile Include="CameraTrackingChecks.cs" />
     <Compile Include="Program.cs" />
     <None Include="../../Assets/_Project/Models/Motion/rowing-model.json" Link="rowing-model.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

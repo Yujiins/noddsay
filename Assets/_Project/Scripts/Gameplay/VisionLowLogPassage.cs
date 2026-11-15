@@ -12,14 +12,24 @@ namespace Noddsay.Gameplay
         private const int PlayersPerTeam = VisionPlayerState.PlayerCount / VisionPlayerState.TeamCount;
         [SerializeField] private VisionTeamBoatDriver driver;
         [SerializeField, Min(1)] private float approachDistance = 10;
+        // 숙이기 요청은 통나무에 닿기 leadSeconds 전에 낸다: 요청 동안 노 젓기가 막혀 배가 미끄러지며 느려지는 거리(KeyboardRowingBoat.CoastDistance)
+        // + strikeMargin(통나무 판정 상자 앞면 0.9m + 배 앞쪽)을 approachDistance ~ maximumApproachDistance 안에서 쓴다.
+        // 11-09~13 실제 경기 20판: 요청을 보고 처음 숙이기까지 중앙 1.36초(75% 1.84초, 90% 3.26초)인데 10m 고정으로는 요청부터 부딪힘까지
+        // 중앙 1.23초뿐이라 미리 숙이고 있지 않으면 실패했다(통나무 196개 중 두 사람 다 성공 137개). 3초면 두 사람 다 숙이기가 잡히는 통나무가 약 80%(어림).
+        [SerializeField, Min(0)] private float leadSeconds = 3;
+        [SerializeField, Min(0)] private float strikeMargin = 2.5f;
+        [SerializeField, Min(1)] private float maximumApproachDistance = 30;
         [SerializeField, Min(1)] private float passDistance = 4;
         [SerializeField, Min(0)] private float approachResetMargin = 2;
         [FormerlySerializedAs("currentSpeed"), SerializeField, Min(.1f)] private float approachSpeed = 3;
         [SerializeField, Min(.1f)] private float confirmedSpeed = 7;
         [SerializeField, Min(0)] private float reverseEntryTolerance = .25f;
-        [SerializeField, Min(1)] private float bowWindowSeconds = 4;
+        // 요청은 통나무 약 3초 앞에서 나가므로, 부딪힌 뒤에도 약 3초 더 숙이기를 받는다(통나무 충돌은 기절 없이 튕겨 나오기만 함).
+        [SerializeField, Min(1)] private float bowWindowSeconds = 6;
         [SerializeField, Min(1)] private float maximumPassageSeconds = 8;
         [SerializeField, Min(0)] private float retryDelay = 0.25f;
+        // 숙이기가 다 잡히기 전에 통나무에 부딪히면 이 시간 동안은 앞으로 밀지 않아 배가 튕겨 나가게 둔다(바로 밀면 통나무에 다시 붙어 계속 부딪힘).
+        [SerializeField, Min(0)] private float reboundSeconds = 1.5f;
         private sealed class Passage
         {
             public readonly int TeamIndex;
@@ -27,7 +37,7 @@ namespace Noddsay.Gameplay
             public LowLogObstacle Log;
             public readonly int[] Requests = new int[PlayersPerTeam];
             public readonly bool[] Bowed = new bool[PlayersPerTeam];
-            public float Until, RetryAt;
+            public float Until, RetryAt, Window; // Window = 이번 통나무에 요청을 낸 거리(뒤로 밀려 다시 시도하는 기준)
             public IMotionSource Source;
             public Passage(int teamIndex) => TeamIndex = teamIndex;
         }
@@ -78,7 +88,7 @@ namespace Noddsay.Gameplay
                 {
                     float distance = boat ? TropicalRiverCourse.Project(boat.transform.position).Distance : 0;
                     if (!Ready(team) || boat != p.Boat || Router.Source != p.Source || !boat || boat.IsStunned || boat.HasFinished
-                        || distance > p.Log.RouteDistance + passDistance || distance < p.Log.RouteDistance - approachDistance - approachResetMargin || Time.unscaledTime > p.Until)
+                        || distance > p.Log.RouteDistance + passDistance || distance < p.Log.RouteDistance - Mathf.Max(approachDistance, p.Window) - approachResetMargin || Time.unscaledTime > p.Until)
                     { Clear(p); p.RetryAt = Time.unscaledTime + retryDelay; }
                     continue;
                 }
@@ -87,9 +97,10 @@ namespace Noddsay.Gameplay
                 // A stopped/rebounded boat must be able to retry without rowing while bowed.
                 if (Vector3.Dot(boat.Body.linearVelocity, projection.Tangent) < -reverseEntryTolerance || Vector3.Dot(boat.transform.forward, projection.Tangent) <= 0) continue;
                 float travelled = projection.Distance;
-                var log = NextLog(travelled);
+                float window = ApproachWindow(boat, Vector3.Dot(boat.Body.linearVelocity, projection.Tangent));
+                var log = NextLog(travelled, window);
                 if (!log) continue;
-                p.Boat = boat; p.Log = log; p.Source = Router.Source;
+                p.Boat = boat; p.Log = log; p.Source = Router.Source; p.Window = window;
                 p.Until = Time.unscaledTime + maximumPassageSeconds;
                 for (int side = 0; side < PlayersPerTeam; side++)
                 {
@@ -114,18 +125,23 @@ namespace Noddsay.Gameplay
                 Vector3 direction = Vector3.ProjectOnPlane(projection.Tangent, Vector3.up).normalized;
                 Vector3 velocity = p.Boat.Body.linearVelocity;
                 float ahead = Vector3.Dot(velocity, direction);
-                float speed = Confirmed(p) ? confirmedSpeed : approachSpeed;
+                bool confirmed = Confirmed(p);
+                if (!confirmed && Time.time - p.Boat.LastLogHitTime < reboundSeconds) continue;
+                float speed = confirmed ? confirmedSpeed : approachSpeed;
                 if (ahead < speed) p.Boat.Body.linearVelocity = velocity + direction * (speed - ahead);
             }
         }
-        private LowLogObstacle NextLog(float distance)
+        // 숙이기 요청을 낼 통나무 앞 거리: 노 젓기 없이 leadSeconds 동안 미끄러질 거리(이 스크립트가 approachSpeed 아래로는 안 떨어지게 밀어 줌) + strikeMargin
+        private float ApproachWindow(KeyboardRowingBoat boat, float forwardSpeed) =>
+            Mathf.Clamp(boat.CoastDistance(forwardSpeed, leadSeconds, approachSpeed) + strikeMargin, approachDistance, Mathf.Max(approachDistance, maximumApproachDistance));
+        private LowLogObstacle NextLog(float distance, float window)
         {
             LowLogObstacle nearest = null;
             foreach (var obstacle in LowLogObstacle.Instances)
             {
                 if (obstacle == null) continue;
                 float ahead = obstacle.RouteDistance - distance;
-                if (ahead < -passDistance || ahead > approachDistance) continue;
+                if (ahead < -passDistance || ahead > window) continue;
                 if (nearest == null || obstacle.RouteDistance < nearest.RouteDistance) nearest = obstacle;
             }
             return nearest;
