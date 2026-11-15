@@ -234,7 +234,10 @@ namespace Noddsay.Nodleihi
             if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
-            if (Current == NodleihiPage.Tutorial) { CloseTutorialObserver(); StopTutorialVideo(); }
+            if (Current == NodleihiPage.Tutorial) { CloseTutorialObserver(target == NodleihiPage.Camera); StopTutorialVideo(); }
+            // Leaving match preparation without a race: tutorial rowing logs go up with raceEventId null.
+            if (target != NodleihiPage.Tutorial && target != NodleihiPage.Camera && target != NodleihiPage.Race && target != NodleihiPage.Result)
+                CameraMotionSource.LinkTutorialLogs(null);
             if (Current == NodleihiPage.Result && target != Current) ClearPhotos();
             Current = target; PreviewPage(target);
             bool keepsStage = target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;

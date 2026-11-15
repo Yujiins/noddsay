@@ -17,7 +17,9 @@ namespace Noddsay.Nodleihi.UI
         public void Sample(float elapsed)
         {
             int frames = stroke.frameCount;
-            int tick = Mathf.Clamp(Mathf.FloorToInt(elapsed * stroke.framesPerSecond), 0, StrokesPerDirection * frames - 1);
+            int total = StrokesPerDirection * frames;
+            int tick = Mathf.Max(0, Mathf.FloorToInt(elapsed * stroke.framesPerSecond));
+            tick = elapsed < Duration ? Mathf.Min(tick, total - 1) : tick % total; // a longer camera cue window repeats the demo
             int repetition = tick / frames;
             int frame = tick % frames;
             player.ShowFrame(stroke, backward ? (frames - frame) % frames : frame);

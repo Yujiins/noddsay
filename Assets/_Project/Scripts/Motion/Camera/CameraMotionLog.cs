@@ -35,7 +35,6 @@ namespace Noddsay.Motion
         readonly StringBuilder m_Sb = new();
         StreamWriter m_Dev, m_Race;
         double m_RaceStart;
-        string m_RowingCue;
 
         public string Path { get; }            // 개발용 파일(에디터 · 개발 빌드), 없으면 null
         public string RacePath { get; private set; } // 지금 쓰는 경기용 파일, 없으면 null
@@ -73,7 +72,8 @@ namespace Noddsay.Motion
             return new CameraMotionLog(null);
         }
 
-        // Tutorial traces have their own local files and clock. Never open a race upload for them.
+        // 튜토리얼 노 젓기 지시 기록(S15P31A206-284): 개발용과 같은 형식의 로컬 파일(최근 5개만, 에디터 Logs/camera/tutorial · 빌드 persistentDataPath/camera-logs/tutorial).
+        // 서버로 보낼 사본은 BeginRace(경로, null)로 따로 연다 — #meta는 경기 ID를 안 뒤에 CameraLogUploader가 앞에 붙인다.
         public static CameraMotionLog OpenTutorial(string directory = null)
         {
             try
@@ -96,34 +96,22 @@ namespace Noddsay.Motion
             }
         }
 
-        public void BeginRowingCue(bool backward)
-        {
-            EndRowingCue();
-            m_RowingCue = backward ? "backward" : "forward";
-            Event("RREQ", m_RowingCue + ",3");
-            Flush();
-        }
-
-        public void EndRowingCue()
-        {
-            if (m_RowingCue == null) return;
-            Event("RREQEND", m_RowingCue + ",3");
-            m_RowingCue = null;
-            Flush();
-        }
-
         double Seconds => m_Clock.Elapsed.TotalSeconds;
         static string F3(double v) => v.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
 
         // 경기용 파일을 연다. metaJson: 서버 schema 1 #meta(한 줄 JSON). 못 열면 false(게임은 그대로).
+        // metaJson이 null이면 #meta · 헤더 없이 줄만 쓴다(튜토리얼: 보낼 때 CameraLogUploader가 #meta · 헤더를 앞에 붙임).
         public bool BeginRace(string path, string metaJson)
         {
             EndRace();
             try
             {
                 m_Race = new StreamWriter(path, false, new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
-                m_Race.WriteLine("#meta " + metaJson);
-                m_Race.WriteLine(Header);
+                if (metaJson != null)
+                {
+                    m_Race.WriteLine("#meta " + metaJson);
+                    m_Race.WriteLine(Header);
+                }
                 m_RaceStart = Seconds;
                 RacePath = path;
                 return true;
@@ -222,7 +210,6 @@ namespace Noddsay.Motion
 
         public void Dispose()
         {
-            EndRowingCue();
             EndRace();
             try { m_Dev?.Flush(); m_Dev?.Dispose(); } catch (Exception) { }
             m_Dev = null;

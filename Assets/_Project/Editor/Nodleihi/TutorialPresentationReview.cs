@@ -66,19 +66,30 @@ namespace Noddsay.Nodleihi.Editor
                     path = log.Path;
                     var seats = new SeatPose[4];
                     seats[MotionBrain.TileOfSlot(1)] = new SeatPose { present = true };
-                    log.BeginRowingCue(false);
+                    var cue = new RowingCueTracker((kind, rest) => log.Event(kind, rest));
+                    cue.Begin(RowState.Forward, 0, _ => RowState.None, 8000, 3);
                     log.Input(seats, .5625, 3);
-                    log.BeginRowingCue(true);
+                    cue.Row(1, RowState.Forward, 100); cue.Tick(900); cue.Tick(1700); // held forward: entry + two repeats = 3 strokes
+                    cue.Tick(8000); // window over: the other seats time out
+                    cue.Begin(RowState.Backward, 9000, _ => RowState.None, 8000, 3);
                     log.Input(null, .5625, 1);
                     log.Input(seats, .5625, 2);
-                    // Simulate early exit: Dispose must close the active instruction exactly once.
+                    cue.End(CameraLogFormat.CueCancel); // left the page
                 }
                 var rows = File.ReadAllLines(path).Skip(2).Select(line => line.Split(',')).ToArray();
                 var kinds = string.Join(" ", rows.Select(row => row[1]));
-                if (kinds != "RREQ P J RREQEND RREQ P P J RREQEND"
-                    || new[] {0, 3, 4, 8}.Any(i => rows[i][2] != (i < 4 ? "forward" : "backward") || rows[i][3] != "3")
-                    || rows[2][2] != "1" || !CameraLogFormat.ParseJoints(rows[7], 3, new SeatPose()))
-                    throw new InvalidDataException("Rowing trace has incorrect instruction boundaries or joint rows: " + kinds);
+                string Cue(string[] row) => string.Join(",", row.Skip(1));
+                var expected = new[]
+                {
+                    "RREQ,1,Forward,8000", "RREQ,2,Forward,8000", "RREQ,3,Forward,8000", "RREQ,4,Forward,8000", "P", "J",
+                    "RREQEND,1,Forward,done", "RREQEND,2,Forward,timeout", "RREQEND,3,Forward,timeout", "RREQEND,4,Forward,timeout",
+                    "RREQ,1,Backward,8000", "RREQ,2,Backward,8000", "RREQ,3,Backward,8000", "RREQ,4,Backward,8000", "P", "P", "J",
+                    "RREQEND,1,Backward,cancel", "RREQEND,2,Backward,cancel", "RREQEND,3,Backward,cancel", "RREQEND,4,Backward,cancel",
+                };
+                if (rows.Length != expected.Length
+                    || rows.Where((row, i) => expected[i].Contains(',') ? Cue(row) != expected[i] : row[1] != expected[i]).Any()
+                    || rows[5][2] != "1" || !CameraLogFormat.ParseJoints(rows[16], 3, new SeatPose()))
+                    throw new InvalidDataException("Rowing trace has incorrect per-seat instruction pairs or joint rows: " + kinds);
             }
             finally
             {
@@ -107,8 +118,10 @@ namespace Noddsay.Nodleihi.Editor
                         AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
                         view = flow.tutorialPresentation;
                         CheckRowingTrace();
-                        Assert(view.settings.poseDetector && view.settings.poseLandmarker && view.settings.anchorsCsv,
-                            "tutorial joint logger models are connected; paired cue markers enclose readable P/J rows");
+                        Assert(view.settings.poseDetector && view.settings.poseLandmarker && view.settings.anchorsCsv && view.settings.rowingModel,
+                            "tutorial joint logger and rowing judgement models are connected; per-seat RREQ/RREQEND pairs enclose readable P/J rows");
+                        Assert(view.settings.rowingWindowSeconds == 8 && view.settings.rowingStrokes == 3,
+                            "camera rowing cue defaults: 8 second window, 3 strokes per seat (pending planning review)");
                         Assert(view && view.settings && view.previous && view.next && view.skip && view.progress, "serialized presentation references are connected");
                         var forward = flow.Find<TutorialRowingSequence>(NodleihiPage.Tutorial, "TutorialStep0");
                         Assert(view.settings.secondsPerStep == forward.Duration && forward.Duration == 6,
