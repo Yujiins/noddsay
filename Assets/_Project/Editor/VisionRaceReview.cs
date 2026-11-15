@@ -20,6 +20,7 @@ namespace Noddsay.Editor
         private const string Key = "Noddsay.Vision179Review";
         private const string Report = "Artifacts/Vision179/review.txt";
         private static int phase;
+        private static bool logHit;
         private static double next;
         private static readonly StringBuilder log = new StringBuilder();
         private static int[] left, right;
@@ -148,6 +149,7 @@ namespace Noddsay.Editor
                     obstacle.GetComponent<BoxCollider>().isTrigger = true;
                     obstacle.GetComponent<BoxCollider>().size = new Vector3(24, 1, .5f);
                     obstacle.transform.position = TropicalRiverCourse.CenterAtDistance(24) + Vector3.up * 1.7f;
+                    obstacle.transform.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(24)));
                     obstacle.GetComponent<LowLogObstacle>().Configure(24, 1.15f);
                     boats[0].Body.position = TropicalRiverCourse.CenterAtDistance(18) + Vector3.up * .03f;
                     boats[0].Body.rotation = Quaternion.LookRotation(TropicalRiverCourse.Tangent(TropicalRiverCourse.ParameterAtDistance(18)));
@@ -156,10 +158,20 @@ namespace Noddsay.Editor
                     router.SetRound(RoundState.Start);
                     phase++; next = EditorApplication.timeSinceStartup + .4;
                 }
-                else if (phase == 5)
+                else if (phase == 5 && !logHit)
                 {
                     var passage = driver.GetComponent<VisionLowLogPassage>();
                     Check(passage.IsPassing(0) && !passage.IsPassing(1), "low-log challenge belongs only to approaching team");
+                    Check(boats[0].StrikeLowObstacle(LowLogObstacle.Instances.First(l => l.name == "Review low log")) && !boats[0].IsDazed && !boats[0].IsStunned,
+                        "an upright log hit knocks the raft back without a stun");
+                    logHit = true; next = EditorApplication.timeSinceStartup + .3;
+                }
+                else if (phase == 5)
+                {
+                    var passage = driver.GetComponent<VisionLowLogPassage>();
+                    Check(passage.IsPassing(0), "the bow requests stay open after an upright log hit");
+                    Check(Vector3.Dot(boats[0].Body.linearVelocity, TropicalRiverCourse.Project(boats[0].transform.position).Tangent) < .5f,
+                        "the passage lets the raft rebound instead of pushing it straight back into the log");
                     int before = boats[0].LeftStrokes;
                     fake.Input.Stroke(1, StrokeDirection.Forward);
                     Check(boats[0].LeftStrokes == before, "bow challenge suppresses rowing");
@@ -315,7 +327,7 @@ namespace Noddsay.Editor
             SessionState.SetBool(Key, false);
             Debug.Log("VISION179_REVIEW_" + (success ? "PASS" : "FAIL"));
             EditorApplication.isPlaying = false;
-            phase = 0; log.Clear();
+            phase = 0; logHit = false; log.Clear();
         }
     }
 }

@@ -48,6 +48,15 @@ namespace Noddsay.Gameplay
         private float splashEntrySpeed = 6f;
         [SerializeField, Min(0.2f), Tooltip("A boat that has come to rest out of the water (on a rock beside the plunge pool, say) returns to its checkpoint after this long.")]
         private float strandedRecoverySeconds = 1.2f;
+        [Header("Riding up on rocks and rafts (S15P31A206-278)")]
+        [SerializeField, Min(0.1f), Tooltip("Cap on the physics push-out of overlapping colliders. Unity's 10 m/s default lifted a raft wedged on a rock or another raft into the air.")]
+        private float maximumDepenetrationSpeed = 2f;
+        [SerializeField, Min(0f), Tooltip("Sideways speed that slides a raft sitting on a rock or another raft off it, away from the contact.")]
+        private float rideSlideSpeed = 2f;
+        [SerializeField, Min(0f), Tooltip("Extra downward pull (m/s², on top of gravity) on a raft sitting on a rock or another raft.")]
+        private float rideDownPull = 15f;
+        [SerializeField, Min(0.5f), Tooltip("A raft still sitting on a rock or another raft after this long goes back to the centreline at its current progress, not to its last checkpoint.")]
+        private float rideRecoverySeconds = 2.5f;
         [Header("Bouncing off banks, walls and rocks (no stun since S15P31A206-255: the crew rows again at once)")]
         [SerializeField, Range(0f, 1f), Tooltip("Fraction of the approach speed thrown back along the wall normal.")]
         private float wallBounce = 0.55f;
@@ -66,7 +75,6 @@ namespace Noddsay.Gameplay
         private float logBounce = 0.45f;
         [SerializeField, Min(0f), Tooltip("An upright log hit pushes the boat back at least this fast (never faster than it arrived).")]
         private float logReboundMinimumSpeed = 1.5f;
-        [SerializeField, Min(0f)] private float logHitStunSeconds = 0.9f;
         [SerializeField, Tooltip("Trigger volume for the seated rowers' heads, relative to the hull.")]
         private Vector3 rowerHeadCenter = new Vector3(0f, 1.6f, -0.65f);
         [SerializeField] private Vector3 rowerHeadSize = new Vector3(2.4f, 0.8f, 1.4f);
@@ -139,6 +147,11 @@ namespace Noddsay.Gameplay
         private GameRules emergencyRules;
         /// <summary>How long the boat has sat still out of the water; a fall that misses the pool must not strand it.</summary>
         private float strandedSeconds;
+        /// <summary>Where the out-of-water hull was when <see cref="strandedSeconds"/> started counting.</summary>
+        private Vector3 strandedAnchor;
+        /// <summary>Last time the hull touched a rock or another raft above the water, the planar way off that contact, and how long it has sat there.</summary>
+        private float rideContactUntil = -100f, rideSeconds;
+        private Vector3 rideAway;
         private Renderer[] blinkRenderers;
         private bool[] previousRenderingOff;
         private bool blinkHidden;
@@ -237,6 +250,24 @@ namespace Noddsay.Gameplay
         public float RightStrokeLift => StrokeLift(rightOarPose);
         /// <summary>True while both rowers are crouched below the log clearance height.</summary>
         public bool IsDucking => leftDucking && rightDucking;
+        /// <summary>How far the hull coasts in <paramref name="seconds"/> with nobody rowing, starting at <paramref name="speed"/> and never
+        /// slower than <paramref name="floorSpeed"/>: the forward water drag and resting deceleration of FixedUpdate, without current or boosts.</summary>
+        public float CoastDistance(float speed, float seconds, float floorSpeed)
+        {
+            if (seconds <= 0f) return 0f;
+            floorSpeed = Mathf.Max(0f, floorSpeed);
+            if (speed <= floorSpeed) return floorSpeed * seconds;
+            float k = forwardDrag, c = restingDeceleration;
+            if (k > 1e-4f)
+            {
+                // dv/dt = -k v - c  →  v(t) = (v0 + c/k) e^(-kt) - c/k
+                float a = speed + c / k, b = floorSpeed + c / k;
+                float t = b > 0f ? Mathf.Min(seconds, Mathf.Log(a / b) / k) : seconds;
+                return a / k * (1f - Mathf.Exp(-k * t)) - c / k * t + floorSpeed * (seconds - t);
+            }
+            float u = c > 0f ? Mathf.Min(seconds, (speed - floorSpeed) / c) : seconds;
+            return speed * u - .5f * c * u * u + floorSpeed * (seconds - u);
+        }
         /// <summary>No strokes right now: an impact or item stun, the emergency-escape hold, a crocodile hold, or a course motor that does not let the crew row.</summary>
         public bool IsStunned => IsDazed || IsEscapeHeld || IsCrocodileHeld || (CourseMotor != null && !CourseMotor.CanRow);
         /// <summary>
@@ -285,6 +316,7 @@ namespace Noddsay.Gameplay
         {
             AllBoats.Add(this);
             body = GetComponent<Rigidbody>();
+            body.maxDepenetrationVelocity = maximumDepenetrationSpeed;
             startPosition = body.position;
             startRotation = body.rotation;
             if (CourseMotor == null) ResetRouteState();
@@ -444,7 +476,7 @@ namespace Noddsay.Gameplay
         {
             if (!isActiveAndEnabled || !Application.isPlaying || HasFinished) return false;
             if (IsStunned) return RejectStroke(side, IsEscapeHeld ? "ESCAPE_HELD" : "STUNNED");
-            if (!IsAfloat) return RejectStroke(side, "AIRBORNE");
+            if (!IsAfloat && !IsRidingObstacle) return RejectStroke(side, "AIRBORNE");
             float last = side == OarSide.Left ? leftStrokeTime : rightStrokeTime;
             if (Time.time - last < strokeCooldown) return RejectStroke(side, "COOLDOWN");
             if (CourseMotor != null && !CourseMotor.Stroke(side == OarSide.Left, direction == StrokeDirection.Backward)) return RejectStroke(side, "COURSE_BLOCKED");
@@ -468,9 +500,49 @@ namespace Noddsay.Gameplay
         /// <summary>Speed change one physics step of queued strokes adds along the heading; backstrokes are weaker.</summary>
         private float StrokeImpulse(int strokes) => strokes > 0 ? strokes * strokeSpeed : strokes * backstrokeSpeed;
 
-        private void OnCollisionEnter(Collision collision) { TrackContact(collision); NoteTeamBump(collision); Bounce(collision); }
+        private void OnCollisionEnter(Collision collision) { TrackContact(collision); NoteTeamBump(collision); NoteRideContact(collision); Bounce(collision); }
         /// <summary>A curved bank keeps touching a sliding hull; once it moves into the wall again it bounces again.</summary>
-        private void OnCollisionStay(Collision collision) { TrackContact(collision); NoteTeamBump(collision); Bounce(collision); }
+        private void OnCollisionStay(Collision collision) { TrackContact(collision); NoteTeamBump(collision); NoteRideContact(collision); Bounce(collision); }
+
+        /// <summary>
+        /// True while the hull sits on a rock or another raft above the river (S15P31A206-278): out of the water, but strokes
+        /// still count and <see cref="FixedUpdate"/> slides it off the contact and pulls it down to the water.
+        /// </summary>
+        public bool IsRidingObstacle => CourseMotor == null && Time.time < rideContactUntil && !IsCrocodileHeld && !IsEscapeHeld
+            && !IsAfloat && IsBesideWater(TropicalRiverCourse.Project(Body.position));
+
+        /// <summary>
+        /// A rock, the bank or another raft touched the hull on or right beside the river near the water. Remembers which way is
+        /// off the contact (towards the middle of the river when on the bank) and drops any climbing speed, so the round raft is
+        /// not lifted onto what it hit (S15P31A206-278).
+        /// </summary>
+        private void NoteRideContact(Collision collision)
+        {
+            if (CourseMotor != null || !Application.isPlaying || HasFinished || IsEscapeHeld || collision.contactCount == 0) return;
+            body = Body;
+            Vector3 position = body.position;
+            TropicalRiverCourse.RouteProjection projection = TropicalRiverCourse.Project(position);
+            if (!IsBesideWater(projection)) return;
+            float relative = position.y - (SurfaceAt(position) + floatingHeight);
+            if (relative < -0.2f || relative > 4f) return;
+            Vector3 contact = Vector3.zero, normal = Vector3.zero;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                ContactPoint point = collision.GetContact(i);
+                contact += point.point;
+                normal += point.normal;
+            }
+            contact /= collision.contactCount;
+            Vector3 away = Vector3.ProjectOnPlane(position - contact, Vector3.up);
+            if (away.sqrMagnitude < 0.01f) away = Vector3.ProjectOnPlane(normal, Vector3.up);
+            if (away.sqrMagnitude < 0.01f) away = -Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            // Wedged on the bank beside the water: slide towards the middle of the river, back into the water.
+            if (!IsOverRiver(position)) away = Vector3.Cross(Vector3.up, projection.Tangent) * -Mathf.Sign(projection.SignedOffset);
+            rideAway = away.normalized;
+            rideContactUntil = Time.time + 0.15f;
+            Vector3 velocity = body.linearVelocity;
+            if (relative > 0.05f && velocity.y > 0f) { velocity.y = 0f; body.linearVelocity = velocity; }
+        }
 
         /// <summary>Seconds after a collision between the teams during a flight in which neither hull is pushed off the water.</summary>
         private const float TeamBumpGuardSeconds = 1.5f;
@@ -570,21 +642,26 @@ namespace Noddsay.Gameplay
         /// Called by a log trigger touching the rowers' heads. Ducked rowers pass underneath; upright
         /// ones are knocked back the way they came, like hitting a wall, so the boat cannot get past
         /// a log without ducking. The log lies across the river, so its forward axis is the course.
+        /// No stun (S15P31A206-283, like walls since S15P31A206-255): in 20 camera races 58% of the rowers still upright at the hit
+        /// bowed within 1.5 s after it, and the 0.9 s stun ended their Bow requests, so the crew could not duck until it wore off.
         /// </summary>
         public bool StrikeLowObstacle(LowLogObstacle log)
         {
             // A flight on wings passes over the log like over every other obstacle.
-            if (!Application.isPlaying || HasFinished || IsDucking || IsWingsGranted || Time.time < obstacleImmunityUntil) return false;
+            if (!Application.isPlaying || HasFinished || IsDucking || IsWingsGranted) return false;
             body = Body;
-            obstacleImmunityUntil = Time.time + 1.5f;
-            stunnedUntil = Time.time + logHitStunSeconds;
-            LastLogHitTime = Time.time;
-            GameAudio.Play("Stun");
-            LogHits++;
             Vector3 velocity = body.linearVelocity;
             Vector3 axis = Vector3.ProjectOnPlane(log.transform.forward, Vector3.up).normalized;
             Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
             float through = Vector3.Dot(planar, axis);
+            // The rebound leaves back out through the trigger, so it is spared for a moment; a boat rowed or carried into the log
+            // again is knocked back again (with no stun, rowing straight back in would otherwise pass upright under the log).
+            float side = Mathf.Sign(Vector3.Dot(body.position - log.transform.position, axis));
+            if (Time.time < obstacleImmunityUntil && through * side >= 0f) return false;
+            obstacleImmunityUntil = Time.time + 1.5f;
+            LastLogHitTime = Time.time;
+            GameAudio.Play("Stun");
+            LogHits++;
             Vector3 across = planar - axis * through;
             float rebound = Mathf.Max(Mathf.Abs(through) * logBounce, Mathf.Min(logReboundMinimumSpeed, Mathf.Abs(through)));
             planar = axis * (-Mathf.Sign(through) * rebound) + across * (1f - wallFriction);
@@ -824,6 +901,7 @@ namespace Noddsay.Gameplay
                 if (Time.time < teamBumpUntil) { velocity = KeepOnWater(velocity, projection); body.linearVelocity = velocity; }
                 if (IsAirborne && velocity.y < -3f) LastSplashTime = Time.time;
                 IsAirborne = false;
+                rideSeconds = 0f;
                 GameAudio.SetFalling(this, false);
                 // The plunge pool catches a falling canoe: keep a splash, not the full fall speed.
                 if (velocity.y < -splashEntrySpeed) { velocity.y = -splashEntrySpeed; body.linearVelocity = velocity; }
@@ -898,21 +976,62 @@ namespace Noddsay.Gameplay
                     body.linearVelocity = velocity;
                 }
                 lastPlanarVelocity = new Vector3(velocity.x, 0f, velocity.z);
-                IsAirborne = body.position.y > surface + 0.7f && IsOverRiver(body.position);
+                bool riding = IsRidingObstacle;
+                // Sitting on a rock is not a flight, but a fall that brushes a cliff on the way down still is (splash, falling audio).
+                IsAirborne = !(riding && velocity.y > -1f) && body.position.y > surface + 0.7f && IsOverRiver(body.position);
                 GameAudio.SetFalling(this, IsAirborne && velocity.y < -.5f);
                 float planarSpeed = new Vector2(velocity.x, velocity.z).magnitude;
                 // Nose down while falling over the plunge.
                 ApplyPitch(planarSpeed > 1f ? Mathf.Clamp(-Mathf.Atan2(velocity.y, planarSpeed) * Mathf.Rad2Deg, -10f, 40f) : pitch, body.rotation.eulerAngles.y);
-                // Landed on rock or bank instead of water: nothing can move it again, so send it back to its checkpoint.
-                strandedSeconds = velocity.sqrMagnitude < 0.09f ? strandedSeconds + Time.fixedDeltaTime : 0f;
+                if (riding)
+                {
+                    // Sitting on a rock or another raft over the river (S15P31A206-278): strokes (backstrokes too) still move it,
+                    // it slides off away from the contact and is pulled down to the water; long enough there, it goes back to
+                    // the centreline at its current progress instead of to its last checkpoint (the launch before the first).
+                    strandedSeconds = 0f;
+                    rideSeconds += Time.fixedDeltaTime;
+                    if (rideSeconds >= rideRecoverySeconds && !HasFinished)
+                    {
+                        rideSeconds = 0f;
+                        RecoverWhereStuck();
+                        return;
+                    }
+                    Vector3 forward = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                    Vector3 planar = lastPlanarVelocity;
+                    if (!IsStunned && !HasFinished)
+                    {
+                        planar += forward * (StrokeImpulse(pendingLeft) + StrokeImpulse(pendingRight));
+                        body.AddTorque(Vector3.up * ((pendingLeft - pendingRight) * strokeTurnDegrees * Mathf.Deg2Rad), ForceMode.VelocityChange);
+                    }
+                    float slide = Vector3.Dot(planar, rideAway);
+                    if (slide < rideSlideSpeed) planar += rideAway * (rideSlideSpeed - slide);
+                    // A course pad or wings keep their speed; a team bump during a flight still may not push the hull off the water.
+                    float limit = Mathf.Max(maximumSpeed, IsRiverBoostActive ? riverBoostSpeed : 0f, IsWingsActive ? wingsSpeed : 0f);
+                    planar = Vector3.ClampMagnitude(planar, limit);
+                    if (Time.time < teamBumpUntil) planar = KeepOnWater(planar, projection);
+                    body.linearVelocity = new Vector3(planar.x, Mathf.Min(velocity.y, 0f), planar.z);
+                    body.AddForce(Vector3.down * rideDownPull, ForceMode.Acceleration);
+                    lastPlanarVelocity = planar;
+                    velocity = body.linearVelocity;
+                }
+                else rideSeconds = 0f;
+                // Landed on rock or bank instead of water: nothing can move it again. Wedged on the bank right beside the water,
+                // it goes back on the water at its own progress (S15P31A206-278: before the first gate the checkpoint was the start
+                // line); a fall away from the river (off the sky river, say) still returns to the checkpoint.
+                // Stuck means it has not moved half a metre sideways for the whole wait and is not falling: a hull wedged on a bank
+                // keeps jittering, so its momentary speed alone never settled below the threshold (S15P31A206-278).
+                bool still = Vector3.ProjectOnPlane(body.position - strandedAnchor, Vector3.up).sqrMagnitude < 0.25f && Mathf.Abs(velocity.y) < 1f;
+                if (riding || !still) strandedAnchor = body.position;
+                strandedSeconds = !riding && still ? strandedSeconds + Time.fixedDeltaTime : 0f;
                 if (strandedSeconds >= strandedRecoverySeconds && !HasFinished)
                 {
                     strandedSeconds = 0f;
-                    RecoverToCourse();
+                    if (IsBesideWater(projection)) RecoverWhereStuck(); else RecoverToCourse();
                     return;
                 }
             }
             strandedSeconds = afloat ? 0f : strandedSeconds;
+            if (afloat) strandedAnchor = body.position;
             pendingLeft = pendingRight = 0;
             UpdateRouteProgress(afloat);
             // A fallback outside the sky river recovery volume, relative to the local water level.
@@ -990,6 +1109,8 @@ namespace Noddsay.Gameplay
             leftStrokeDirection = rightStrokeDirection = StrokeDirection.Forward;
             leftOarFrom = rightOarFrom = leftOarPose = rightOarPose = default;
             lastPlanarVelocity = Vector3.zero;
+            rideSeconds = 0f;
+            rideContactUntil = -100f;
             pitch = 0f;
             IsAirborne = false;
             startedAt = -1f;
@@ -1127,6 +1248,52 @@ namespace Noddsay.Gameplay
             Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
         }
 
+        /// <summary>
+        /// A raft stuck on a rock or another raft goes back on the water at its earned progress, not to its last checkpoint
+        /// (before the first gate that was the start line). The centreline is used unless a rock or the other raft is there;
+        /// then a spot to either side (S15P31A206-278).
+        /// </summary>
+        private void RecoverWhereStuck()
+        {
+            if (HasFinished) return;
+            body = Body;
+            float distance = Mathf.Clamp(routeDistance, 0f, TropicalRiverCourse.ApproximateLength);
+            float t = TropicalRiverCourse.ParameterAtDistance(distance);
+            Vector3 centre = TropicalRiverCourse.CenterAtDistance(distance) + Vector3.up * (floatingHeight + 1f);
+            Vector3 right = TropicalRiverCourse.Right(t);
+            float surface = TropicalRiverCourse.SurfaceHeight(t);
+            Vector3 spot = centre;
+            foreach (float side in new[] { 0f, 0.5f, -0.5f })
+            {
+                Vector3 candidate = centre + right * (side * TropicalRiverCourse.HalfWidth(t));
+                if (!IsRecoverySpotBlocked(candidate, surface)) { spot = candidate; break; }
+            }
+            PlaceAt(spot, Quaternion.LookRotation(TropicalRiverCourse.Tangent(t)), distance);
+            FallRecoveries++;
+            Respawned?.Invoke("OUT_OF_BOUNDS", LastCheckpointIndex);
+        }
+
+        /// <summary>The hull is on the bank or a rock at the water's edge: within a raft's length of the river and near its water level.</summary>
+        private bool IsBesideWater(TropicalRiverCourse.RouteProjection projection)
+        {
+            const float reach = 4f, height = 4f;
+            return Mathf.Abs(projection.SignedOffset) <= TropicalRiverCourse.HalfWidth(projection.Parameter) + reach
+                && Mathf.Abs(Body.position.y - projection.SurfaceHeight) < height;
+        }
+
+        /// <summary>Another raft within a raft's length of the spot, or a rock or bank standing out of the water under it.</summary>
+        private bool IsRecoverySpotBlocked(Vector3 spot, float surface)
+        {
+            const float clearance = 3f, height = 6f;
+            foreach (var other in AllBoats)
+                if (other != this && other.isActiveAndEnabled && Vector3.ProjectOnPlane(other.Body.position - spot, Vector3.up).magnitude < clearance * 2f) return true;
+            // Sweep a raft-wide sphere down to just above the water: only solids standing out of the water are hit.
+            Vector3 from = new Vector3(spot.x, surface + height, spot.z);
+            foreach (var hit in Physics.SphereCastAll(from, clearance, Vector3.down, height - clearance - 0.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (hit.rigidbody != body) return true;
+            return false;
+        }
+
         /// <summary>Puts the stopped boat on the centreline at a travelled distance, facing downstream, and rewinds its progress there.</summary>
         private void PlaceOnCourse(float distance)
         {
@@ -1143,7 +1310,9 @@ namespace Noddsay.Gameplay
             body.WakeUp();
             pendingLeft = pendingRight = 0;
             lastPlanarVelocity = Vector3.zero;
-            strandedSeconds = 0f;
+            strandedSeconds = rideSeconds = 0f;
+            strandedAnchor = position;
+            rideContactUntil = -100f;
             pitch = 0f;
             IsAirborne = false;
             RewindProgress(distance);

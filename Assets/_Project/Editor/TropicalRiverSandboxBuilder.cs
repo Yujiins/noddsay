@@ -1093,7 +1093,6 @@ namespace Noddsay.Editor
             PlaceSign(TropicalRiverCourse.LowLogParameters[0] - 0.03f, -1, "Low logs ahead - duck", parent);
             PlaceSign(TropicalRiverCourse.RapidsStart - 0.022f, 1, "Uphill rapids ahead", parent);
             PlaceSign(TropicalRiverCourse.RapidsEnd - 0.014f, -1, "Waterfall plunge ahead", parent);
-            PlaceSign(TropicalRiverCourse.CaveEnd + 0.014f, 1, "Last log ahead - duck", parent);
         }
 
         /// <summary>No Synty pack here ships a signpost, so one is assembled from a stone plinth and a plank facing the canoe.</summary>
