@@ -12,7 +12,7 @@
 | `.../Camera/CameraMotionCore.cs` | UnityEngine 없는 `IMotionSource` 구현: 자리 상태 · 노 젓기 상태 · 요청 → 감지 |
 | `.../Camera/SeatGate.cs` | 판정 전에 자리마다 플레이어로 볼 사람인지 거르기(뒷사람 · 앉은 사람 · 너무 가까운 사람) |
 | `.../Camera/MotionBrain.cs` | 4자리 · 2팀 판정을 장면마다 함께 돌림 |
-| `.../Camera/RowingJudge.cs` | 노 젓기(전진 · 후진 · 멈춤): 최근 1.2초 손 움직임 특징 40개 → 랜덤포레스트(`rowing-model.json`) |
+| `.../Camera/RowingJudge.cs` | 노 젓기(전진 · 후진 · 멈춤): 최근 1.2초 손 움직임 특징 20개(창 특징 40개 중 모델이 고른 것) → 랜덤포레스트 나무 40그루(`rowing-model.json`) |
 | `.../Camera/MoveRules.cs` · `PairRules.cs` | 한 사람 모션(탈출 X · O · 독수리 · 눈 가리기 · 피하기 왼/오 · 숙이기 · 악어박수 · 상상도 못한 정체) · 팀 모션(울라울라 · 상상도 못한 정체 · 패트와매트 · 퓨전 · 짜란) 규칙 |
 | `.../Camera/PoseTracker4.cs` · `PoseFilters.cs` · `BlazeUtils.cs` | 4자리 칸마다 사람 찾기 · 관절(MediaPipe BlazePose, GPU) · 따라가기 · MediaPipe 떨림 필터 |
 | `.../Camera/PoseTypes.cs` · `MiniJson.cs` | 관절 자료형, 모델 파일 읽기 |
