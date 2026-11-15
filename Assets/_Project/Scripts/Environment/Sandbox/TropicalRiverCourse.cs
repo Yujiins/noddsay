@@ -105,7 +105,8 @@ namespace Noddsay.EnvironmentSandbox
             return Mathf.Min(earnedDistance, requestedDistance);
         }
         /// <summary>Low logs across the river. Rowers must duck below <see cref="LogClearanceHeight"/>.</summary>
-        public static readonly float[] LowLogParameters = { Metres(43f), Metres(80.6f), Metres(116.3f), Metres(440f) };
+        /// <remarks>The 80.6 m log before the crocodile and the 440 m log after the cave exit were removed (S15P31A206-277).</remarks>
+        public static readonly float[] LowLogParameters = { Metres(43f), Metres(116.3f) };
         /// <summary>Empty markers where jump and boost assets will be placed later.</summary>
         public static readonly (float t, string name)[] GameplayMarkers =
         {
