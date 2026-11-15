@@ -19,20 +19,22 @@ public class CameraLogController {
     public ResponseEntity<?> upload(@AuthenticationPrincipal Principal principal, @PathVariable String eventId,
             HttpServletRequest request) throws jakarta.servlet.ServletException, IOException {
         service.checkRate(principal);
-        var id = uuid(eventId);
-        Part summary = null, log = null;
-        for (Part part : request.getParts()) {
-            switch (part.getName()) {
-                case "summary" -> { if (summary != null) throw error(400, "MALFORMED_REQUEST"); summary = part; }
-                case "log" -> { if (log != null) throw error(400, "MALFORMED_REQUEST"); log = part; }
-                default -> throw error(400, "MALFORMED_REQUEST");
+        try (var permit = service.admit()) {
+            var id = uuid(eventId);
+            Part summary = null, log = null;
+            for (Part part : request.getParts()) {
+                switch (part.getName()) {
+                    case "summary" -> { if (summary != null) throw error(400, "MALFORMED_REQUEST"); summary = part; }
+                    case "log" -> { if (log != null) throw error(400, "MALFORMED_REQUEST"); log = part; }
+                    default -> throw error(400, "MALFORMED_REQUEST");
+                }
             }
+            if (summary == null) throw error(400, "MALFORMED_REQUEST");
+            var result = service.storeAdmitted(principal, id, read(summary, "application/json", CameraSummary.MAX_BYTES),
+                    log == null ? null : read(log, "application/gzip", CameraLogStorage.MAX_BYTES));
+            return ResponseEntity.status(result.created() ? 201 : 200)
+                    .body(object("stored", result.stored(), "duplicate", result.duplicate(), "logStored", result.logStored()));
         }
-        if (summary == null) throw error(400, "MALFORMED_REQUEST");
-        var result = service.store(principal, id, read(summary, "application/json", CameraSummary.MAX_BYTES),
-                log == null ? null : read(log, "application/gzip", CameraLogStorage.MAX_BYTES));
-        return ResponseEntity.status(result.created() ? 201 : 200)
-                .body(object("stored", result.stored(), "duplicate", result.duplicate(), "logStored", result.logStored()));
     }
 
     private byte[] read(Part part, String mime, int max) throws IOException {

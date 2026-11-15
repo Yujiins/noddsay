@@ -248,7 +248,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: CAMERA_STORAGE_FULL/CAMERA_STORAGE_UNAVAILABLE/SERVICE_UNAVAILABLE
+          description: CAMERA_STORAGE_BUSY/CAMERA_STORAGE_FULL/CAMERA_STORAGE_UNAVAILABLE/SERVICE_UNAVAILABLE
           headers:
             X-Request-Id: *camera_id002
           content:

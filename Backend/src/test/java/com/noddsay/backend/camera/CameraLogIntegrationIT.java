@@ -42,6 +42,7 @@ class CameraLogIntegrationIT {
     AuthDtos.AuthSession session;
     AuthDtos.Principal principal;
     final List<AuthDtos.AuthSession> users = new ArrayList<>();
+    final List<UUID> seededUsers = new ArrayList<>();
 
     @BeforeEach void fixture() { session = account(); principal = auth.authenticate(session.accessToken()); }
     AuthDtos.AuthSession account() {
@@ -52,9 +53,12 @@ class CameraLogIntegrationIT {
     @AfterEach void cleanup() throws IOException {
         for (var user : users) {
             g.db.update("DELETE FROM noddsay.signup_email_verifications WHERE email=?", user.user().email());
-            g.db.update("DELETE FROM noddsay.auth_sessions WHERE user_id=?", user.user().userId());
-            g.db.update("DELETE FROM noddsay.accounts WHERE user_id=?", user.user().userId());
-            Path dir = ROOT.resolve(user.user().userId().toString());
+            seededUsers.add(user.user().userId());
+        }
+        for (var user : seededUsers) {
+            g.db.update("DELETE FROM noddsay.auth_sessions WHERE user_id=?", user);
+            g.db.update("DELETE FROM noddsay.accounts WHERE user_id=?", user);
+            Path dir = ROOT.resolve(user.toString());
             if (Files.exists(dir)) try (var paths = Files.walk(dir)) {
                 for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
             }
@@ -199,8 +203,220 @@ class CameraLogIntegrationIT {
         try { assertThatThrownBy(() -> service.store(principal, event, n, raw)).isInstanceOf(org.springframework.dao.DataAccessException.class); }
         finally { g.db.execute("DROP TRIGGER camera_test_failure ON noddsay.camera_log_summaries"); g.db.execute("DROP FUNCTION noddsay.camera_test_fail()"); }
         assertThat(count()).isZero();
-        assertThat(service.store(principal, event, n, raw).created()).isTrue();
+        assertThat(reservations()).isEqualTo(1);
+        String reserved = g.db.queryForObject("SELECT log_key FROM noddsay.camera_storage_reservations WHERE user_id=?", String.class, principal.userId());
+        assertThat(Files.readAllBytes(storage.resolve(reserved))).isEqualTo(raw);
+        assertThatThrownBy(() -> service.store(principal, event, n, gzip(event, "changed"))).hasMessage("IDEMPOTENCY_CONFLICT");
+        service.cleanup(); // Recent incomplete commits are not garbage.
+        assertThat(Files.exists(storage.resolve(reserved))).isTrue();
+        var restarted = new CameraLogService(g, validator, new CameraLogStorage(g, ROOT.toString(), 10L << 30, Long.MAX_VALUE), 10, false);
+        assertThat(restarted.store(principal, event, n, raw).created()).isTrue();
+        assertThat(reservations()).isZero();
         assertThat(Files.readAllBytes(storage.resolve(key(event)))).isEqualTo(raw);
+    }
+
+    long reservations() { return g.db.queryForObject("SELECT count(*) FROM noddsay.camera_storage_reservations WHERE user_id=?", Long.class, principal.userId()); }
+
+    record Seeded(AuthDtos.Principal principal, String token) {}
+    Seeded seed() {
+        UUID user = UUID.randomUUID(), sessionId = UUID.randomUUID(); seededUsers.add(user);
+        String token = "a_" + Base64.getUrlEncoder().withoutPadding().encodeToString(GameSupport.sha(user.toString()).substring(0,32).getBytes(StandardCharsets.US_ASCII));
+        g.db.update("INSERT INTO noddsay.accounts(user_id,email,password_hash,display_name) VALUES(?,?,?,?)", user, user+"@example.test", "not-a-login-password", "동시 저장 검증");
+        g.db.update("INSERT INTO noddsay.auth_sessions(session_id,user_id,created_at,expires_at) VALUES(?,?,now(),now()+interval '1 hour')", sessionId, user);
+        g.db.update("INSERT INTO noddsay.access_tokens(token_hash,session_id,expires_at) VALUES(?,?,now()+interval '1 hour')", GameSupport.sha(token), sessionId);
+        return new Seeded(new AuthDtos.Principal(user, sessionId), token);
+    }
+
+    AuthDtos.Principal otherStripe(UUID event) {
+        String held=GameSupport.sha(principal.userId()+":"+event).substring(0,3);
+        AuthDtos.Principal other;
+        do { other=seed().principal(); } while (held.equals(GameSupport.sha(other.userId()+":"+event).substring(0,3)));
+        return other;
+    }
+
+    class PausedStorage extends CameraLogStorage {
+        final CountDownLatch entered, resume = new CountDownLatch(1);
+        final boolean afterPublish;
+        PausedStorage(int count, boolean afterPublish) { this(count, afterPublish, 10L << 30); }
+        PausedStorage(int count, boolean afterPublish, long quota) {
+            super(g, ROOT.toString(), quota, 0); entered = new CountDownLatch(count); this.afterPublish = afterPublish;
+        }
+        @Override public String publish(UUID user, UUID event, String sha, byte[] raw, long reservedBytes) {
+            CameraStorageAdmission.outsideTransaction();
+            String key = afterPublish ? super.publish(user, event, sha, raw, reservedBytes) : null;
+            entered.countDown();
+            try { if (!resume.await(15, TimeUnit.SECONDS)) throw new IllegalStateException("Test did not release file writer"); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+            return afterPublish ? key : super.publish(user, event, sha, raw, reservedBytes);
+        }
+    }
+
+    @Test void pausedFileWritesAndQueuedUploadsReleaseEveryDbConnectionForGameWrites() throws Exception {
+        var disk = new PausedStorage(4, false);
+        var constrained = new CameraLogService(g, validator, disk, new CameraStorageAdmission(4, 128, 10000), 10, false);
+        var principals = new ArrayList<AuthDtos.Principal>();
+        for (int i=0;i<12;i++) principals.add(seed().principal());
+        var stripes = new HashSet<String>();
+        var pending = new ArrayList<Future<CameraLogService.Result>>();
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                for (var p : principals) {
+                    UUID candidate;
+                    do { candidate=UUID.randomUUID(); } while (!stripes.add(GameSupport.sha(p.userId()+":"+candidate).substring(0,3)));
+                    UUID event = candidate; byte[] n=json(summary(event)), raw=gzip(event, "");
+                    pending.add(workers.submit(() -> constrained.store(p,event,n,raw)));
+                }
+                assertThat(disk.entered.await(5,TimeUnit.SECONDS)).isTrue();
+                var pool = ((com.zaxxer.hikari.HikariDataSource)g.db.getDataSource()).getHikariPoolMXBean();
+                assertThat(pool.getActiveConnections()).as("No DB connection held during file I/O or admission wait").isZero();
+                assertThat(pool.getThreadsAwaitingConnection()).isZero();
+                var p=principals.getFirst();
+                var progress=g.node(GameSupport.object("mapId","tropical-river","mapVersion","1.0.0","rulesVersion","1.0.0","completed",true,"itemUses",List.of(),"itemCounters",List.of()));
+                var result=g.node(GameSupport.object("schema",1,"clientVersion","camera287-test","mapId","tropical-river","mapName","강","mapVersion","1.0.0","rulesVersion","1.0.0",
+                    "startedAt",g.now().minusSeconds(30),"endedAt",g.now(),"inputMode","AUTOMATED_TEST","playDurationMs",30000,"pausedDurationMs",0,"endReason","COMPLETED","winnerTeam",1,
+                    "rules",GameSupport.object("test",1),"teams",List.of(
+                        GameSupport.object("teamId",1,"characterIds",Arrays.asList(null,null),"completed",true,"finishTimeMs",20000,"result","WIN"),
+                        GameSupport.object("teamId",2,"characterIds",Arrays.asList(null,null),"completed",true,"finishTimeMs",25000,"result","LOSS")),"itemEvents",List.of(),"collisionEvents",List.of()));
+                workers.submit(() -> new com.noddsay.backend.game.AchievementService(g).submit(p,UUID.randomUUID(),progress)).get(2,TimeUnit.SECONDS);
+                workers.submit(() -> new com.noddsay.backend.game.GameplayLogService(g).submit(p,UUID.randomUUID(),result)).get(2,TimeUnit.SECONDS);
+                assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.progress_receipts WHERE user_id=?",Integer.class,p.userId())).isEqualTo(1);
+                assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_logs WHERE user_id=?",Integer.class,p.userId())).isEqualTo(1);
+            } finally { disk.resume.countDown(); }
+            for (var future:pending) assertThat(future.get(15,TimeUnit.SECONDS).logStored()).isTrue();
+        }
+    }
+
+    @Test void hundredConcurrentHttpUploadsPersistExactlyOnce() throws Exception {
+        UUID event=UUID.randomUUID(); byte[] n=json(summary(event));
+        byte[] noise=new byte[1024*1024]; new Random(287).nextBytes(noise);
+        byte[] raw=gzip(event,Base64.getEncoder().encodeToString(noise));
+        var clients=new ArrayList<Seeded>(); for(int i=0;i<100;i++) clients.add(seed());
+        var start=new CountDownLatch(1); var outcomes=new ArrayList<Future<HttpResponse<String>>>();
+        try(var workers=Executors.newVirtualThreadPerTaskExecutor()) {
+            for(var client:clients) outcomes.add(workers.submit(() -> { start.await(); return upload(event,n,raw,client.token(),false,false); }));
+            start.countDown();
+            for(var outcome:outcomes) { var response=outcome.get(30,TimeUnit.SECONDS); assertThat(response.statusCode()).as(response.body()).isEqualTo(201); }
+        }
+        assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.camera_log_summaries WHERE event_id=?",Integer.class,event)).isEqualTo(100);
+        assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.camera_storage_reservations WHERE event_id=?",Integer.class,event)).isZero();
+        for(var client:clients) {
+            String key=CameraLogStorage.key(client.principal().userId(),event,storage.validate(event,raw));
+            assertThat(Files.readAllBytes(storage.resolve(key))).isEqualTo(raw);
+        }
+        var replay=upload(event,n,raw,clients.getFirst().token(),false,false);
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(g.parse(replay.body()).path("duplicate").asBoolean()).isTrue();
+    }
+
+    @Test void activeReservationCountsAgainstQuotaBeforeTheFileExists() throws Exception {
+        UUID event=UUID.randomUUID(); byte[] n=json(summary(event));
+        byte[] noise=new byte[4*1024*1024];new Random(287).nextBytes(noise);byte[] raw=gzip(event,Base64.getEncoder().encodeToString(noise));
+        var disk=new PausedStorage(1,false,CameraLogStorage.MAX_BYTES);
+        var first=new CameraLogService(g,validator,disk,10,false);
+        var second=new CameraLogService(g,validator,new CameraLogStorage(g,ROOT.toString(),CameraLogStorage.MAX_BYTES,0),10,false);
+        var other=otherStripe(event);
+        try(var workers=Executors.newVirtualThreadPerTaskExecutor()) {
+            var future=workers.submit(() -> first.store(principal,event,n,raw));
+            try {
+                assertThat(disk.entered.await(5,TimeUnit.SECONDS)).isTrue();
+                assertThat(count()).isZero();assertThat(reservations()).isEqualTo(1);
+                assertThatThrownBy(() -> second.store(other,event,n,raw)).hasMessage("CAMERA_STORAGE_FULL");
+            } finally { disk.resume.countDown(); }
+            assertThat(future.get(5,TimeUnit.SECONDS).logStored()).isTrue();
+        }
+    }
+
+    @Test void cleanupSkipsActiveWriterAcrossStorageInstancesAndLogoutPreventsSuccess() throws Exception {
+        UUID event=UUID.randomUUID();byte[] n=json(summary(event)),raw=gzip(event,"");
+        var disk=new PausedStorage(1,true);var writer=new CameraLogService(g,validator,disk,10,false);
+        String key=CameraLogStorage.key(principal.userId(),event,storage.validate(event,raw));
+        try(var workers=Executors.newVirtualThreadPerTaskExecutor()) {
+            var future=workers.submit(() -> writer.store(principal,event,n,raw));
+            try {
+                assertThat(disk.entered.await(5,TimeUnit.SECONDS)).isTrue();
+                g.db.update("UPDATE noddsay.camera_storage_reservations SET updated_at=now()-interval '2 hours' WHERE user_id=?",principal.userId());
+                Files.setLastModifiedTime(storage.resolve(key),FileTime.from(Instant.now().minusSeconds(7200)));
+                service.cleanup();assertThat(reservations()).isEqualTo(1);assertThat(storage.exists(key)).isTrue();
+                g.db.update("UPDATE noddsay.auth_sessions SET revoked_at=now() WHERE session_id=?",principal.sessionId());
+            } finally { disk.resume.countDown(); }
+            assertThatThrownBy(() -> future.get(5,TimeUnit.SECONDS)).hasCauseInstanceOf(ApiException.class).hasRootCauseMessage("AUTHENTICATION_REQUIRED");
+        }
+        assertThat(count()).isZero();assertThat(reservations()).isEqualTo(1);
+        service.cleanup();assertThat(reservations()).isZero();assertThat(storage.exists(key)).isFalse();
+    }
+
+    @Test void freeSpaceGuardIncludesOtherPendingWrites() throws Exception {
+        UUID event=UUID.randomUUID();byte[] n=json(summary(event)),raw=gzip(event,"");
+        var disk=new PausedStorage(1,false);var writer=new CameraLogService(g,validator,disk,10,false);
+        var constrainedDisk=new CameraLogStorage(g,ROOT.toString(),10L<<30,0) {
+            @Override long usableSpace() { return raw.length*2L-1; }
+        };
+        var constrained=new CameraLogService(g,validator,constrainedDisk,10,false);var other=otherStripe(event);
+        try(var workers=Executors.newVirtualThreadPerTaskExecutor()) {
+            var future=workers.submit(() -> writer.store(principal,event,n,raw));
+            try {
+                assertThat(disk.entered.await(5,TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> constrained.store(other,event,n,raw)).hasMessage("CAMERA_STORAGE_FULL");
+                assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.camera_storage_reservations WHERE user_id=?",Integer.class,other.userId())).isZero();
+            } finally { disk.resume.countDown(); }
+            assertThat(future.get(5,TimeUnit.SECONDS).logStored()).isTrue();
+        }
+    }
+
+    @Test void failedFileWriteReleasesReservationAndSameRequestCanRetry() throws Exception {
+        UUID event=UUID.randomUUID();byte[] n=json(summary(event)),raw=gzip(event,"");
+        var broken=new CameraLogStorage(g,ROOT.toString(),10L<<30,0) {
+            @Override public String publish(UUID user,UUID id,String sha,byte[] data,long reservedBytes) { throw GameSupport.error(503,"CAMERA_STORAGE_UNAVAILABLE"); }
+        };
+        var failing=new CameraLogService(g,validator,broken,10,false);
+        assertThatThrownBy(() -> failing.store(principal,event,n,raw)).hasMessage("CAMERA_STORAGE_UNAVAILABLE");
+        assertThat(count()).isZero();assertThat(reservations()).isZero();
+        assertThat(service.store(principal,event,n,raw).created()).isTrue();
+    }
+
+    @Test void fileAndAdmissionOperationsRejectEnclosingTransactions() throws Exception {
+        UUID event=UUID.randomUUID();byte[] n=json(summary(event)),raw=gzip(event,"");
+        assertThatThrownBy(() -> g.transaction(() -> service.store(principal,event,n,raw))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> g.transaction(() -> service.cleanup())).isInstanceOf(IllegalStateException.class);
+        assertThat(count()).isZero();assertThat(reservations()).isZero();
+    }
+
+    @Test void pendingRawProtectsImmutableSummaryAndCanAttachAfterSummaryOnlyRequest() throws Exception {
+        UUID event=UUID.randomUUID();byte[] n=json(summary(event)),raw=gzip(event,"");
+        var disk=new PausedStorage(1,false);var writer=new CameraLogService(g,validator,disk,10,false);
+        try(var workers=Executors.newVirtualThreadPerTaskExecutor()) {
+            var future=workers.submit(() -> writer.store(principal,event,n,raw));
+            try {
+                assertThat(disk.entered.await(5,TimeUnit.SECONDS)).isTrue();
+                var changed=summary(event);changed.put("clientVersion","changed");
+                assertThatThrownBy(() -> service.store(principal,event,json(changed),null)).hasMessage("IDEMPOTENCY_CONFLICT");
+                assertThat(service.store(principal,event,n,null).created()).isTrue();
+            } finally { disk.resume.countDown(); }
+            var result=future.get(5,TimeUnit.SECONDS);assertThat(result.created()).isFalse();assertThat(result.logStored()).isTrue();
+        }
+        assertThat(count()).isEqualTo(1);assertThat(reservations()).isZero();
+    }
+
+    @Test void cleanupFailureAfterDeletingFileCanRetryWithoutLosingSummary() throws Exception {
+        UUID event=UUID.randomUUID();byte[] n=json(summary(event)),raw=gzip(event,"");
+        service.store(principal,event,n,raw);String originalKey=key(event);
+        g.db.update("UPDATE noddsay.camera_log_summaries SET raw_expires_at=now()-interval '1 second' WHERE user_id=?",principal.userId());
+        g.db.execute("CREATE FUNCTION noddsay.camera_cleanup_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test failure'; END $$");
+        g.db.execute("CREATE TRIGGER camera_cleanup_test_failure BEFORE UPDATE OF log_key ON noddsay.camera_log_summaries FOR EACH ROW EXECUTE FUNCTION noddsay.camera_cleanup_test_fail()");
+        try { assertThatThrownBy(service::cleanup).isInstanceOf(org.springframework.dao.DataAccessException.class); }
+        finally { g.db.execute("DROP TRIGGER camera_cleanup_test_failure ON noddsay.camera_log_summaries");g.db.execute("DROP FUNCTION noddsay.camera_cleanup_test_fail()"); }
+        assertThat(storage.exists(originalKey)).isFalse();assertThat(key(event)).isEqualTo(originalKey);
+        service.cleanup();assertThat(key(event)).isNull();assertThat(count()).isEqualTo(1);
+        assertThat(service.store(principal,event,n,raw).logStored()).isFalse();
+    }
+
+    @Test void summaryOnlyStillWorksWithUnavailableRawDirectory() throws Exception {
+        UUID event=UUID.randomUUID();Path blocked=ROOT.resolve("summary-only-"+event);Files.writeString(blocked,"not a directory");
+        try {
+            var broken=new CameraLogService(g,validator,new CameraLogStorage(g,blocked.toString(),10L<<30,0),10,false);
+            assertThat(broken.store(principal,event,json(summary(event)),null).created()).isTrue();
+            assertThat(key(event)).isNull();
+        } finally { Files.deleteIfExists(blocked); }
     }
 
     @Test void expiryKeepsSummaryAndReceiptsAndNeverResurrectsRaw() throws Exception {
