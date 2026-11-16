@@ -458,6 +458,8 @@ def ms(x) -> str:
 
 
 def build(games: list[Game], out: Path) -> None:
+    # Keep tutorials in the download/cache for model training, not race denominators.
+    games = [g for g in games if g.map != 'Tutorial']
     raw_games = [g for g in games if g.log is not None]
     all_counts = {g.event: request_counts(g) for g in games}
     counts = {e: [r for r in rs if (r['motion'], r['target']) not in LISTENING] for e, rs in all_counts.items()}

@@ -9,7 +9,9 @@
 
 ## 측정 구간과 의미
 
-모든 값은 **경기 출발부터 종료 또는 그만두기까지**의 한 경기에서 계산한다. 준비·튜토리얼·결과 화면을 제외하고 일시정지 구간도 제외한다. `durationMs`는 이 유효 구간의 길이이며 웹캠 중단 시간은 포함한다. `startedAt`은 오프셋이 있는 출발 시각, `endReason`은 `completed` 또는 `aborted`다. 출발 직후 중단은 0ms도 허용한다.
+경기 로그의 값은 **경기 출발부터 종료 또는 그만두기까지**의 한 경기에서 계산한다. 경기 요약에는 준비·튜토리얼·결과 화면과 일시정지 구간을 포함하지 않는다. `durationMs`는 이 유효 구간의 길이이며 웹캠 중단 시간은 포함한다. `startedAt`은 오프셋이 있는 출발 시각, `endReason`은 `completed` 또는 `aborted`다. 출발 직후 중단은 0ms도 허용한다.
+
+튜토리얼도 별도 UUID eventId로 같은 API에 업로드할 수 있다(S15P31A206-284/288). `mapId=Tutorial`, `mapVersion=rulesVersion=local`, seats 4개, requests 빈 배열, highlight teams 2개 형식을 쓴다. 요약과 CSV 첫 줄 `#meta`의 `raceEventId`는 연결 경기 UUID 문자열 또는 null이며 그대로 보존한다. 최초 업로드 전에 확정하고 재전송 시 변경하지 않는다. null에서 UUID로 바꿔 같은 eventId에 재전송하면 409다. 별도 맵 DB 등록은 필요하지 않다. 튜토리얼 원본은 학습용으로 유지하되 경기 대시보드·CSV·인식 리포트 집계에서는 제외한다. [후보 API와 연동 주의점](../development/motion-improve-api.md)을 참고한다.
 
 | 필드 | schema 1 정의 |
 | --- | --- |

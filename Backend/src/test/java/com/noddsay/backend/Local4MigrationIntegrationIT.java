@@ -28,7 +28,7 @@ class Local4MigrationIntegrationIT {
                     sql.execute("INSERT INTO noddsay.external_identities VALUES ('GOOGLE','unchanged-subject','"+orphan+"',now())");
                 }
                 Flyway.configure().dataSource(testUrl,user,password).defaultSchema("public")
-                        .locations("classpath:db/migration").load().migrate();
+                        .locations("classpath:db/migration").target("22").load().migrate();
                 try(var connection=DriverManager.getConnection(testUrl,user,password);var sql=connection.createStatement()) {
                     try(var rows=sql.executeQuery("SELECT display_name,password_hash FROM noddsay.accounts WHERE user_id='"+owner+"'")) {
                         assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("기존팀");

@@ -108,7 +108,7 @@ def check_surface():
             require("X-Request-Id" in response.get("headers", {}), "Missing request ID")
             if code == "204":
                 require("content" not in response, "204 must not have a body")
-    require(len(ops) == 47, "Expected 47 active operations")
+    require(len(ops) == 53, "Expected 53 active operations")
     require(len(ops) == sum(method in METHODS for item in SPEC["paths"].values() for method in item), "Duplicate operation IDs")
     for path, method, operation in ops.values():
         require(not path.startswith(("/rooms", "/races", "/leaderboards")) and "/versions/" not in path, "Retired path exposed")
@@ -181,6 +181,10 @@ def check_camera_contract():
     extended = deepcopy(fixture)
     extended["futureMetric"] = {"sampleCount": 42}
     validator(schema_path).validate(extended)
+    for race_id in (None, "28800000-0000-4000-8000-000000000001"):
+        for reason in ("completed", "aborted"):
+            tutorial = dict(fixture, mapId="Tutorial", mapVersion="local", rulesVersion="local", requests=[], raceEventId=race_id, endReason=reason)
+            validator(schema_path).validate(tutorial)
     cases = []
     wrong_version = deepcopy(fixture); wrong_version["schema"] = 2; cases.append(wrong_version)
     missing_seat = deepcopy(fixture); missing_seat["seats"].pop(); cases.append(missing_seat)
@@ -195,6 +199,29 @@ def check_camera_contract():
     operation = operations()["submitCameraLog"][2]
     require("multipart/form-data" in operation["requestBody"]["content"], "Camera upload must be multipart")
     require(set(operation["responses"]) >= {"200", "201", "400", "401", "409", "410", "413", "429", "503"}, "Camera retry/error contract incomplete")
+
+
+def check_motion_contract():
+    ops = operations()
+    for name in ("putMotionCandidate", "listPcMotionCandidates", "claimMotionCandidateMr", "recordMotionCandidateMr"):
+        require(ops[name][2]["security"] == [{"MotionPcToken": []}], "Missing machine authentication")
+    for name in ("listDeveloperMotionCandidates", "decideMotionCandidate"):
+        require(ops[name][2]["security"] == [{"WebSessionCookie": []}], "Missing developer session")
+    decision = ops["decideMotionCandidate"][2]
+    require(any(p["name"] == "X-CSRF-Token" and p.get("required") for p in decision["parameters"]), "Missing decision CSRF")
+    for schema, field in (("MotionCandidateUpload", "expectedRevision"), ("MotionCandidateDecision", "expectedRevision"), ("MotionMrClaim", "claimId"), ("MotionMrRecord", "claimId")):
+        require(field in SPEC["components"]["schemas"][schema]["required"], "Missing optimistic revision or MR claim")
+    body = deepcopy(SPEC["components"]["schemas"]["MotionCandidateUpload"]["example"])
+    body.update(kind="rowingModel", changes={"rowingModel":"models/candidate.json"}, current={"rowingModelSha":"a" * 64})
+    validator(("components", "schemas", "MotionCandidateUpload")).validate(body)
+    for schema in ("MotionCandidateUpload", "MotionCandidateDecision", "MotionMrClaim", "MotionMrRecord"):
+        invalid = deepcopy(SPEC["components"]["schemas"][schema]["example"])
+        del invalid[SPEC["components"]["schemas"][schema]["required"][-1]]
+        try:
+            validator(("components", "schemas", schema)).validate(invalid)
+        except ValidationError:
+            continue
+        raise ValueError("Missing required motion candidate field accepted")
 
 
 def check_links():
@@ -216,6 +243,7 @@ if __name__ == "__main__":
     negative_count = check_rejected_inputs()
     check_flow()
     check_camera_contract()
+    check_motion_contract()
     links = check_links()
     print(f"PASS: OpenAPI 3.0.3; {operation_count} operations; {examples} examples; {negative_count} rejected inputs; sample flow; {links} local links.")
     print("Contract validation only: no server, Unity build, or physical gameplay tested.")
