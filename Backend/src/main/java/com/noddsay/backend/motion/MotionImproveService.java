@@ -37,6 +37,7 @@ public class MotionImproveService {
                 "mr",row.get("mr_url")==null?null:object("url",row.get("mr_url"),"iid",row.get("mr_iid"),
                     "branch",row.get("mr_branch"),"createdAt",instant(row,"mr_created_at"))));
         if(pc)out.put("claimId",row.get("claim_id"));
+        else out.put("review",MotionCandidateReview.from(payload,row.get("id").toString(),row.get("candidate_key").toString()));
         return out;
     }
     private static Object instant(Map<String,Object> row,String key) { return row.get(key)==null?null:((Timestamp)row.get(key)).toInstant(); }

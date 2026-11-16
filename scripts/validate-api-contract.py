@@ -203,6 +203,19 @@ def check_camera_contract():
 
 def check_motion_contract():
     ops = operations()
+    page = json.loads((ROOT / "Backend/src/test/resources/motion-candidate-web-page.json").read_text(encoding="utf-8"))
+    upload = json.loads((ROOT / "Backend/src/test/resources/motion-candidate-upload.json").read_text(encoding="utf-8"))
+    validator(("components", "schemas", "MotionWebCandidatePage")).validate(page)
+    validator(("components", "schemas", "MotionCandidateUpload")).validate(upload)
+    require(page == example("listDeveloperMotionCandidates", 200), "Web fixture / OpenAPI response drift")
+    for field in ("metrics", "rules", "missedRequests"):
+        invalid_page = deepcopy(page)
+        del invalid_page["items"][0]["review"][field]
+        try:
+            validator(("components", "schemas", "MotionWebCandidatePage")).validate(invalid_page)
+        except ValidationError:
+            continue
+        raise ValueError("Missing web review field accepted: " + field)
     for name in ("putMotionCandidate", "listPcMotionCandidates", "claimMotionCandidateMr", "recordMotionCandidateMr"):
         require(ops[name][2]["security"] == [{"MotionPcToken": []}], "Missing machine authentication")
     for name in ("listDeveloperMotionCandidates", "decideMotionCandidate"):

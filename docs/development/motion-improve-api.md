@@ -58,6 +58,58 @@ PC 요청 전체(실패 사례 포함)의 UTF-8 크기는 최대 64 KiB이며 ch
 - 승인 `{decision:"approve", expectedRevision:1}`, 거절 `{decision:"reject", expectedRevision:1, reason:"검증 데이터 부족"}`.
 - 409이면 기존 결정 버튼을 닫고 최신 목록을 다시 불러온다. 자동으로 새 revision에 승인을 재시도하지 않는다.
 
+### 웹 PR #22 연동 확정 계약 (2026-11-16)
+
+웹 화면은 기존 `/dev-dashboard?tab=motion-candidates`를 사용한다. 임시 `motion-improvement-candidates`, `/approve`, `/reject` 경로는 사용하지 않는다.
+조회 응답은 `{items, total, page, limit}`이고 limit은 20이다. 필터는 소문자 `pending|approved|rejected|mr_pending|mr_created`이며 전체는 status를 생략한다.
+
+| 화면 | 확정 응답 필드 |
+| --- | --- |
+| 후보 식별 | `id`(UUID), `candidateKey`(PC 키), `revision`(결정에 반드시 그대로 전송) |
+| 제목 | `review.title` |
+| 지표 | `review.metrics[]`: `label`, `before`, `after`, `unit`, `beforeText`, `afterText`, `differenceText` |
+| 채택 규칙 | `review.rules[]`: `key`, `label`, `passed`, `value` — 항상 5줄 |
+| 이전·추가 규칙 | `review.additionalRules[]` — 알려지지 않은 키도 버리지 않음 |
+| 놓친 요청 | `review.missedRequests[]`: `id`, `description`, `details` |
+| 거절 사유 / MR 링크 | `reason` / `mr.url` (`mr`은 링크 기록 전 null) |
+| 검토자·시각 | `decidedBy`, `decidedByName`, `decidedAt` |
+
+`review`는 **웹 목록·결정 응답에만** 추가하는 읽기 전용 표현이다. PC 응답과 업로드 형식, 저장 payload, payload_hash, 원본 로그는 변경하지 않는다.
+숫자와 단위는 기존 table 셀에서 명확히 분리되는 경우만 제공한다. 복합 문자열·호환되지 않는 단위는 숫자값이 null이며 원문 `beforeText/afterText/differenceText`를 표시한다. `unit=null`은 단위 미수집이며 무단위나 0을 의미하지 않는다.
+숫자 셀의 단위가 없고 항목명이 `분당 초` 또는 `뒤집힘`을 포함하면 각각 `초/분`, `회`로 해석한다. 임의의 단위를 추측하거나 성능 개선 여부를 재판정하지 않는다.
+
+규칙 키는 threshold에서 `searchGain`, `othersNoDrop`, `offNoIncrease`, `holdoutGain`, `rowing`, rowingModel에서 `holdoutGain`, `holdoutNoDirDrop`, `holdoutOpposite`, `legacy`, `race` 순서다.
+PC는 해당 종류의 5개 결과를 올린다. 기존 일부 규칙만 있는 후보도 보존·조회하며, 없거나 중복된 키는 `passed=null`로 표시한다. 미수집을 통과/실패로 간주하지 않는다. 이 보완으로 기존 승인 정책을 바꾸지는 않는다.
+실패 요청 ID는 `후보 UUID:failure:원본 배열 인덱스`로 같은 revision에서 안정적이고 중복되지 않는다. description은 경기·날짜·요청·자리·조건·측정값·기준값 중 수집된 정보를 조합한다. 원본 객체는 details에 그대로 보존한다. 전체 경기 UUID가 없는 과거 자료도 삭제하거나 임의로 보충하지 않는다.
+
+승인·거절 예시(경로의 ID는 PC 키가 아닌 응답 UUID):
+
+```http
+POST /api/v1/web/developer/motion-improve/candidates/28800000-0000-4000-8000-000000000001/decision
+Content-Type: application/json
+Origin: <WEB_ORIGIN과 정확히 같은 웹 주소>
+X-CSRF-Token: <GET /api/v1/web/auth/session의 csrfToken>
+Cookie: <브라우저가 기존 웹 세션 쿠키를 전송>
+
+{"decision":"approve","expectedRevision":1}
+```
+
+거절 본문은 `{"decision":"reject","expectedRevision":1,"reason":"검증 날짜의 요청 수 부족"}`이다. CSRF 토큰은 세션 응답에서 받아 메모리에만 유지하고 브라우저는 same-origin 쿠키를 보낸다. PC 기계 토큰은 웹에 넣지 않는다.
+
+| 상황 | 응답 |
+| --- | --- |
+| 비로그인 / 일반 계정 | 401 / 403 |
+| 잘못된 Origin 또는 CSRF | 403 |
+| 거절 사유 누락·공백·2,000자 초과 | 400 `REJECTION_REASON_REQUIRED` |
+| 다른 사람이 결정했거나 PC가 갱신한 이전 revision | 409 `CANDIDATE_CHANGED` |
+| 고정된 상태에 새로운 변경 시도 | 409 `CANDIDATE_IMMUTABLE` |
+| 동일 결정자의 동일 결정·사유·직전 revision 재전송 | 200, 추가 변경 없음 |
+
+승인 후 최신 revision으로 MR 예약 전 거절하는 것은 허용한다. MR 예약이 먼저 끝나면 거절은 409다. `mr_pending`은 MR 생성 작업 중이며 링크가 아직 없으므로 승인으로 표시하거나 다시 승인하지 않는다.
+
+실행 가능한 샘플은 [PC 업로드 JSON](../../Backend/src/test/resources/motion-candidate-upload.json), [웹 목록 응답 JSON](../../Backend/src/test/resources/motion-candidate-web-page.json)에 있다. 가상 데이터이며 운영 경기·사용자 자료가 아니다. OpenAPI에도 목록·승인 응답 및 승인·거절 요청 예시가 포함돼 있다.
+검증 환경·명령·브랜치와 통합 순서는 [웹 연동 검증 안내](motion-candidate-contract-verification.md)를 따른다.
+
 ## 튜토리얼 호환
 
 `mapId=Tutorial`, `mapVersion=rulesVersion=local`, seats 4개, requests 빈 배열, highlight teams 2개를 기존 카메라 API로 받는다. raceEventId는 요약 JSON과 CSV #meta에 문자열/null로 보존한다. 서버는 연결 경기의 존재를 강제하지 않으므로 튜토리얼이 먼저 도착해도 된다.

@@ -130,10 +130,40 @@ class MotionImproveIntegrationIT {
     }
     @Test void concurrentReviewDecisionsHaveOneWinner() throws Exception {
         var c=create("decisions");
+        var otherDeveloper=account();g.db.update("INSERT INTO noddsay.developer_accounts(user_id) VALUES(?)",otherDeveloper.id());
         try(var pool=Executors.newFixedThreadPool(2)) {
-            var a=pool.submit(()->decision(c,"approve",""));var b=pool.submit(()->decision(c,"reject","검증 부족"));
+            var a=pool.submit(()->decision(c,"approve",""));var b=pool.submit(()->web("POST","/"+c.path("id").asText()+"/decision",
+                object("decision","reject","reason","검증 부족","expectedRevision",c.path("revision").asLong()),otherDeveloper));
             assertThat(List.of(a.get().statusCode(),b.get().statusCode())).containsExactlyInAnyOrder(200,409);
         }
+    }
+    @Test void webProjectionSharesPcIdentityAndDoesNotRewriteEvidence() throws Exception {
+        var c=create("web-contract");String id=c.path("id").asText();
+        var original=g.db.queryForMap("SELECT payload::text,payload_hash,revision FROM noddsay.motion_improve_candidates WHERE id=?",UUID.fromString(id));
+        assertThat(c.has("review")).isFalse();
+        var page=g.parse(web("GET","?status=pending&page=0",null,developer).body());
+        JsonNode web=null;for(var item:page.path("items"))if(item.path("id").asText().equals(id))web=item;
+        assertThat(web).isNotNull();assertThat(web.path("revision")).isEqualTo(c.path("revision"));
+        assertThat(web.path("candidateKey")).isEqualTo(c.path("candidateKey"));
+        assertThat(web.path("review").path("metrics").path(0).path("unit").asText()).isEqualTo("%");
+        assertThat(web.path("review").path("rules").size()).isEqualTo(5);
+        assertThat(web.path("review").path("missedRequests").path(0).path("description").asText()).contains("diagnostic-id","자리 1");
+        assertThat(g.db.queryForMap("SELECT payload::text,payload_hash,revision FROM noddsay.motion_improve_candidates WHERE id=?",UUID.fromString(id))).isEqualTo(original);
+        var response=decision(c,"approve","");assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(g.parse(response.body()).path("review")).isEqualTo(web.path("review"));
+        var other=account();g.db.update("INSERT INTO noddsay.developer_accounts(user_id) VALUES(?)",other.id());
+        assertThat(web("POST","/"+id+"/decision",object("decision","approve","expectedRevision",1),other).statusCode()).isEqualTo(409);
+        assertThat(web("POST","/"+id+"/decision",object("decision","approve","expectedRevision",2),other).statusCode()).isEqualTo(409);
+    }
+    @Test void paginationAndStatusFilterDoNotHideCandidatesAfterFirstPage() throws Exception {
+        var first=create("page-0");for(int i=1;i<21;i++)create("page-"+i);
+        var a=g.parse(web("GET","?page=0",null,developer).body());var b=g.parse(web("GET","?page=1",null,developer).body());
+        assertThat(a.path("total").asInt()).isEqualTo(21);assertThat(a.path("items").size()).isEqualTo(20);
+        assertThat(b.path("items").size()).isEqualTo(1);
+        var ids=new HashSet<String>();for(var page:List.of(a,b))for(var row:page.path("items"))ids.add(row.path("id").asText());
+        assertThat(ids).hasSize(21);assertThat(decision(first,"approve","").statusCode()).isEqualTo(200);
+        var approved=g.parse(web("GET","?status=approved",null,developer).body());
+        assertThat(approved.path("total").asInt()).isEqualTo(1);assertThat(approved.path("items").path(0).path("id")).isEqualTo(first.path("id"));
     }
     @Test void rejectedCandidateCannotBeResubmittedOrReopenedAndReasonIsRequired() throws Exception {
         var c=create("rejected");assertThat(decision(c,"reject","  ").statusCode()).isEqualTo(400);

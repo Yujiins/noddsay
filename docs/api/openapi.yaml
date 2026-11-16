@@ -3038,11 +3038,127 @@ paths:
       responses:
         '200':
           description: Saved candidate or paginated list.
-          headers: *motionpaths001
+          headers: &motionweb002
+            X-Request-Id:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MotionCandidatePage'
+                $ref: '#/components/schemas/MotionWebCandidatePage'
+              example:
+                items:
+                - kind: threshold
+                  target: CrocClap
+                  targetLabel: 악어박수
+                  changes: &motionweb003
+                    CrocDx: 0.6
+                  current: &motionweb004
+                    CrocDx: 0.5
+                  run: runs/20261116-090000
+                  judgeVersion: c8452beb2f25
+                  summary: &motionweb005
+                    holdoutGainPp: 7.0
+                  rules: &motionweb006
+                  - key: searchGain
+                    ok: true
+                    text: 탐색 날짜 성공률 개선
+                    value: 50% → 57%, +7%p
+                  - key: othersNoDrop
+                    ok: true
+                    text: 다른 동작 성공 수 유지
+                    value: 하락 없음
+                  - key: offNoIncrease
+                    ok: true
+                    text: 요청 없는 인식 증가 제한
+                    value: 0.10 → 0.10초/분
+                  - key: holdoutGain
+                    ok: true
+                    text: 검증 날짜 성공률 개선
+                    value: 50% → 57%, +7%p
+                  - key: rowing
+                    ok: true
+                    text: 노 젓기 성능 유지
+                    value: 전진 120 → 120초, 뒤집힘 2 → 2
+                  table: &motionweb007
+                  - - 악어박수 성공률
+                    - 50% (25/50)
+                    - 57% (57/100)
+                    - +7%p
+                  - - 요청 없을 때 켜짐(분당 초)
+                    - '0.10'
+                    - '0.10'
+                    - 변화 없음
+                  failures: &motionweb008
+                  - &motionweb001
+                    game: 67fadedd
+                    date: '2026-11-13'
+                    request: 41
+                    slot: 2
+                    cond: CrocDx
+                    value: 0.58
+                    threshold: 0.5
+                  id: 28800000-0000-4000-8000-000000000001
+                  candidateKey: CrocDx=0.6
+                  revision: 1
+                  status: pending
+                  reason: ''
+                  proposedAt: '2026-11-16T01:00:00Z'
+                  updatedAt: '2026-11-16T01:00:00Z'
+                  decidedAt: null
+                  decidedBy: null
+                  decidedByName: null
+                  mr: null
+                  review: &motionweb009
+                    title: 악어박수 · CrocDx=0.6
+                    metrics:
+                    - label: 악어박수 성공률
+                      before: 50
+                      after: 57
+                      unit: '%'
+                      beforeText: 50% (25/50)
+                      afterText: 57% (57/100)
+                      differenceText: +7%p
+                    - label: 요청 없을 때 켜짐(분당 초)
+                      before: 0.1
+                      after: 0.1
+                      unit: 초/분
+                      beforeText: '0.10'
+                      afterText: '0.10'
+                      differenceText: 변화 없음
+                    rules:
+                    - key: searchGain
+                      label: 탐색 날짜 성공률 개선
+                      passed: true
+                      value: 50% → 57%, +7%p
+                    - key: othersNoDrop
+                      label: 다른 동작 성공 수 유지
+                      passed: true
+                      value: 하락 없음
+                    - key: offNoIncrease
+                      label: 요청 없는 인식 증가 제한
+                      passed: true
+                      value: 0.10 → 0.10초/분
+                    - key: holdoutGain
+                      label: 검증 날짜 성공률 개선
+                      passed: true
+                      value: 50% → 57%, +7%p
+                    - key: rowing
+                      label: 노 젓기 성능 유지
+                      passed: true
+                      value: 전진 120 → 120초, 뒤집힘 2 → 2
+                    additionalRules: []
+                    missedRequests:
+                    - id: 28800000-0000-4000-8000-000000000001:failure:0
+                      description: 경기 67fadedd · 날짜 2026-11-13 · 요청 41 · 자리 2 · 조건 CrocDx · 측정값 0.58 · 기준값 0.5
+                      details: *motionweb001
+                total: 1
+                page: 0
+                limit: 20
         '400':
           $ref: '#/components/responses/Error400'
         '401':
@@ -3067,7 +3183,9 @@ paths:
       summary: 개선 후보 승인·거절
       description: expectedRevision prevents approval of unseen evidence. Pending -> approved/rejected; approved -> rejected
         until MR is claimed. Reject requires nonblank reason (400). Immutable states or stale revision 409. Existing web write
-        limit is 16 KiB.
+        limit is 16 KiB. Same actor + previous revision + identical decision/reason retries return 200 unchanged. Another actor
+        or stale evidence returns 409 CANDIDATE_CHANGED; a new decision on frozen state returns 409 CANDIDATE_IMMUTABLE. Approval
+        may be revoked by rejection before MR claim using the latest revision.
       tags:
       - Motion improvement
       security:
@@ -3093,11 +3211,35 @@ paths:
       responses:
         '200':
           description: Saved candidate or paginated list.
-          headers: *motionpaths001
+          headers: *motionweb002
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MotionCandidate'
+                $ref: '#/components/schemas/MotionWebCandidate'
+              example:
+                kind: threshold
+                target: CrocClap
+                targetLabel: 악어박수
+                changes: *motionweb003
+                current: *motionweb004
+                run: runs/20261116-090000
+                judgeVersion: c8452beb2f25
+                summary: *motionweb005
+                rules: *motionweb006
+                table: *motionweb007
+                failures: *motionweb008
+                id: 28800000-0000-4000-8000-000000000001
+                candidateKey: CrocDx=0.6
+                revision: 2
+                status: approved
+                reason: ''
+                proposedAt: '2026-11-16T01:00:00Z'
+                updatedAt: '2026-11-16T01:01:00Z'
+                decidedAt: '2026-11-16T01:01:00Z'
+                decidedBy: 28800000-0000-4000-8000-000000000002
+                decidedByName: 검토자
+                mr: null
+                review: *motionweb009
         '400':
           $ref: '#/components/responses/Error400'
         '401':
@@ -3122,6 +3264,16 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/MotionCandidateDecision'
+            examples:
+              approve:
+                value:
+                  decision: approve
+                  expectedRevision: 1
+              reject:
+                value:
+                  decision: reject
+                  expectedRevision: 1
+                  reason: 검증 날짜의 요청 수 부족
 components:
   securitySchemes:
     MotionPcToken:
@@ -3321,6 +3473,125 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    MotionReviewMetric:
+      type: object
+      required:
+      - label
+      - before
+      - after
+      - unit
+      - beforeText
+      - afterText
+      - differenceText
+      properties:
+        label:
+          type: string
+        before:
+          type: number
+          nullable: true
+        after:
+          type: number
+          nullable: true
+        unit:
+          type: string
+          nullable: true
+        beforeText:
+          type: string
+        afterText:
+          type: string
+        differenceText:
+          type: string
+      description: Conservative parsing of table cells. Unknown, composite or incompatible units give null numeric values; always
+        render beforeText/afterText/differenceText to preserve evidence. unit=null means unspecified, not unitless.
+    MotionReviewRule:
+      type: object
+      required:
+      - key
+      - label
+      - passed
+      - value
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        passed:
+          type: boolean
+          nullable: true
+        value:
+          type: string
+      description: passed=null means missing or ambiguous legacy evidence. Five keys per kind are documented in motion-improve-api.md;
+        additional unknown rules remain separate.
+    MotionMissedRequest:
+      type: object
+      required:
+      - id
+      - description
+      - details
+      properties:
+        id:
+          type: string
+        description:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    MotionCandidateReview:
+      type: object
+      required:
+      - title
+      - metrics
+      - rules
+      - additionalRules
+      - missedRequests
+      properties:
+        title:
+          type: string
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/MotionReviewMetric'
+          maxItems: 500
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/MotionReviewRule'
+          minItems: 5
+          maxItems: 5
+        additionalRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/MotionReviewRule'
+          maxItems: 500
+        missedRequests:
+          type: array
+          items:
+            $ref: '#/components/schemas/MotionMissedRequest'
+          maxItems: 500
+      description: Web-only derived view; original PC payload and hash are unchanged. Missing or duplicate canonical rules have
+        passed=null, never an inferred pass. Raw texts and failure details remain available.
+    MotionWebCandidate:
+      type: object
+      allOf:
+      - $ref: '#/components/schemas/MotionCandidate'
+      - type: object
+        required:
+        - review
+        properties:
+          review:
+            $ref: '#/components/schemas/MotionCandidateReview'
+    MotionWebCandidatePage:
+      type: object
+      allOf:
+      - $ref: '#/components/schemas/MotionCandidatePage'
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/MotionWebCandidate'
     MotionCandidateUpload:
       type: object
       additionalProperties: false
