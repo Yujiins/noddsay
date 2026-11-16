@@ -31,7 +31,7 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
         if ("POST".equals(request.getMethod()) && path.matches("/api/v1/auth/desktop/launches/[^/]+/(bind|exchange)")) return true;
-        return path.startsWith(WebAuthPolicy.PREFIX) || ("POST".equals(request.getMethod()) && PUBLIC_AUTH_PATHS.contains(path))
+        return path.startsWith(com.noddsay.backend.motion.MotionPcFilter.PREFIX) || path.startsWith(WebAuthPolicy.PREFIX) || ("POST".equals(request.getMethod()) && PUBLIC_AUTH_PATHS.contains(path))
                 || ("GET".equals(request.getMethod()) && Set.of("/actuator/health", "/actuator/health/liveness",
                         "/actuator/health/readiness", "/api/v1/client-releases/latest", "/api/v1/rankings").contains(path));
     }

@@ -37,6 +37,7 @@ class CameraLogIntegrationIT {
     @Autowired CameraLogService service;
     @Autowired CameraSummary validator;
     @Autowired CameraLogStorage storage;
+    @Autowired com.noddsay.backend.game.DeveloperGameplayService dashboard;
     @LocalServerPort int port;
     final HttpClient http = HttpClient.newHttpClient();
     AuthDtos.AuthSession session;
@@ -100,6 +101,40 @@ class CameraLogIntegrationIT {
         if (token != null) req.header("Authorization", "Bearer " + token);
         req.PUT(chunked ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)) : HttpRequest.BodyPublishers.ofByteArray(body));
         return http.send(req.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void tutorialUploadsPreserveRaceLinksAndRawBytesWithoutEnteringRaceStatisticsOrCsv() throws Exception {
+        String version="tutorial288-"+UUID.randomUUID();UUID race=UUID.randomUUID();
+        var raceSummary=summary(race);raceSummary.put("clientVersion",version);raceSummary.put("startedAt",g.now().toString());
+        assertThat(upload(race,json(raceSummary),gzip(race,"0,ROUND,Start\n"),session.accessToken(),false,false).statusCode()).isEqualTo(201);
+        var game=g.node(GameSupport.object("mapId","tropical-river","mapName","강","mapVersion","1","clientVersion",version,"inputMode","CAMERA","startedAt",g.now(),"playDurationMs",420000,"teams",List.of()));
+        g.db.update("INSERT INTO noddsay.gameplay_logs(user_id,event_id,body_hash,body) VALUES(?,?,?,?::jsonb)",principal.userId(),race,g.hash(game),g.encode(game));
+        for(String reason:List.of("completed","aborted"))for(boolean linked:List.of(false,true)) {
+            UUID event=UUID.randomUUID();var n=summary(event);n.put("mapId","Tutorial");n.put("mapVersion","local");n.put("rulesVersion","local");n.put("durationMs",20000);n.put("endReason",reason);n.put("clientVersion",version);n.put("startedAt",g.now().toString());n.putArray("requests");
+            if(linked)n.put("raceEventId",race.toString());else n.putNull("raceEventId");
+            for(var seat:n.path("seats"))((ObjectNode)seat).set("rowSeconds",g.node(GameSupport.object("forward",10,"backward",1,"none",9)));
+            var out=new ByteArrayOutputStream();try(var zip=new GZIPOutputStream(out)) {zip.write(("#meta "+g.encode(n)+"\n"+CameraLogStorage.CSV_HEADER+"\n0,RREQ,1,Forward\n1,RREQEND,1,completed\n").getBytes(StandardCharsets.UTF_8));}
+            byte[] raw=out.toByteArray();var response=upload(event,json(n),raw,session.accessToken(),true,false);
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+            var saved=g.parse(g.db.queryForObject("SELECT summary::text FROM noddsay.camera_log_summaries WHERE user_id=? AND event_id=?",String.class,principal.userId(),event));
+            assertThat(saved.path("raceEventId")).isEqualTo(n.path("raceEventId"));assertThat(saved.path("requests")).isEmpty();
+            assertThat(Files.readAllBytes(storage.resolve(key(event)))).isEqualTo(raw);
+            if(!linked && reason.equals("completed")) {
+                assertThat(upload(event,json(n),raw,session.accessToken(),false,false).statusCode()).isEqualTo(200);
+                n.put("raceEventId",race.toString());assertThat(upload(event,json(n),raw,session.accessToken(),false,false).statusCode()).isEqualTo(409);
+            }
+        }
+        assertThat(count()).isEqualTo(5);
+        var filter=new com.noddsay.backend.game.DeveloperGameplayService.Filter(null,null,null,version,null,null);
+        var listing=g.node(dashboard.list(filter,0,50));assertThat(listing.path("total").asInt()).isEqualTo(1);
+        assertThat(listing.toString()).doesNotContain("Tutorial");
+        try(var zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(dashboard.csv(filter)))) {
+            while(zip.getNextEntry()!=null)assertThat(new String(zip.readAllBytes(),StandardCharsets.UTF_8)).doesNotContain("Tutorial");
+        }
+        // Even a malformed historical join cannot count a tutorial as race camera evidence.
+        g.db.update("UPDATE noddsay.camera_log_summaries SET map_id='Tutorial' WHERE user_id=? AND event_id=?",principal.userId(),race);
+        assertThat(g.node(dashboard.detail(principal.userId(),race)).path("cameraCollected").asBoolean()).isFalse();
+        assertThat(g.node(dashboard.list(filter,0,50)).path("games").get(0).path("cameraCollected").asBoolean()).isFalse();
     }
 
     @Test void httpStoresAllMetricsAndUnknownFieldsWithPrivateServerGeneratedPath() throws Exception {
