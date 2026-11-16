@@ -131,8 +131,16 @@ namespace Noddsay.Gameplay
         {
             var race = Race;
             var boat = stage != null ? stage.Boat(team) : null;
-            return race != null && race.IsRacing && boat != null && !boat.HasFinished && NextItem(team) != RaceItemType.None;
+            var inventory = Inventory(team);
+            return race != null && race.IsRacing && boat != null && !boat.HasFinished && NextItem(team) != RaceItemType.None
+                && CanAct(team, boat, inventory);
         }
+
+        // HUD clicks, direct uses and the standing motion must follow the same restrictions.
+        // In particular a team already defending cannot immediately fire back and put both teams in defence.
+        private bool CanAct(int team, KeyboardRowingBoat boat, ItemInventory inventory) => inventory != null
+            && !inventory.IsRouletteRolling && !boat.IsStunned && !lightning.IsStruck(team)
+            && (Router == null || !AnyRequestTargets(Router, team));
 
         /// <summary>
         /// The use input of a team. Validates the race state, applies the effect of the oldest held item and spends that item exactly
@@ -147,6 +155,7 @@ namespace Noddsay.Gameplay
             var inventory = Inventory(team);
             if (race == null || !race.IsRacing || boat == null || inventory == null || rulesAsset == null) return Refuse(team, "지금은 아이템을 쓸 수 없어요");
             if (boat.HasFinished || race.FinishTime(team) >= 0f) return Refuse(team, "이미 도착했어요");
+            if (!CanAct(team, boat, inventory)) return Refuse(team, "동작을 마친 뒤 아이템을 써주세요");
             if (Time.time - lastUseAt[team] < rulesAsset.ItemUseCooldownSeconds) return false; // repeated input: silently ignored, nothing spent
             RaceItemType item = inventory.ItemAt(0);
             if (item == RaceItemType.None) return Refuse(team, "가진 아이템이 없어요");
@@ -286,10 +295,7 @@ namespace Noddsay.Gameplay
             int team = (int)t;
             var router = Router; var rulesAsset = Rules;
             if (!ValidTeam(team) || router == null || rulesAsset == null || code != rulesAsset.ItemUseMotion) return;
-            var boat = stage != null ? stage.Boat(team) : null;
-            var inventory = Inventory(team);
-            if (!CanUse(team) || inventory == null || inventory.IsRouletteRolling || lightning.IsStruck(team) || boat == null || boat.IsStunned
-                || AnyRequestTargets(router, team)) return;
+            if (!CanUse(team)) return;
             TryUse(team);
         }
 
