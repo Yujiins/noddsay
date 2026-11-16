@@ -21,6 +21,7 @@
     "offTolerancePerMin": 0.0,
     "rowForwardDropPct": 1.0
   },
+  "server": { "url": "", "tokenEnv": "MOTION_IMPROVE_PC_TOKEN", "timeoutSec": 30 },
   "gitlab": {
     "url": "https://gitlab.example.com",
     "project": 0,

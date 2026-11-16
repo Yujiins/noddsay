@@ -10,9 +10,9 @@
 | 1. 벤치 배치 실행 · `replay.json` · 캐시 | **됨** | `Assets/_Project/Editor/CameraReplayBench.cs` |
 | 2. 후보 자동 생성 | **됨**(한 사람 동작 기준값) | `scripts/motion-improve/motion_improve.py propose` |
 | 3. 채택 규칙 | **됨** | `… judge` |
-| 4. 튜토리얼 노 젓기 라벨 · 재학습 | **PC 쪽 됨**(가짜 로그로 끝까지 확인). 게임 튜토리얼 지시 · 로그 줄은 기획 확인 대기 | `… rowing`, [인수인계](motion-auto-improve-handoff.md) 3 |
-| 5. 대시보드 승인 | **임시로 PC 승인 파일**(`Logs/motion-improve/approvals.json`), 서버 · 웹은 요청 | [인수인계](motion-auto-improve-handoff.md) 1 · 2 |
-| 6. PC의 MR 생성 + 예약 실행 | **됨**(MR은 `--create`일 때만) | `… mr`, `nightly.ps1`, `register-task.ps1` |
+| 4. 튜토리얼 노 젓기 라벨 · 재학습 | **PC 쪽 됨**(가짜 로그로 끝까지 확인). 게임 튜토리얼 지시 · 로그 줄은 S15P31A206-284 브랜치(MR 전) | `… rowing`, [인수인계](motion-auto-improve-handoff.md) 3 |
+| 5. 대시보드 승인 | **서버 API 됨**(develop, [motion-improve-api.md](motion-improve-api.md)) · **PC 연결 코드 됨**(2026-11-16, 서버와 같은 검사 규칙을 넣은 가짜 서버 시험 + 실제 밤 작업 결과로 확인). 실제 서버에 붙여 보기 · 운영 배포 · 기계 토큰 설정 남음 | `config.json server.url`, [README](../../scripts/motion-improve/README.md) '승인 원본: 서버' |
+| 6. PC의 MR 생성 + 예약 실행 | **됨**(MR은 `--create`일 때만, 서버 모드면 MR 예약 · 링크 기록까지). 밤에 PC를 깨워 돌고 도는 동안 절전 막음 | `… mr`, `nightly.ps1`, `register-task.ps1` |
 
 사용법 · 설정 · 걸리는 시간: [scripts/motion-improve/README.md](../../scripts/motion-improve/README.md).
 
@@ -116,14 +116,17 @@
 - 채택: 안 쓴 경기에서 앞/뒤 정확도가 기존보다 높고, 기존 9명 데이터에서 떨어지지 않고, 후진 오판정이 늘지 않을 때.
 - 게임 흐름이 바뀌므로 기획 확인 후 진행.
 
-### 5. 대시보드 승인 — 1차는 PC 승인 파일, 서버 · 웹은 [인수인계](motion-auto-improve-handoff.md)
+### 5. 대시보드 승인 — 서버 API(develop) · PC 연결 됨, 운영 배포 · 토큰 남음
+- **됨(2026-11-16)**: 백엔드가 [motion-improve-api.md](motion-improve-api.md) 계약으로 구현(V29, PC 4 · 웹 2). PC는 `config.json` `server.url` + 환경 변수 `MOTION_IMPROVE_PC_TOKEN`이 있으면
+  서버를 승인 원본으로 쓴다(후보 올리기 · 거절 기록 보기 · MR 예약 · 링크 기록 · 끊긴 예약 이어서). 없으면 PC 승인 파일. 둘을 동시에 원본으로 쓰지 않는다.
 - PC가 후보 결과(JSON: 대상, 현재값 → 후보값, 전후 수치, 검증 날짜 결과, 실패 장면 목록)를 서버에 업로드하는 개발자 API.
 - `/dev-dashboard`에 후보 카드: 전후 수치표, 실패 장면(관절 재생), [승인] / [거절(사유)].
 - 서버는 상태(대기 · 승인 · 거절 · MR 생성됨 + MR 링크)만 저장. GitLab 호출 없음.
 
-### 6. PC의 MR 생성 + 예약 실행 — 됨(서버 업로드 · MR 링크 기록은 서버 API가 생기면)
+### 6. PC의 MR 생성 + 예약 실행 — 됨
 - 밤 작업 순서: 승인된 후보 MR 생성 → 새 로그 받기 → 리포트 → 후보 생성 → 벤치 / 재학습 → 결과 업로드.
-- MR: 브랜치 `auto/motion-<대상>-<날짜>`, 본문에 전후 수치표 · 채택 규칙 결과. 생성 후 서버에 MR 링크 기록.
+- MR: 브랜치 `feature/<Jira 키>-auto-<대상>-<서버 ID 앞 8자리>`(서버 모드 — 같은 후보는 늘 같은 이름이라 끊긴 뒤 이미 있는 MR을 찾음, PC 파일 모드는 `auto/motion-<대상>-<날짜>`), 본문에 전후 수치표 · 채택 규칙 결과. 생성 후 서버에 MR 링크 기록.
+- 작업 스케줄러는 절전 중이면 깨워서 돌고(충전기 연결 시), 도는 동안 절전 · 대기 모드를 막는다(2026-11-16 PC가 잠든 사이 멈춰 1~2분 작업이 101분 걸림).
 - 토큰은 PC 환경 변수 / 자격 증명 관리자. 저장소에 두지 않음. 권한은 브랜치 · MR 생성까지.
 
 ## 주의

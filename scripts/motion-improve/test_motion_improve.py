@@ -192,6 +192,315 @@ class ApprovalTests(unittest.TestCase):
         self.assertNotIn('Generated', body)
 
 
+def backend_check(key, body):
+    """MotionImproveService.payload() · key() · GameSupport.fields()와 같은 검사(develop db4b4a29). 통과면 None, 아니면 (상태, 코드)."""
+    import re as re_mod
+    allowed = {'id', 'kind', 'target', 'targetLabel', 'changes', 'current', 'run', 'judgeVersion', 'summary', 'rules', 'table', 'failures',
+               'status', 'expectedRevision'}
+
+    def text(n, k, mx):
+        v = n.get(k) if isinstance(n, dict) else None
+        return isinstance(v, str) and v.strip() != '' and len(v) <= mx and not any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in v)
+
+    def number(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if not re_mod.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.=+:-]{0,199}', key):
+        return 422, 'INVALID_CANDIDATE_KEY'
+    if not isinstance(body, dict):
+        return 422, 'VALIDATION_FAILED'
+    if set(body) - allowed:
+        return 400, 'MALFORMED_REQUEST'
+    if not text(body, 'id', 200):
+        return 422, 'VALIDATION_FAILED'
+    if body['id'] != key:
+        return 422, 'CANDIDATE_KEY_MISMATCH'
+    if not all(text(body, f, 256) for f in ('target', 'targetLabel', 'run', 'judgeVersion')):
+        return 422, 'VALIDATION_FAILED'
+    kind = body.get('kind', 'threshold')
+    if 'kind' in body and not text(body, 'kind', 32) or kind not in ('threshold', 'rowingModel'):
+        return 422, 'VALIDATION_FAILED'
+    if not all(isinstance(body.get(f), dict) for f in ('changes', 'current', 'summary')) or not body['changes'] or not body['current']:
+        return 422, 'VALIDATION_FAILED'
+    if kind == 'rowingModel':
+        if not text(body['changes'], 'rowingModel', 512) or not text(body['current'], 'rowingModelSha', 64) \
+                or not re_mod.fullmatch(r'[0-9a-f]{64}', body['current']['rowingModelSha']):
+            return 422, 'VALIDATION_FAILED'
+    elif not all(number(v) for f in ('changes', 'current') for v in body[f].values()):
+        return 422, 'VALIDATION_FAILED'
+    if not all(isinstance(body.get(f), list) and len(body[f]) <= 500 for f in ('rules', 'table', 'failures')):
+        return 422, 'VALIDATION_FAILED'
+    for rule in body['rules']:
+        if not isinstance(rule, dict) or not isinstance(rule.get('ok'), bool) or not (text(rule, 'key', 128) and text(rule, 'text', 1024) and text(rule, 'value', 1024)):
+            return 422, 'VALIDATION_FAILED'
+    for row in body['table']:
+        if not isinstance(row, list) or len(row) != 4 or not all(isinstance(c, str) and len(c) <= 2048 for c in row):
+            return 422, 'VALIDATION_FAILED'
+    if not all(isinstance(f, dict) for f in body['failures']):
+        return 422, 'VALIDATION_FAILED'
+    rev = body.get('expectedRevision')
+    if not number(rev) or rev != int(rev) or rev < 0:
+        return 422, 'VALIDATION_FAILED'
+    if len(json.dumps(body, ensure_ascii=False).encode('utf-8')) > 64 * 1024:
+        return 413, 'PAYLOAD_TOO_LARGE'
+    return None
+
+
+class FakeMotionServer:
+    """서버 PC API 계약(docs/development/motion-improve-api.md, MotionImproveService)을 메모리로 흉내 낸다. 올리기 검사는 backend_check(서버와 같은 규칙)."""
+    TOKEN = 'test-token'
+    PREFIX = '/api/v1/motion-improve/pc/candidates'
+    PROJECT = 'https://gitlab.example.com/team/noddsay'
+
+    def __init__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.rows, self.fail_record = {}, 0
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def route(self, method):
+                from urllib.parse import parse_qs, urlparse
+                u = urlparse(self.path)
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(n)) if n else None
+                if self.headers.get('X-Motion-Improve-Token') != FakeMotionServer.TOKEN:
+                    code, out = 401, {'code': 'MOTION_PC_AUTHENTICATION_REQUIRED', 'message': 'PC 인증이 필요합니다.'}
+                elif not u.path.startswith(FakeMotionServer.PREFIX):
+                    code, out = 404, {'code': 'NOT_FOUND'}
+                else:
+                    code, out = fake.handle(method, u.path[len(FakeMotionServer.PREFIX):], parse_qs(u.query), body)
+                data = json.dumps(out, ensure_ascii=False).encode('utf-8')
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self.route('GET')
+
+            def do_PUT(self):
+                self.route('PUT')
+
+            def do_POST(self):
+                self.route('POST')
+
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.url = f'http://127.0.0.1:{self.httpd.server_address[1]}'
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    @staticmethod
+    def view(r):
+        return {**r['payload'], 'id': r['id'], 'candidateKey': r['key'], 'revision': r['revision'], 'status': r['status'], 'reason': r['reason'],
+                'decidedBy': r.get('by') and 'uuid-of-dev', 'decidedByName': r.get('by'), 'decidedAt': r.get('at'), 'claimId': r.get('claim'), 'mr': r.get('mr')}
+
+    def handle(self, method, rest, q, body):
+        import uuid as uuid_mod
+        from urllib.parse import unquote
+        if method == 'GET' and rest == '':
+            status, page = q.get('status', ['approved'])[0], int(q.get('page', ['0'])[0])
+            items = [self.view(r) for r in self.rows.values() if r['status'] == status]
+            return 200, {'items': items[page * 20:(page + 1) * 20], 'total': len(items), 'page': page, 'limit': 20}
+        seg = rest.lstrip('/').split('/')
+        key, action = unquote(seg[0]), (seg[1] if len(seg) > 1 else '')
+        r = self.rows.get(key)
+        if method == 'PUT' and not action:
+            bad = backend_check(key, body)
+            if bad:
+                return bad[0], {'code': bad[1]}
+            payload = {k: v for k, v in body.items() if k not in ('id', 'expectedRevision', 'status')}
+            h = json.dumps(payload, sort_keys=True)
+            if r is None and body['expectedRevision'] == 0:
+                r = self.rows[key] = {'id': str(uuid_mod.uuid4()), 'key': key, 'payload': payload, 'hash': h, 'revision': 1, 'status': 'pending', 'reason': ''}
+                return 200, self.view(r)
+            if r is None:
+                return 404, {'code': 'CANDIDATE_NOT_FOUND'}
+            if r['status'] != 'pending':
+                return 409, {'code': 'CANDIDATE_IMMUTABLE'}
+            if r['hash'] == h:
+                return 200, self.view(r)
+            if r['revision'] != body['expectedRevision']:
+                return 409, {'code': 'CANDIDATE_CHANGED'}
+            r.update(payload=payload, hash=h, revision=r['revision'] + 1)
+            return 200, self.view(r)
+        if r is None:
+            return 404, {'code': 'CANDIDATE_NOT_FOUND'}
+        if action == 'mr-claim':
+            if r.get('claim') == body['claimId']:
+                return 200, self.view(r)
+            if r['revision'] != body['expectedRevision']:
+                return 409, {'code': 'CANDIDATE_CHANGED'}
+            if r['status'] != 'approved':
+                return 409, {'code': 'CANDIDATE_NOT_APPROVED'}
+            r.update(status='mr_pending', claim=body['claimId'], revision=r['revision'] + 1)
+            return 200, self.view(r)
+        if action == 'mr':
+            import re as re_mod
+            if set(body) != {'claimId', 'url', 'iid', 'branch'} or body['url'] != f'{self.PROJECT}/-/merge_requests/{body["iid"]}' \
+                    or not re_mod.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./-]{0,239}', body['branch']) or '..' in body['branch']:
+                return 422, {'code': 'INVALID_MR_LINK'}
+            if self.fail_record:
+                self.fail_record -= 1
+                return 503, {'code': 'TEMPORARY'}
+            if r.get('claim') != body['claimId']:
+                return 409, {'code': 'CLAIM_CONFLICT'}
+            if r['status'] == 'mr_created':
+                return (200, self.view(r)) if r['mr']['url'] == body['url'] else (409, {'code': 'CANDIDATE_IMMUTABLE'})
+            if r['status'] != 'mr_pending':
+                return 409, {'code': 'MR_CLAIM_REQUIRED'}
+            r.update(status='mr_created', mr={'url': body['url'], 'iid': body['iid'], 'branch': body['branch']}, revision=r['revision'] + 1)
+            return 200, self.view(r)
+        return 404, {'code': 'NOT_FOUND'}
+
+    def decide(self, key, status, reason='', by='개발자'):
+        """웹 대시보드에서 개발자가 한 결정."""
+        r = self.rows[key]
+        r.update(status=status, reason=reason, by=by, at='2026-11-16T09:00:00Z', revision=r['revision'] + 1)
+
+
+class ServerModeTests(unittest.TestCase):
+    """config.json server.url이 있으면 서버가 승인 원본: 올리기 · 거절 기록 · MR 예약 · 링크 기록 · 끊긴 뒤 이어서."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ['MOTION_IMPROVE_HOME'] = self.tmp.name
+        os.environ['TEST_MI_TOKEN'] = FakeMotionServer.TOKEN
+        os.environ['TEST_GITLAB_TOKEN'] = 'not-used'
+        self.fake = FakeMotionServer()
+        self.cfg = mi.load_config()
+        self.cfg['server'] = {'url': self.fake.url, 'tokenEnv': 'TEST_MI_TOKEN', 'timeoutSec': 5}
+        self.cfg['gitlab'] = {**self.cfg['gitlab'], 'jiraKey': 'S15P31A206-999', 'tokenEnv': 'TEST_GITLAB_TOKEN'}
+        self.run = Path(self.tmp.name) / 'runs' / 'r1'
+        self.run.mkdir(parents=True)
+        self.saved = (mi.change_problem, mi.find_mr, mi.open_mr)
+
+    def tearDown(self):
+        mi.change_problem, mi.find_mr, mi.open_mr = self.saved
+        self.fake.close()
+        for k in ('MOTION_IMPROVE_HOME', 'TEST_MI_TOKEN', 'TEST_GITLAB_TOKEN'):
+            os.environ.pop(k, None)
+        self.tmp.cleanup()
+
+    def payload(self, croc=(23, 40)):
+        return mi.threshold_payload(GateTests().run_gate(croc), self.run)
+
+    def pc_file(self):
+        return Path(self.tmp.name) / 'approvals.json'
+
+    def test_upload_new_same_changed_then_decided(self):
+        self.assertEqual(mi.register_results(self.cfg, [self.payload()]), ['CrocDx=0.6'])
+        row = self.fake.rows['CrocDx=0.6']
+        self.assertEqual((row['status'], row['revision'], row['payload']['kind']), ('pending', 1, 'threshold'))
+        self.assertEqual([x['key'] for x in row['payload']['rules']], ['searchGain', 'othersNoDrop', 'offNoIncrease', 'holdoutGain', 'rowing'])
+        self.assertTrue(all(len(x) == 4 and all(isinstance(c, str) for c in x) for x in row['payload']['table']))
+        self.assertFalse(self.pc_file().exists())                                      # 서버 모드면 PC 파일은 안 씀
+        mi.register_results(self.cfg, [self.payload()])
+        self.assertEqual(row['revision'], 1)                                           # 같은 내용 → 그대로
+        mi.register_results(self.cfg, [self.payload((24, 40))])
+        self.assertEqual(row['revision'], 2)                                           # 수치가 바뀜 → 지금 revision으로 고침
+        self.fake.decide('CrocDx=0.6', 'approved')
+        self.assertEqual(mi.register_results(self.cfg, [self.payload((25, 40))]), [])  # 승인된 건 안 건드림
+        self.assertEqual(row['status'], 'approved')
+
+    def test_rejected_value_and_further_are_not_uploaded_again(self):
+        mi.register_results(self.cfg, [self.payload()])
+        self.fake.decide('CrocDx=0.6', 'rejected', reason='노 젓다 박수로 켜짐')
+        further = dict(self.payload(), id='CrocDx=0.65', changes={'CrocDx': 0.65})
+        self.assertEqual(mi.register_results(self.cfg, [further]), [])
+        self.assertNotIn('CrocDx=0.65', self.fake.rows)
+        view = mi.approvals_view(self.cfg)                                             # 후보 만들기도 서버의 거절 기록을 봄
+        self.assertEqual(mi.rejected_blocks(view, 'CrocDx', 0.5, 0.62)['reason'], '노 젓다 박수로 켜짐')
+        self.assertIsNone(mi.rejected_blocks(view, 'CrocDx', 0.5, 0.55))
+
+    def test_missing_token_stops_instead_of_using_pc_file(self):
+        os.environ.pop('TEST_MI_TOKEN')
+        self.assertEqual(mi.register_results(self.cfg, [self.payload()]), [])
+        self.assertEqual((self.fake.rows, self.pc_file().exists()), ({}, False))
+        self.assertEqual(mi.make_mrs(self.cfg, create=True), [])
+        (Path(self.tmp.name) / 'config.json').write_text(json.dumps({'server': self.cfg['server']}), encoding='utf-8')
+        with self.assertRaises(SystemExit) as e:
+            mi.main(['approve', 'CrocDx=0.6'])
+        self.assertIn('웹 대시보드', str(e.exception))                                  # 승인 · 거절은 웹에서
+
+    def test_wrong_token_is_reported_not_crashing(self):
+        os.environ['TEST_MI_TOKEN'] = 'wrong'
+        self.assertEqual(mi.register_results(self.cfg, [self.payload()]), [])
+        with self.assertRaises(mi.ServerError) as e:
+            mi.server_from(self.cfg).items('approved')
+        self.assertEqual((e.exception.status, e.exception.code), (401, 'MOTION_PC_AUTHENTICATION_REQUIRED'))
+
+    def test_mr_claim_link_and_resume_after_lost_link(self):
+        mi.register_results(self.cfg, [self.payload()])
+        self.fake.decide('CrocDx=0.6', 'approved')
+        made, mrs = [], {}
+        mi.change_problem = lambda cfg, c: None
+        mi.find_mr = lambda cfg, token, branch: mrs.get(branch)
+
+        def fake_open(cfg, c, branch, token, key):
+            made.append((c['id'], branch, c['decidedBy']))
+            mrs[branch] = {'web_url': f'https://gitlab.example.com/team/noddsay/-/merge_requests/{len(made)}', 'iid': len(made)}
+            return mrs[branch]
+        mi.open_mr = fake_open
+        self.fake.fail_record = 1                                                      # MR은 만들었는데 서버에 링크 기록이 끊김
+        mi.make_mrs(self.cfg, create=True)
+        row = self.fake.rows['CrocDx=0.6']
+        self.assertEqual(row['status'], 'mr_pending')
+        claims = json.loads((Path(self.tmp.name) / 'mr-claims.json').read_text(encoding='utf-8'))
+        self.assertEqual(claims['CrocDx=0.6']['claimId'], row['claim'])                 # 예약 ID를 먼저 PC에 남김
+        mi.make_mrs(self.cfg, create=True)                                              # 다음 밤: 같은 브랜치의 MR을 찾아 같은 링크로 기록
+        self.assertEqual(len(made), 1)
+        self.assertEqual((row['status'], row['mr']['iid']), ('mr_created', 1))
+        self.assertTrue(made[0][1].startswith('feature/S15P31A206-999-auto-croc-'))
+        self.assertEqual(made[0][2], '개발자')                                          # MR 본문의 승인자 = 웹에서 승인한 사람 이름
+        self.assertEqual(mi.make_mrs(self.cfg, create=True), [])
+
+    def test_changed_develop_value_is_not_claimed(self):
+        mi.register_results(self.cfg, [self.payload()])
+        self.fake.decide('CrocDx=0.6', 'approved')
+        mi.change_problem = lambda cfg, c: 'MoveRules.CrocDx이 지금 0.55라 후보를 만든 값 0.5과 달라요'
+        mi.open_mr = lambda *a: self.fail('MR을 만들면 안 됨')
+        mi.make_mrs(self.cfg, create=True)
+        self.assertEqual(self.fake.rows['CrocDx=0.6']['status'], 'approved')         # 예약 안 함 → 웹에서 거절할 수 있음
+
+    def test_preview_does_not_claim(self):
+        mi.register_results(self.cfg, [self.payload()])
+        self.fake.decide('CrocDx=0.6', 'approved')
+        out = mi.make_mrs(self.cfg, create=False)
+        self.assertEqual(self.fake.rows['CrocDx=0.6']['status'], 'approved')
+        self.assertTrue(Path(out[0]).exists())
+
+    def test_rowing_key_and_size_limit(self):
+        rowing = {'id': 'rowing-model:abcd1234', 'kind': 'rowingModel', 'target': 'Rowing', 'targetLabel': '노 젓기',
+                  'changes': {'rowingModel': 'runs/r1/rowing/rowing-model.json'}, 'current': {'rowingModelSha': '0' * 64}, 'run': 'runs/r1',
+                  'judgeVersion': 'test', 'summary': {}, 'rules': [], 'table': [], 'failures': []}
+        self.assertEqual(mi.register_results(self.cfg, [rowing]), ['rowing-model:abcd1234'])
+        big = dict(self.payload(), failures=[{'game': 'g' * 60, 'date': '2026-11-11', 'request': i, 'slot': 1, 'cond': 'CrocDx', 'value': 0.4, 'threshold': 0.5}
+                                             for i in range(500)])
+        fitted = mi.fit_payload(big)
+        self.assertLessEqual(len(json.dumps(fitted, ensure_ascii=False).encode('utf-8')), 60 * 1024)
+        self.assertTrue(fitted['failures'])
+
+    def test_backend_rules_catch_bad_payloads(self):
+        p = {**self.payload(), 'expectedRevision': 0}
+        self.assertIsNone(backend_check('CrocDx=0.6', p))
+        self.assertEqual(backend_check('rowing-model@abc', {**p, 'id': 'rowing-model@abc'}), (422, 'INVALID_CANDIDATE_KEY'))  # @는 키에 못 씀
+        self.assertEqual(backend_check('CrocDx=0.6', {**p, 'proposedAt': 'x'}), (400, 'MALFORMED_REQUEST'))                     # PC 파일 칸은 못 보냄
+        self.assertEqual(backend_check('CrocDx=0.6', {**p, 'rules': [{**p['rules'][0], 'value': ''}]}), (422, 'VALIDATION_FAILED'))
+        self.assertEqual(backend_check('CrocDx=0.6', {**p, 'table': [['a', 'b', 'c']]}), (422, 'VALIDATION_FAILED'))
+
+    def test_failures_are_target_condition_misses(self):
+        f = mi.target_failures(base_replay(), {'cond': 'CrocDx', 'target': 'CrocClap'})
+        self.assertEqual(len(f), 6)                                                    # 여유가 +인 것 · 다른 조건은 뺌
+        self.assertEqual(set(f[0]), {'game', 'date', 'request', 'slot', 'motion', 'cond', 'value', 'threshold'})
+
+
 rspec = importlib.util.spec_from_file_location('rowing_forest', HERE / 'rowing_forest.py')
 rf = importlib.util.module_from_spec(rspec)
 rspec.loader.exec_module(rf)

@@ -3,7 +3,9 @@
 
 게임이 지시한 것(요청 REQ)을 정답으로 보고, 운영 경기 관절 로그를 Unity 재생 벤치(CameraReplayBench)에 다시 넣어
 한 사람 동작 기준값(MoveRules 상수 = MoveThresholds) 후보를 시험한다. 채택 규칙을 다 통과한 후보만 승인 대기에 올리고,
-사람이 승인하면 브랜치 auto/motion-<대상>-<날짜>와 GitLab MR을 만든다. 자동 배포 · 자동 머지는 없다.
+사람이 승인하면 브랜치와 GitLab MR을 만든다. 자동 배포 · 자동 머지는 없다.
+승인 원본: config.json server.url이 있으면 노드세이 서버(웹 대시보드에서 개발자가 승인 · 거절, MR 예약 · 링크 기록 —
+docs/development/motion-improve-api.md), 없으면 이 PC의 approvals.json(approve · reject 명령).
 
   python -I -X utf8 scripts/motion-improve/motion_improve.py nightly              밤 작업 전체
   python -I -X utf8 scripts/motion-improve/motion_improve.py propose             기준 벤치 → 근접 점수로 후보 → candidates.txt
@@ -19,7 +21,8 @@
 학습 날짜의 지시 구간 창으로 같은 랜덤포레스트(rowing_forest.py = learn.mjs)를 다시 학습하고, 학습에 안 쓴 날짜의 지시를 게임 판정 그대로 채점해 비교한다.
 
 작업 폴더: Logs/motion-improve(git 제외, 환경 변수 MOTION_IMPROVE_HOME로 바꿈). 설정: <작업 폴더>/config.json(config.example.json 참고).
-비밀값은 환경 변수로만: GITLAB_TOKEN(MR 만들기), NODDSAY_SSH_KEY(운영 로그 받기, 키 파일 경로). 저장소 · 작업 폴더에 쓰지 않는다.
+비밀값은 환경 변수로만: GITLAB_TOKEN(MR 만들기), NODDSAY_SSH_KEY(운영 로그 받기, 키 파일 경로),
+MOTION_IMPROVE_PC_TOKEN(서버 PC API 기계 토큰). 저장소 · 작업 폴더 · 로그에 쓰지 않는다.
 """
 from __future__ import annotations
 
@@ -35,7 +38,9 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -87,6 +92,9 @@ DEFAULTS: dict = {
         'raceBackwardTolerancePerMin': 0.0,  # 경기 중(지시 구간 밖) 후진 시간(분당 초) 증가 허용
         'rowForwardDropPct': 1.0,          # 경기 중 전진 시간 감소 허용(%)
     },
+    # 승인 원본. url이 있으면 서버(웹 대시보드 /dev-dashboard?tab=motion-candidates에서 승인 · 거절, PC 파일 approvals.json은 안 씀).
+    # 예: https://noddsay.example.com(운영 API) · https://noddsay.example.com/dev(develop 시험 API). 기계 토큰은 환경 변수로만.
+    'server': {'url': '', 'tokenEnv': 'MOTION_IMPROVE_PC_TOKEN', 'timeoutSec': 30},
     'gitlab': {'url': 'https://gitlab.example.com', 'project': 0, 'target': 'develop', 'remote': 'origin', 'jiraKey': '', 'tokenEnv': 'GITLAB_TOKEN'},
     'fetch': {'sshKeyEnv': 'NODDSAY_SSH_KEY', 'since': ''},
 }
@@ -124,12 +132,34 @@ MODEL_PATH = 'Assets/_Project/Models/Motion/rowing-model.json'
 # 요청 코드 → 벤치 '요청 없을 때 켜짐' 칸(MoveKind 이름 + EscapeX)
 OFF_KIND = {'CircleO': 'O', 'Eagle': 'Eagle', 'Peek': 'Peek', 'DodgeLeft': 'DodgeLeft', 'DodgeRight': 'DodgeRight', 'Surprise': 'Surprise',
             'Bow': 'Bow', 'CrocClap': 'Croc', 'EscapeX': 'EscapeX'}
-STATUS_KO = {'pending': '대기', 'approved': '승인', 'rejected': '거절', 'mr_created': 'MR 생성됨'}
+STATUS_KO = {'pending': '대기', 'approved': '승인', 'rejected': '거절', 'mr_pending': 'MR 예약', 'mr_created': 'MR 생성됨'}
 
 
 # ---------------------------------------------------------------- 공통
 
 LOG_FILE: Path | None = None  # nightly가 정함(작업 스케줄러는 화면이 없어 파일에 남김)
+
+
+class keep_awake:
+    """도는 동안 Windows가 절전 · 대기 모드로 들어가지 않게 한다(끝나면 원래대로). 2026-11-16 밤 작업이 PC가 잠든 사이 멈춰
+    실제 계산 1~2분이 101분 걸렸다(작업이 시작되고 2초 뒤 절전, 깨어난 뒤 2분 만에 다시 대기 모드)."""
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+
+    def __enter__(self):
+        self.on = False
+        if os.name == 'nt':
+            try:
+                import ctypes
+                self.k = ctypes.windll.kernel32
+                self.on = bool(self.k.SetThreadExecutionState(self.ES_CONTINUOUS | self.ES_SYSTEM_REQUIRED))
+            except (AttributeError, OSError):
+                pass
+        return self
+
+    def __exit__(self, *exc):
+        if self.on:
+            self.k.SetThreadExecutionState(self.ES_CONTINUOUS)
+        return False
 
 
 def say(*parts) -> None:
@@ -299,6 +329,9 @@ def run_bench(cfg: dict, candidates: Path, out_dir: Path) -> dict:
     write_json(out_dir / 'wall.json', {'wallSec': round(wall, 1), 'unity': str(unity), 'project': str(project)})
     t = data.get('timing', {})
     say(f'  벤치 끝: {wall:.0f}초(Unity 안 {t.get("elapsedSec", 0):.1f}초, 재생 {t.get("replays")}번 {t.get("replaySec", 0):.1f}초, 캐시 {t.get("cacheHits")}번), 경기 {len(data["games"])}판')
+    if wall - t.get('elapsedSec', 0) > 300:
+        say(f'  주의: 배치 {wall:.0f}초 중 Unity 안 계산은 {t.get("elapsedSec", 0):.0f}초뿐이에요 — PC가 절전 · 대기 모드였던 것 같아요'
+            '(시스템 이벤트 기록 Kernel-Power 42 · 506 확인).')
     return data
 
 
@@ -518,24 +551,29 @@ def judge_candidate(base: dict, cand: dict, meta: dict, search: list[str], hold:
     }
 
 
-def before_after_table(r: dict) -> str:
-    def row(name, b, c, d):
-        return f'| {name} | {b} | {c} | {d} |'
+def before_after_rows(r: dict) -> list[list[str]]:
+    """전후 표의 줄(항목 · 지금 기준 · 후보 · 차이). MR 본문 표와 서버 후보 table이 같은 줄을 쓴다."""
     t, s, h, a = target_label(r['target']), r['search'], r['holdout'], r['all']
     sd = ', '.join(d[5:] for d in s['dates']) or '–'
     hd = ', '.join(d[5:] for d in h['dates']) or '–'
-    lines = ['| 항목 | 지금 기준 | 후보 | 차이 |', '| --- | --- | --- | --- |',
-             row(f'{t} 성공률 — 탐색 날짜({sd})', pct(*s['base']), pct(*s['cand']), f'{s["gainPp"]:+.1f}%p'),
-             row(f'{t} 성공률 — 검증 날짜({hd}, 탐색에 안 씀)', pct(*h['base']), pct(*h['cand']), '–' if h['gainPp'] is None else f'{h["gainPp"]:+.1f}%p'),
-             row('다른 동작 성공 수(전체)', '–', '하락 없음' if not r['otherDrops'] else f'{len(r["otherDrops"])}개 동작 하락', '–'),
-             row('요청 없을 때 켜짐(분당 초, 모든 동작)', f'{a["base"]["offPerMin"]:.2f}', f'{a["cand"]["offPerMin"]:.2f}', f'{a["offDeltaPerMin"]:+.2f}'),
-             *[row(f'　└ {MOTION_KO.get(code, code)}만', f'{ob:.2f}', f'{oc:.2f}', f'{oc - ob:+.2f}' + (f' ({100 * (oc - ob) / ob:+.0f}%)' if ob > 0 else ''))
-               for code in r['target'].split('+') if OFF_KIND.get(code)
-               for ob, oc in [(a['base']['offPerMinByKind'].get(OFF_KIND[code], 0.0), a['cand']['offPerMinByKind'].get(OFF_KIND[code], 0.0))]],
-             row('노 젓기 전진 시간(전체)', f'{a["base"]["forwardSec"]:.0f}초', f'{a["cand"]["forwardSec"]:.0f}초', f'{-a["forwardDropPct"]:+.1f}%'),
-             row('노 젓기 뒤집힘(전체)', str(a['base']['rowFlips']), str(a['cand']['rowFlips']), f'{a["cand"]["rowFlips"] - a["base"]["rowFlips"]:+d}'),
-             row('지금보다 더 잡은 요청 / 놓친 요청(전체)', '–', f'+{a["gained"]} / -{a["lost"]}', '–')]
-    return '\n'.join(lines)
+    return [[f'{t} 성공률 — 탐색 날짜({sd})', pct(*s['base']), pct(*s['cand']), f'{s["gainPp"]:+.1f}%p'],
+            [f'{t} 성공률 — 검증 날짜({hd}, 탐색에 안 씀)', pct(*h['base']), pct(*h['cand']), '–' if h['gainPp'] is None else f'{h["gainPp"]:+.1f}%p'],
+            ['다른 동작 성공 수(전체)', '–', '하락 없음' if not r['otherDrops'] else f'{len(r["otherDrops"])}개 동작 하락', '–'],
+            ['요청 없을 때 켜짐(분당 초, 모든 동작)', f'{a["base"]["offPerMin"]:.2f}', f'{a["cand"]["offPerMin"]:.2f}', f'{a["offDeltaPerMin"]:+.2f}'],
+            *[[f'　└ {MOTION_KO.get(code, code)}만', f'{ob:.2f}', f'{oc:.2f}', f'{oc - ob:+.2f}' + (f' ({100 * (oc - ob) / ob:+.0f}%)' if ob > 0 else '')]
+              for code in r['target'].split('+') if OFF_KIND.get(code)
+              for ob, oc in [(a['base']['offPerMinByKind'].get(OFF_KIND[code], 0.0), a['cand']['offPerMinByKind'].get(OFF_KIND[code], 0.0))]],
+            ['노 젓기 전진 시간(전체)', f'{a["base"]["forwardSec"]:.0f}초', f'{a["cand"]["forwardSec"]:.0f}초', f'{-a["forwardDropPct"]:+.1f}%'],
+            ['노 젓기 뒤집힘(전체)', str(a['base']['rowFlips']), str(a['cand']['rowFlips']), f'{a["cand"]["rowFlips"] - a["base"]["rowFlips"]:+d}'],
+            ['지금보다 더 잡은 요청 / 놓친 요청(전체)', '–', f'+{a["gained"]} / -{a["lost"]}', '–']]
+
+
+def md_table(head: list[str], rows: list[list[str]]) -> str:
+    return '\n'.join(['| ' + ' | '.join(head) + ' |', '| ' + ' | '.join('---' for _ in head) + ' |'] + ['| ' + ' | '.join(x) + ' |' for x in rows])
+
+
+def before_after_table(r: dict) -> str:
+    return md_table(['항목', '지금 기준', '후보', '차이'], before_after_rows(r))
 
 
 def rules_list(r: dict) -> str:
@@ -584,27 +622,203 @@ def save_approvals(a: dict) -> None:
     write_json(approvals_path(), a)
 
 
-def register_pending(approvals: dict, results: list[dict], run: Path) -> list[str]:
+def rel_run(run: Path) -> str:
+    try:
+        return str(run.relative_to(work_dir())).replace('\\', '/')
+    except ValueError:
+        return run.name
+
+
+def rule_items(r: dict) -> list[dict]:
+    return [{'key': x['key'], 'ok': bool(x['ok']), 'text': x['text'], 'value': x['value'] or '–'} for x in r['rules']]
+
+
+def threshold_payload(r: dict, run: Path) -> dict:
+    """기준값 후보 하나(승인 원본에 올리는 모양 = 서버 PUT 본문, docs/development/motion-improve-api.md)."""
+    return {
+        'id': r['id'], 'kind': 'threshold', 'target': r['target'], 'targetLabel': target_label(r['target']),
+        'changes': {r['cond']: r['to']}, 'current': {r['cond']: r['from']}, 'run': rel_run(run), 'judgeVersion': r.get('judgeVersion') or '?',
+        'summary': {'searchGainPp': r['search']['gainPp'], 'holdoutGainPp': r['holdout']['gainPp'], 'offDeltaPerMin': r['all']['offDeltaPerMin'],
+                    'search': r['search'], 'holdout': r['holdout']},
+        'rules': rule_items(r), 'table': before_after_rows(r), 'failures': r.get('failures', []),
+    }
+
+
+def target_failures(base: dict, cand: dict, limit: int = 60) -> list[dict]:
+    """후보가 노린 놓친 요청(그 조건이 가장 모자랐던 자리). 웹 검토 화면의 '놓친 요청'."""
+    keys = ('game', 'date', 'request', 'slot', 'motion', 'cond', 'value', 'threshold')
+    out = [{k: n.get(k) for k in keys} for n in base.get('nearMisses', [])
+           if n.get('cond') == cand['cond'] and n.get('slack', 0) < 0 and target_key(near_target(n['cond'], n['codes']) or ()) == cand['target']]
+    return sorted(out, key=lambda n: (n['date'], n['game'], n['request'], n['slot']))[:limit]
+
+
+def fit_payload(p: dict, max_bytes: int = 60 * 1024) -> dict:
+    """서버 한도(요청 64 KiB) 안으로: 넘으면 놓친 요청 목록부터 줄인다."""
+    p = dict(p)
+    while len(json.dumps(p, ensure_ascii=False).encode('utf-8')) > max_bytes and p.get('failures'):
+        p['failures'] = p['failures'][:len(p['failures']) // 2]
+    return p
+
+
+def register_local(approvals: dict, payloads: list[dict]) -> list[str]:
+    """PC 파일 모드: 승인 대기로 올린다(이미 승인 · 거절 · MR 단계면 그대로 둠)."""
     added = []
     now = datetime.now().astimezone().isoformat(timespec='seconds')
-    for r in results:
-        if not r['pass']:
-            continue
-        old = next((c for c in approvals['candidates'] if c['id'] == r['id']), None)
+    for p in payloads:
+        old = next((c for c in approvals['candidates'] if c['id'] == p['id']), None)
         if old and old['status'] != 'pending':
             continue
-        entry = {
-            'id': r['id'], 'target': r['target'], 'targetLabel': target_label(r['target']), 'changes': {r['cond']: r['to']}, 'current': {r['cond']: r['from']},
-            'status': 'pending', 'reason': '', 'proposedAt': old['proposedAt'] if old else now, 'updatedAt': now, 'decidedAt': None, 'decidedBy': None,
-            'run': str(run.relative_to(work_dir())).replace('\\', '/'), 'judgeVersion': r.get('judgeVersion'), 'mr': None,
-            'summary': {'searchGainPp': r['search']['gainPp'], 'holdoutGainPp': r['holdout']['gainPp'], 'offDeltaPerMin': r['all']['offDeltaPerMin'],
-                        'search': r['search'], 'holdout': r['holdout']},
-        }
+        entry = {**p, 'status': 'pending', 'reason': '', 'proposedAt': old['proposedAt'] if old else now, 'updatedAt': now,
+                 'decidedAt': None, 'decidedBy': None, 'mr': None}
         if old:
             old.update(entry)
         else:
             approvals['candidates'].append(entry)
-        added.append(r['id'])
+        added.append(p['id'])
+    return added
+
+
+def register_pending(approvals: dict, results: list[dict], run: Path) -> list[str]:
+    return register_local(approvals, [threshold_payload(r, run) for r in results if r['pass']])
+
+
+# ---------------------------------------------------------------- 승인 원본: 서버(웹 대시보드에서 승인)
+
+PC_API = '/api/v1/motion-improve/pc/candidates'
+SERVER_STATES = ('pending', 'approved', 'rejected', 'mr_pending', 'mr_created')
+
+
+class ServerError(Exception):
+    def __init__(self, status: int, code: str, message: str = ''):
+        super().__init__(message if status == 0 and code != 'NETWORK' else f'서버 {status or "연결 실패"} {code}{": " + message if message else ""}')
+        self.status, self.code = status, code
+
+
+class Server:
+    """노드세이 서버 PC API(docs/development/motion-improve-api.md). 기계 토큰은 환경 변수로만 받고 어디에도 쓰지 않는다."""
+
+    def __init__(self, url: str, token: str, timeout: float = 30):
+        self.url, self.token, self.timeout = url.rstrip('/'), token, timeout
+
+    def call(self, method: str, path: str = '', body: dict | None = None, query: dict | None = None) -> dict:
+        url = self.url + PC_API + path + ('?' + urllib.parse.urlencode(query) if query else '')
+        data = None if body is None else json.dumps(body, ensure_ascii=False).encode('utf-8')
+        headers = {'X-Motion-Improve-Token': self.token, 'Accept': 'application/json'}
+        if data is not None:
+            headers['Content-Type'] = 'application/json'
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as res:
+                text = res.read().decode('utf-8')
+                return json.loads(text) if text else {}
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode('utf-8', 'replace')
+            try:
+                err = json.loads(raw)
+            except ValueError:
+                err = {}
+            raise ServerError(e.code, err.get('code') or 'HTTP_ERROR', err.get('message') or raw[:200]) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise ServerError(0, 'NETWORK', str(getattr(e, 'reason', e))) from None
+
+    @staticmethod
+    def path(key: str) -> str:
+        return '/' + urllib.parse.quote(key, safe='=:')
+
+    def items(self, status: str) -> list[dict]:
+        """한 상태의 후보 전부(페이지를 다 모은 뒤 처리 — 처리 중 상태가 바뀌어 건너뛰는 일이 없게)."""
+        out, page = [], 0
+        while True:
+            res = self.call('GET', query={'status': status, 'page': page})
+            got = res.get('items') or []
+            out += got
+            if not got or len(got) < (res.get('limit') or 20) or len(out) >= (res.get('total') or 0):
+                return out
+            page += 1
+
+    def all(self) -> list[dict]:
+        return [it for s in SERVER_STATES for it in self.items(s)]
+
+    def put(self, key: str, payload: dict, expected: int) -> dict:
+        return self.call('PUT', self.path(key), {**payload, 'expectedRevision': expected})
+
+    def claim(self, key: str, expected: int, claim_id: str) -> dict:
+        return self.call('POST', self.path(key) + '/mr-claim', {'expectedRevision': expected, 'claimId': claim_id})
+
+    def record_mr(self, key: str, claim_id: str, url: str, iid: int, branch: str) -> dict:
+        return self.call('POST', self.path(key) + '/mr', {'claimId': claim_id, 'url': url, 'iid': iid, 'branch': branch})
+
+
+def server_from(cfg: dict) -> Server | None:
+    """config.json server.url이 있으면 서버가 승인 원본(PC 파일 approvals.json은 안 씀). 토큰이 없으면 PC 파일로 돌아가지 않고 멈춘다."""
+    s = cfg.get('server') or {}
+    url = (s.get('url') or '').strip()
+    if not url:
+        return None
+    env = s.get('tokenEnv') or 'MOTION_IMPROVE_PC_TOKEN'
+    token = os.environ.get(env, '')
+    if not token:
+        raise ServerError(0, 'NO_TOKEN', f'config.json server.url은 있는데 환경 변수 {env}가 없어요')
+    return Server(url, token, float(s.get('timeoutSec') or 30))
+
+
+def server_view(items: list[dict]) -> dict:
+    """서버 목록을 PC 파일과 같은 모양으로(id = PC 후보 키, uuid = 서버 ID, decidedBy = 이름)."""
+    return {'candidates': [{**it, 'id': it['candidateKey'], 'uuid': it['id'], 'decidedBy': it.get('decidedByName') or it.get('decidedBy')} for it in items],
+            'server': True}
+
+
+def approvals_view(cfg: dict) -> dict:
+    """후보 만들기 · 노 젓기가 보는 승인 기록(거절된 값은 다시 제안하지 않음). 서버를 못 읽으면 빈 기록 + 경고(올리기 전에 다시 확인함)."""
+    try:
+        srv = server_from(cfg)
+        return load_approvals() if srv is None else server_view(srv.all())
+    except ServerError as e:
+        say(f'  승인 기록을 못 읽었어요({e}) — 후보는 만들고, 올리기 전에 다시 확인해요.')
+        return {'candidates': [], 'server': True, 'unavailable': True}
+
+
+def upload_candidates(srv: Server, payloads: list[dict]) -> list[str]:
+    """서버 모드: 통과한 후보를 승인 대기로 올린다. 새 후보는 revision 0, 대기 중인 같은 후보는 지금 revision으로 고침,
+    승인 · 거절 · MR 단계면 올리지 않음. 거절된 값과 같거나 더 많이 바꾼 값도 올리지 않는다."""
+    existing = {it['candidateKey']: it for it in srv.all()}
+    view = server_view(list(existing.values()))
+    done = []
+    for p in payloads:
+        it = existing.get(p['id'])
+        if it and it['status'] != 'pending':
+            say(f'  {p["id"]}: 서버에서 이미 {STATUS_KO.get(it["status"], it["status"])} — 다시 올리지 않아요.')
+            continue
+        if p.get('kind', 'threshold') == 'threshold':
+            (cond, to), = p['changes'].items()
+            blocked = rejected_blocks(view, cond, p['current'][cond], to)
+            if blocked:
+                say(f'  {p["id"]}: 거절된 {blocked["id"]}({blocked.get("reason") or "사유 없음"})와 같거나 더 많이 바꿔서 올리지 않아요.')
+                continue
+        try:
+            res = srv.put(p['id'], fit_payload(p), it['revision'] if it else 0)
+        except ServerError as e:
+            say(f'  {p["id"]}: 서버에 못 올렸어요({e}) — 다음 밤에 다시 올려요.')
+            continue
+        done.append(p['id'])
+        say(f'  서버 승인 대기: {p["id"]} (revision {res.get("revision")})')
+    return done
+
+
+def register_results(cfg: dict, payloads: list[dict]) -> list[str]:
+    """채택 규칙을 통과한 후보를 승인 대기로: 서버 모드면 서버, 아니면 PC 파일."""
+    if not payloads:
+        return []
+    try:
+        srv = server_from(cfg)
+        if srv is not None:
+            return upload_candidates(srv, payloads)
+    except ServerError as e:
+        say(f'  승인 대기를 서버에 못 올렸어요({e}) — 결과 파일은 남겼고 다음 밤에 다시 올려요.')
+        return []
+    a = load_approvals()
+    added = register_local(a, payloads)
+    save_approvals(a)
     return added
 
 
@@ -712,50 +926,69 @@ def branch_name(c: dict, cwd: Path) -> str:
     return name
 
 
-def gitlab_post(cfg: dict, token: str, path: str, payload: dict) -> dict:
+def gitlab_call(cfg: dict, token: str, method: str, path: str, payload: dict | None = None, query: dict | None = None):
     g = cfg['gitlab']
-    req = urllib.request.Request(f'{g["url"].rstrip("/")}/api/v4/projects/{g["project"]}{path}', data=json.dumps(payload).encode('utf-8'),
-                                 headers={'PRIVATE-TOKEN': token, 'Content-Type': 'application/json'}, method='POST')
+    url = f'{g["url"].rstrip("/")}/api/v4/projects/{g["project"]}{path}' + ('?' + urllib.parse.urlencode(query) if query else '')
+    headers = {'PRIVATE-TOKEN': token}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
             return json.loads(res.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
         raise SystemExit(f'GitLab {path} 실패: HTTP {e.code} {e.read().decode("utf-8", "replace")[:300]}')
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise SystemExit(f'GitLab {path} 연결 실패: {getattr(e, "reason", e)}')
 
 
-def make_mrs(cfg: dict, create: bool) -> list[str]:
-    a = load_approvals()
-    todo = [c for c in a['candidates'] if c['status'] == 'approved' and not c.get('mr')]
-    if not todo:
-        say('  승인됐는데 MR이 없는 후보가 없어요.')
-        return []
+def gitlab_post(cfg: dict, token: str, path: str, payload: dict) -> dict:
+    return gitlab_call(cfg, token, 'POST', path, payload)
+
+
+def find_mr(cfg: dict, token: str, branch: str) -> dict | None:
+    """이 소스 브랜치로 이미 있는 MR(열림 · 닫힘 · 병합 모두). 있으면 새로 만들지 않고 그 링크를 쓴다."""
+    mrs = gitlab_call(cfg, token, 'GET', '/merge_requests', query={'source_branch': branch, 'state': 'all'})
+    return mrs[0] if mrs else None
+
+
+def change_problem(cfg: dict, c: dict) -> str | None:
+    """develop이 후보를 만들 때와 달라져 그대로 바꿀 수 없으면 그 까닭(예약 · MR 전에 확인 — 예약 뒤엔 웹에서 거절을 못 함)."""
     g = cfg['gitlab']
-    key = g.get('jiraKey', '')
-    token = os.environ.get(g['tokenEnv'], '')
-    if create and (not token or not key):
-        raise SystemExit(f'MR을 만들려면 환경 변수 {g["tokenEnv"]}와 config.json gitlab.jiraKey가 필요해요.')
-    out = []
-    for c in todo:
-        result = find_result(c)
-        rowing = c.get('kind') == 'rowingModel'
-        texts = rowing_mr_texts if rowing else mr_texts
-        if not create:
-            preview = work_dir() / 'mr-preview' / f'{re.sub(r"[^0-9A-Za-z.@_-]", "_", c["id"])}.md'
-            commit, title, body = texts(c, f'auto/motion-{TARGET_SLUG.get(c["target"], "x")}-{date.today():%Y%m%d}', key, result)
-            preview.parent.mkdir(parents=True, exist_ok=True)
-            preview.write_text(f'커밋: {commit}\n제목: {title}\n\n{body}', encoding='utf-8')
-            say(f'  미리 보기만(--create 없음): {c["id"]} → {preview}')
-            out.append(str(preview))
-            continue
-        remote, target = g['remote'], g['target']
-        git('fetch', remote, target)
-        branch = branch_name(c, ROOT)
+    ref = f'{g["remote"]}/{g["target"]}'
+    git('fetch', g['remote'], g['target'])
+    if c.get('kind') == 'rowingModel':
+        blob = subprocess.run(['git', 'show', f'{ref}:{MODEL_PATH}'], cwd=ROOT, capture_output=True).stdout
+        if hashlib.sha256(blob).hexdigest() != c['current']['rowingModelSha']:
+            return 'develop의 노 젓기 모델이 후보를 만들 때와 달라요 — 다시 학습 · 시험해야 해요'
+        if not (work_dir() / c['changes']['rowingModel']).exists():
+            return f'후보 모델 파일이 이 PC에 없어요: {c["changes"]["rowingModel"]}'
+        return None
+    (cond, new), = c['changes'].items()
+    try:
+        set_const(git('show', f'{ref}:{MOVE_RULES}'), cond, c['current'][cond], new)
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def open_mr(cfg: dict, c: dict, branch: str, token: str, key: str) -> dict:
+    """후보 하나를 develop 위 브랜치 커밋 + MR로. 브랜치가 이미 원격에 있으면(중간에 끊긴 뒤) 커밋 · 푸시는 건너뛴다."""
+    g = cfg['gitlab']
+    remote, target = g['remote'], g['target']
+    texts = rowing_mr_texts if c.get('kind') == 'rowingModel' else mr_texts
+    commit, title, body = texts(c, branch, key, find_result(c))
+    git('fetch', remote, target)
+    if not git('ls-remote', '--heads', remote, branch, check=False):
         wt = work_dir() / 'worktrees' / branch.replace('/', '_')
         if wt.exists():
             shutil.rmtree(wt, ignore_errors=True)
-        git('worktree', 'add', '-b', branch, str(wt), f'{remote}/{target}')
+        git('worktree', 'prune', check=False)
+        git('worktree', 'add', '-B', branch, str(wt), f'{remote}/{target}')
         try:
-            if rowing:
+            if c.get('kind') == 'rowingModel':
                 target_file = wt / MODEL_PATH
                 if hashlib.sha256(target_file.read_bytes()).hexdigest() != c['current']['rowingModelSha']:
                     raise SystemExit(f'{c["id"]}: develop의 노 젓기 모델이 후보를 만들 때와 달라요 — 다시 학습 · 시험한 뒤 승인하세요')
@@ -767,18 +1000,137 @@ def make_mrs(cfg: dict, create: bool) -> list[str]:
                 text = rules.read_bytes().decode('utf-8')  # 줄 끝 · BOM 그대로
                 rules.write_bytes(set_const(text, cond, c['current'][cond], new).encode('utf-8'))
                 changed = MOVE_RULES
-            commit, title, body = texts(c, branch, key, result)
             git('add', changed, cwd=wt)
             git('commit', '-m', commit, cwd=wt)
             git('push', '-u', remote, branch, cwd=wt)
-            mr = gitlab_post(cfg, token, '/merge_requests', {'source_branch': branch, 'target_branch': target, 'title': title, 'description': body})
         finally:
             git('worktree', 'remove', '--force', str(wt), check=False)
+    return gitlab_post(cfg, token, '/merge_requests', {'source_branch': branch, 'target_branch': target, 'title': title, 'description': body})
+
+
+def mr_preview(c: dict, key: str, branch: str) -> str:
+    texts = rowing_mr_texts if c.get('kind') == 'rowingModel' else mr_texts
+    commit, title, body = texts(c, branch, key, find_result(c))
+    preview = work_dir() / 'mr-preview' / f'{re.sub(r"[^0-9A-Za-z.@_-]", "_", c["id"])}.md'
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    preview.write_text(f'커밋: {commit}\n제목: {title}\n\n{body}', encoding='utf-8')
+    say(f'  미리 보기만(--create 없음): {c["id"]} → {preview}')
+    return str(preview)
+
+
+def make_mrs(cfg: dict, create: bool) -> list[str]:
+    """승인된 후보 → 브랜치 + MR. 서버 모드면 서버 승인 목록(웹 대시보드에서 승인), 아니면 PC 파일."""
+    try:
+        srv = server_from(cfg)
+    except ServerError as e:
+        say(f'  {e} — MR 단계를 건너뛰어요.')
+        return []
+    return make_mrs_local(cfg, create) if srv is None else make_mrs_server(cfg, srv, create)
+
+
+def mr_settings(cfg: dict, create: bool) -> tuple[str, str]:
+    g = cfg['gitlab']
+    key, token = g.get('jiraKey', ''), os.environ.get(g['tokenEnv'], '')
+    if create and (not token or not key):
+        raise SystemExit(f'MR을 만들려면 환경 변수 {g["tokenEnv"]}와 config.json gitlab.jiraKey가 필요해요.')
+    return key, token
+
+
+def make_mrs_local(cfg: dict, create: bool) -> list[str]:
+    a = load_approvals()
+    todo = [c for c in a['candidates'] if c['status'] == 'approved' and not c.get('mr')]
+    if not todo:
+        say('  승인됐는데 MR이 없는 후보가 없어요.')
+        return []
+    key, token = mr_settings(cfg, create)
+    out = []
+    for c in todo:
+        if not create:
+            out.append(mr_preview(c, key, f'auto/motion-{TARGET_SLUG.get(c["target"], "x")}-{date.today():%Y%m%d}'))
+            continue
+        problem = change_problem(cfg, c)
+        if problem:
+            say(f'  {c["id"]}: MR을 만들지 않아요 — {problem}')
+            continue
+        branch = branch_name(c, ROOT)
+        mr = open_mr(cfg, c, branch, token, key)
         c.update(status='mr_created', mr={'url': mr.get('web_url'), 'iid': mr.get('iid'), 'branch': branch, 'createdAt': datetime.now().astimezone().isoformat(timespec='seconds')})
         save_approvals(a)
         say(f'  MR을 만들었어요: {c["id"]} → {mr.get("web_url")}')
         out.append(mr.get('web_url') or '')
     return out
+
+
+def claims_path() -> Path:
+    return work_dir() / 'mr-claims.json'
+
+
+def auto_branch(key: str, it: dict) -> str:
+    """서버 후보 하나의 고정 브랜치(같은 후보는 몇 번을 다시 돌아도 같은 이름 → 이미 있는 MR을 찾을 수 있음)."""
+    return f'feature/{key}-auto-{TARGET_SLUG.get(it["target"], "motion")}-{it["id"][:8]}'
+
+
+def make_mrs_server(cfg: dict, srv: Server, create: bool) -> list[str]:
+    """서버 승인 목록 → MR 예약(claimId를 먼저 이 PC에 저장) → 같은 브랜치 MR이 있으면 그것, 없으면 새로 → 서버에 링크 기록.
+    끊겨도 다음 밤에 mr_pending 목록과 이 PC의 예약 기록(mr-claims.json)으로 같은 MR을 이어서 기록한다."""
+    try:
+        approved, claimed = srv.items('approved'), srv.items('mr_pending')
+    except ServerError as e:
+        say(f'  서버 승인 목록을 못 읽었어요({e}) — MR은 다음 밤에.')
+        return []
+    if not approved and not claimed:
+        say('  서버에 승인됐는데 MR이 없는 후보가 없어요.')
+        return []
+    view = {c['id']: c for c in server_view(approved + claimed)['candidates']}
+    key, token = mr_settings(cfg, create)
+    if not create:
+        for it in claimed:
+            say(f'  {it["candidateKey"]}: MR 예약 중(이어서 만들려면 --create).')
+        return [mr_preview(view[it['candidateKey']], key, auto_branch(key or 'KEY', it)) for it in approved]
+    claims = read_json(claims_path()) if claims_path().exists() else {}
+    out = []
+    for it in claimed:
+        cl = claims.get(it['candidateKey'])
+        if not cl or cl.get('claimId') != it.get('claimId'):
+            say(f'  {it["candidateKey"]}: 이 PC 기록에 없는 MR 예약이에요(다른 PC?) — 건드리지 않아요. GitLab과 대조해 주세요.')
+            continue
+        out.append(finish_mr(cfg, srv, view[it['candidateKey']], cl, claims, token, key))
+    for it in approved:
+        k = it['candidateKey']
+        c = view[k]
+        problem = change_problem(cfg, c)
+        if problem:
+            say(f'  {k}: MR 예약을 안 해요 — {problem}. 웹 대시보드에서 거절해 주세요.')
+            continue
+        cl = claims.get(k)
+        if not cl or cl.get('candidateId') != it['id']:
+            cl = claims[k] = {'candidateId': it['id'], 'claimId': str(uuid.uuid4()), 'branch': auto_branch(key, it),
+                              'createdAt': datetime.now().astimezone().isoformat(timespec='seconds')}
+            write_json(claims_path(), claims)  # 예약 전에 먼저 디스크에(응답이 유실돼도 같은 claimId로 다시 예약)
+        try:
+            srv.claim(k, it['revision'], cl['claimId'])
+        except ServerError as e:
+            say(f'  {k}: MR 예약 실패({e}) — 다른 쪽에서 바꿨을 수 있어요. 다음 밤에 목록을 다시 봐요.')
+            continue
+        out.append(finish_mr(cfg, srv, c, cl, claims, token, key))
+    return [u for u in out if u]
+
+
+def finish_mr(cfg: dict, srv: Server, c: dict, cl: dict, claims: dict, token: str, key: str) -> str:
+    try:
+        mr = find_mr(cfg, token, cl['branch']) or open_mr(cfg, c, cl['branch'], token, key)
+    except (SystemExit, ValueError) as e:
+        say(f'  {c["id"]}: MR을 못 만들었어요({e}) — 예약은 남아 있고 다음 밤에 이어서 해요.')
+        return ''
+    cl['mr'] = {'url': mr.get('web_url'), 'iid': mr.get('iid')}
+    write_json(claims_path(), claims)
+    try:
+        srv.record_mr(c['id'], cl['claimId'], mr['web_url'], int(mr['iid']), cl['branch'])
+    except ServerError as e:
+        say(f'  {c["id"]}: MR은 있는데 서버에 링크를 못 남겼어요({e}) — 다음 밤에 같은 링크로 다시 남겨요. {mr.get("web_url")}')
+        return mr.get('web_url') or ''
+    say(f'  MR을 만들고 서버에 남겼어요: {c["id"]} → {mr.get("web_url")}')
+    return mr.get('web_url') or ''
 
 
 # ---------------------------------------------------------------- 노 젓기 모델 재학습
@@ -872,7 +1224,7 @@ def legacy_accuracy(rf, model: dict, samples: list[dict]) -> float:
     return 100 * ok / len(rows) if rows else 0.0
 
 
-def rowing_table(r: dict) -> str:
+def rowing_rows(r: dict) -> list[list[str]]:
     def v(x, unit='%'):
         return '–' if x is None else f'{x:.1f}{unit}'
 
@@ -881,16 +1233,19 @@ def rowing_table(r: dict) -> str:
     hb, hc, sb, sc, rb, rc = r['holdout']['base'], r['holdout']['cand'], r['search']['base'], r['search']['cand'], r['race']['base'], r['race']['cand']
     hd = ', '.join(x[5:] for x in r['holdout']['dates']) or '–'
     sd = ', '.join(x[5:] for x in r['search']['dates']) or '–'
-    rows = ['| 항목 | 지금 모델 | 후보 모델 | 차이 |', '| --- | --- | --- | --- |']
-    for name, key in (('앞으로 지시 — 맞음', 'Forward'), ('뒤로 지시 — 맞음', 'Backward')):
-        rows.append(f'| {name}, 검증 날짜({hd}, 학습에 안 씀) | {v(hb[key]["correct"])} | {v(hc[key]["correct"])} | {d(hb[key]["correct"], hc[key]["correct"])} |')
-    rows.append(f'| 반대 방향으로 판정, 검증 날짜 | {v(hb["oppositeAll"])} | {v(hc["oppositeAll"])} | {d(hb["oppositeAll"], hc["oppositeAll"])} |')
-    rows.append(f'| 지시 맞음 평균, 학습 날짜({sd}, 참고) | {v(sb["macro"])} | {v(sc["macro"])} | {d(sb["macro"], sc["macro"])} |')
-    rows.append(f'| 기존 9명 창 정답률(둘 다 학습에 씀, 참고) | {v(r["legacy"]["base"])} | {v(r["legacy"]["cand"])} | {d(r["legacy"]["base"], r["legacy"]["cand"])} |')
-    rows.append(f'| 경기 중 후진(분당 초, 지시 구간 밖) | {rb["backPerMin"]:.2f} | {rc["backPerMin"]:.2f} | {rc["backPerMin"] - rb["backPerMin"]:+.2f} |')
-    rows.append(f'| 경기 중 전진 시간 | {rb["forwardSec"]:.0f}초 | {rc["forwardSec"]:.0f}초 | {-r["race"]["forwardDropPct"]:+.1f}% |')
-    rows.append(f'| 경기 중 노 젓기 뒤집힘 | {rb["rowFlips"]} | {rc["rowFlips"]} | {rc["rowFlips"] - rb["rowFlips"]:+d} |')
-    return '\n'.join(rows)
+    rows = [[f'{name}, 검증 날짜({hd}, 학습에 안 씀)', v(hb[key]['correct']), v(hc[key]['correct']), d(hb[key]['correct'], hc[key]['correct'])]
+            for name, key in (('앞으로 지시 — 맞음', 'Forward'), ('뒤로 지시 — 맞음', 'Backward'))]
+    rows.append(['반대 방향으로 판정, 검증 날짜', v(hb['oppositeAll']), v(hc['oppositeAll']), d(hb['oppositeAll'], hc['oppositeAll'])])
+    rows.append([f'지시 맞음 평균, 학습 날짜({sd}, 참고)', v(sb['macro']), v(sc['macro']), d(sb['macro'], sc['macro'])])
+    rows.append(['기존 9명 창 정답률(둘 다 학습에 씀, 참고)', v(r['legacy']['base']), v(r['legacy']['cand']), d(r['legacy']['base'], r['legacy']['cand'])])
+    rows.append(['경기 중 후진(분당 초, 지시 구간 밖)', f'{rb["backPerMin"]:.2f}', f'{rc["backPerMin"]:.2f}', f'{rc["backPerMin"] - rb["backPerMin"]:+.2f}'])
+    rows.append(['경기 중 전진 시간', f'{rb["forwardSec"]:.0f}초', f'{rc["forwardSec"]:.0f}초', f'{-r["race"]["forwardDropPct"]:+.1f}%'])
+    rows.append(['경기 중 노 젓기 뒤집힘', str(rb['rowFlips']), str(rc['rowFlips']), f'{rc["rowFlips"] - rb["rowFlips"]:+d}'])
+    return rows
+
+
+def rowing_table(r: dict) -> str:
+    return md_table(['항목', '지금 모델', '후보 모델', '차이'], rowing_rows(r))
 
 
 def judge_rowing(base_e: dict, cand_e: dict, search: list[str], hold: list[str], every: list[str], legacy: dict, gate: dict) -> dict:
@@ -955,8 +1310,8 @@ def cmd_rowing(cfg: dict, run: Path, base: dict | None = None, windows_path: Pat
     current = json.loads(current_text)
     cols = current['model']['cols']
     fp = hashlib.sha256((file_sha(legacy_path) + file_sha(current_path) + json.dumps([[w['game'], w['slot'], w['t'], w['dir']] for w in used])).encode()).hexdigest()[:8]
-    cid = f'rowing-model@{fp}'
-    approvals = load_approvals()
+    cid = f'rowing-model:{fp}'  # 서버 후보 키 규칙([A-Za-z0-9_.=+:-])
+    approvals = approvals_view(cfg)
     old = next((c for c in approvals['candidates'] if c['id'] == cid), None)
     if old and old['status'] != 'pending':
         say(f'  같은 데이터로 만든 모델 {cid}는 이미 {STATUS_KO.get(old["status"], old["status"])} — 다시 제안하지 않아요.')
@@ -1005,16 +1360,11 @@ def cmd_rowing(cfg: dict, run: Path, base: dict | None = None, windows_path: Pat
     lines += ['', rowing_table(r), '', rules_list(r), '', f'결과: **{"통과 — 승인 대기" if r["pass"] else "탈락"}**']
     (rdir / 'report.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     if r['pass']:
-        now = datetime.now().astimezone().isoformat(timespec='seconds')
-        entry = {'id': cid, 'kind': 'rowingModel', 'target': 'Rowing', 'targetLabel': '노 젓기', 'changes': {'rowingModel': r['modelFile']},
-                 'current': {'rowingModelSha': r['currentSha']}, 'status': 'pending', 'reason': '', 'proposedAt': old['proposedAt'] if old else now, 'updatedAt': now,
-                 'decidedAt': None, 'decidedBy': None, 'run': str(run.relative_to(work_dir())).replace('\\', '/'), 'judgeVersion': data['judgeVersion'], 'mr': None,
-                 'summary': {'holdoutGainPp': r['holdout']['gainPp'], 'searchGainPp': None, 'legacy': lacc, 'windows': wstats}}
-        if old:
-            old.update(entry)
-        else:
-            approvals['candidates'].append(entry)
-        save_approvals(approvals)
+        register_results(cfg, [{
+            'id': cid, 'kind': 'rowingModel', 'target': 'Rowing', 'targetLabel': '노 젓기', 'changes': {'rowingModel': r['modelFile']},
+            'current': {'rowingModelSha': r['currentSha']}, 'run': rel_run(run), 'judgeVersion': data['judgeVersion'],
+            'summary': {'holdoutGainPp': r['holdout']['gainPp'], 'searchGainPp': None, 'legacy': lacc, 'windows': wstats, 'instructions': plan['instructions']},
+            'rules': rule_items(r), 'table': rowing_rows(r), 'failures': []}])
     say(f'  노 젓기 후보 {cid}: {"통과 → 승인 대기" if r["pass"] else "탈락(" + ", ".join(x["key"] for x in r["rules"] if not x["ok"]) + ")"} · 표: {rdir / "report.md"}')
     return r
 
@@ -1073,7 +1423,7 @@ def cmd_propose(cfg: dict, run: Path | None = None, base_json: Path | None = Non
         empty = run / 'base-candidates.txt'
         empty.write_text('# 기준만(후보 없음)\n', encoding='utf-8')
         base = run_bench(cfg, empty, run / 'base')
-    approvals = load_approvals()
+    approvals = approvals_view(cfg)
     cands, notes, splits = propose_candidates(base, approvals, cfg['propose'], cfg['holdout']['minMisses'])
     write_candidates(run / 'candidates.txt', cands, f'자동 후보 {run.name}')
     plan = {'run': run.name, 'createdAt': datetime.now().astimezone().isoformat(timespec='seconds'), 'dates': base['dates'], 'splits': splits,
@@ -1104,6 +1454,7 @@ def cmd_judge(cfg: dict, run: Path) -> list[dict]:
     if data['judgeVersion'] != plan['judgeVersion']:
         say(f'  주의: 후보를 만든 기준 벤치(판정기 {plan["judgeVersion"]})와 후보 벤치(판정기 {data["judgeVersion"]})의 판정 코드가 달라요.')
     base = next(c for c in data['candidates'] if c['isBase'])
+    base_replay = read_json(run / 'base' / 'replay.json') if (run / 'base' / 'replay.json').exists() else data
     metas = {c['id']: c for c in plan['candidates']}
     results = []
     for cand in data['candidates']:
@@ -1112,22 +1463,25 @@ def cmd_judge(cfg: dict, run: Path) -> list[dict]:
         meta = metas[cand['name']]
         r = judge_candidate(base, cand, meta, meta['search'], meta['holdout'], cfg['gate'])
         r['judgeVersion'] = data['judgeVersion']
+        r['failures'] = target_failures(base_replay, meta)
         results.append(r)
     write_json(run / 'result.json', {'run': run.name, 'judgeVersion': data['judgeVersion'], 'gate': cfg['gate'], 'splits': plan['splits'],
                                      'timing': data.get('timing'), 'results': results})
     (run / 'report.md').write_text(report_md(run, plan, data, results, plan.get('notes', [])), encoding='utf-8')
-    approvals = load_approvals()
-    added = register_pending(approvals, results, run)
-    save_approvals(approvals)
+    added = register_results(cfg, [threshold_payload(r, run) for r in results if r['pass']])
     passed = sum(r['pass'] for r in results)
     say(f'  채택 규칙 통과 {passed}/{len(results)} → 승인 대기 {added or "없음"} · 표: {run / "report.md"}')
     return results
 
 
-def cmd_list() -> None:
-    a = load_approvals()
+def cmd_list(cfg: dict) -> None:
+    try:
+        srv = server_from(cfg)
+        a = load_approvals() if srv is None else server_view(srv.all())
+    except ServerError as e:
+        raise SystemExit(str(e))
     if not a['candidates']:
-        say('승인 파일이 비어 있어요: ' + str(approvals_path()))
+        say('승인 기록이 비어 있어요: ' + (srv.url if srv else str(approvals_path())))
         return
     for c in a['candidates']:
         s = c.get('summary', {})
@@ -1210,6 +1564,11 @@ def main(argv=None) -> None:
     p.add_argument('--create-mr', action='store_true', help='승인된 후보 MR을 실제로 만듦(토큰 · Jira 키가 있을 때만)')
     a = ap.parse_args(argv)
     cfg = load_config(a.config)
+    with keep_awake():
+        run_command(a, cfg)
+
+
+def run_command(a, cfg: dict) -> None:
     if a.cmd == 'nightly':
         try:
             cmd_nightly(cfg, a.create_mr)
@@ -1224,7 +1583,9 @@ def main(argv=None) -> None:
     elif a.cmd == 'judge':
         cmd_judge(cfg, a.run or latest_run_dir())
     elif a.cmd == 'list':
-        cmd_list()
+        cmd_list(cfg)
+    elif a.cmd in ('approve', 'reject') and (cfg.get('server') or {}).get('url'):
+        raise SystemExit('서버 모드예요: 승인 · 거절은 웹 대시보드(/dev-dashboard?tab=motion-candidates)에서 개발자 계정으로 해요.')
     elif a.cmd == 'approve':
         c = decide(a.id, 'approved', by=a.by)
         say(f'승인: {c["id"]} — 다음 밤 작업(또는 mr --create)이 MR을 만들어요.')

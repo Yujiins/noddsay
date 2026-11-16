@@ -4,6 +4,10 @@
 2차는 승인 위치를 PC 파일에서 개발자 대시보드로 옮기고, 노 젓기 정답(튜토리얼 지시)을 모으는 것이다. 이 문서는 각 담당에게 필요한 것 · API 계약 초안 · 완료 기준을 적는다.
 초안이므로 이름 · 경로 · 인증 방식은 각 담당이 바꿔도 된다. 바꾸면 이 문서와 `docs/api/openapi.yaml`을 같이 고친다.
 
+> **2026-11-16 현황**: 백엔드는 이 초안을 다듬어 [motion-improve-api.md](motion-improve-api.md)(V29, PC 4 · 웹 2, revision · MR 예약)로 develop에 구현했고,
+> PC(`scripts/motion-improve`)는 그 계약에 맞춰 연결했다(`config.json` `server.url`). 웹은 PR #22. 게임 튜토리얼 로그는 S15P31A206-284 브랜치.
+> 남은 것: 운영 배포(V28 → V29 순서) · 서버와 PC에 같은 `MOTION_IMPROVE_PC_TOKEN` · 284 MR. **아래 1 · 2의 초안보다 motion-improve-api.md가 기준이다.**
+
 ## 전체 흐름(2차)
 
 ```
@@ -189,6 +193,7 @@ PC 쪽은 다 돼 있다(2026-11-15): 아래 줄이 들어간 로그가 서버�
 
 ## 4. PC 쪽(김근영)이 이어서 할 일
 
-- 서버 API가 생기면 `motion_improve.py`의 승인 파일 읽기 · 쓰기(`load_approvals` · `save_approvals` · `register_pending` · `make_mrs`의 기록)를 API 호출로 바꾸고, 올릴 때 `rules` · `table` · `failures`를 붙인다
+- ~~서버 API가 생기면 승인 파일 읽기 · 쓰기를 API 호출로 바꾸고, 올릴 때 `rules` · `table` · `failures`를 붙인다~~ → 됨(2026-11-16, `config.json` `server.url`).
+  운영 배포 · 토큰 설정 뒤 `server.url`을 운영 주소로 바꾸면 된다(그 전엔 PC 파일 모드 그대로)
 - ~~튜토리얼 로그가 쌓이면 노 젓기 재학습 · 비교~~ → 됨(2026-11-15). 실제 로그가 오면 첫 결과를 보고 `rowing` 설정(창 고르기 · 채택 규칙 숫자)을 다듬는다
 - 노 젓기 판정 숫자(후진 확률 · 연속 장면 수)는 지금 `MoveThresholds`처럼 바꿔 넣는 길이 없다. 자동 후보에 넣으려면 `RowingJudge` 기준값을 재생 벤치에서 바꿀 수 있게 하는 작업이 먼저다

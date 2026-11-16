@@ -18,7 +18,8 @@ $taskArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -Python `"$pyt
 if ($CreateMr) { $taskArgs += " -CreateMr" }
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $taskArgs -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+# -WakeToRun: 절전 중이면 깨워서 돈다(Windows 전원 설정상 충전기를 꽂았을 때만 깨움). 도는 동안 절전 막기는 motion_improve.py(keep_awake).
+$settings = New-ScheduledTaskSettingsSet -WakeToRun -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force `
     -Description "noddsay 모션 인식 자동 개선 밤 작업(scripts/motion-improve). 기록: Logs/motion-improve/nightly.log" | Out-Null
 Write-Output "등록했어요: $TaskName (매일 $At, python: $python, MR 만들기: $([bool]$CreateMr))"

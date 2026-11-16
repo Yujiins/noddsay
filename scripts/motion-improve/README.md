@@ -2,7 +2,11 @@
 
 운영 경기 관절 로그를 시험지로 써서, 한 사람 동작 기준값(`MoveRules` 상수)의 후보를 매일 밤 시험하고, 나아진 후보만 승인 대기에 올린다.
 튜토리얼 노 젓기 지시 로그가 쌓이면 노 젓기 모델(`rowing-model.json`)도 같은 방식으로 다시 학습 · 비교한다(아래 '노 젓기 모델 재학습').
-사람이 승인하면 브랜치 `auto/motion-<대상>-<날짜>`와 GitLab MR을 만든다. **자동 배포 · 자동 머지는 없다.** 설계: [motion-auto-improve-plan.md](../../docs/development/motion-auto-improve-plan.md)
+사람이 승인하면 브랜치와 GitLab MR을 만든다. **자동 배포 · 자동 머지는 없다.** 설계: [motion-auto-improve-plan.md](../../docs/development/motion-auto-improve-plan.md)
+
+승인 원본은 둘 중 하나다(동시에 쓰지 않음, 아래 '승인 원본').
+- **서버**(`config.json` `server.url`): 개발자가 웹 대시보드(`/dev-dashboard?tab=motion-candidates`)에서 승인 · 거절, 이 PC는 후보 올리기 · MR 예약 · 링크 기록만.
+- **PC 파일**(`server.url` 비움): `Logs/motion-improve/approvals.json`, `approve` · `reject` 명령.
 
 Python 표준 라이브러리만 쓴다(3.10 이상). 작업 폴더는 `Logs/motion-improve`(git 제외, `MOTION_IMPROVE_HOME`로 바꿈).
 
@@ -10,11 +14,11 @@ Python 표준 라이브러리만 쓴다(3.10 이상). 작업 폴더는 `Logs/mot
 
 ```
 nightly
- 1. 승인된 후보 → 브랜치 + MR (mr)              승인 파일에서 'approved'이고 MR 없는 것
+ 1. 승인된 후보 → 브랜치 + MR (mr)              서버: approved · 끊긴 mr_pending / PC 파일: 'approved'이고 MR 없는 것
  2. 새 로그 받기 · 인식률 리포트                  scripts/camera-recognition-report.py (NODDSAY_SSH_KEY 있을 때)
  3. 기준 벤치 → 근접 점수로 후보 (propose)        Unity 배치 1번, runs/<시각>/candidates.txt · plan.json
  4. 후보 벤치 (bench)                            Unity 배치 1번, runs/<시각>/replay.json · replay.html
- 5. 채택 규칙 → 승인 대기 등록 (judge)            runs/<시각>/result.json · report.md, approvals.json
+ 5. 채택 규칙 → 승인 대기 등록 (judge)            runs/<시각>/result.json · report.md → 서버(또는 approvals.json)
  6. 노 젓기 모델 재학습 (rowing)                  튜토리얼 지시가 충분할 때만, Unity 배치 1번, runs/<시각>/rowing/
 ```
 
@@ -54,9 +58,30 @@ python -I -X utf8 scripts/motion-improve/test_motion_improve.py          # 검�
 검증 날짜는 **동작마다** 정한다: 가장 최근 날짜부터 그 동작의 놓친 요청이 3개(`holdout.minMisses`) 이상 찰 때까지 떼어 내고, 그 날짜의 근접 점수는 후보 값을 찾을 때 쓰지 않는다.
 검증 날짜를 뗄 수 없는 동작(놓친 요청이 한 날짜에만 있음)의 후보는 통과할 수 없다.
 
-## 승인 파일(`Logs/motion-improve/approvals.json`)
+## 승인 원본: 서버(웹 대시보드에서 승인)
 
-대시보드 승인(2차, [인수인계](../../docs/development/motion-auto-improve-handoff.md)) 전까지 쓰는 임시 승인 위치. 후보 하나:
+서버 계약: [motion-improve-api.md](../../docs/development/motion-improve-api.md)(PC API 4개 · 웹 API 2개, 백엔드 S15P31A206-288).
+
+```jsonc
+// Logs/motion-improve/config.json
+"server": { "url": "https://noddsay.example.com", "tokenEnv": "MOTION_IMPROVE_PC_TOKEN" }   // develop 시험 API는 https://noddsay.example.com/dev
+```
+
+- 기계 토큰: 서버 `.env`와 이 PC의 사용자 환경 변수 `MOTION_IMPROVE_PC_TOKEN`에 같은 무작위 값. 저장소 · 작업 폴더 · 로그에 쓰지 않는다.
+  `server.url`은 있는데 토큰이 없거나 서버가 안 받으면 **PC 파일로 돌아가지 않고** 승인 단계만 건너뛴다(벤치 · 결과 파일은 그대로, 다음 밤에 다시).
+- 5단계(judge): 통과한 후보를 `PUT …/pc/candidates/{후보 키}`로 올린다. 새 후보 revision 0, 대기 중인 같은 후보는 지금 revision으로 고침(같은 내용이면 그대로),
+  승인 · 거절 · MR 단계면 안 올림, 서버에서 거절된 값과 같거나 더 많이 바꾼 값도 안 올림(후보 만들기도 서버 거절 기록을 봄). 본문: 수치 요약 · 채택 규칙 5줄 · 전후 표 · 놓친 요청(최대 60개, 64 KiB 안).
+- 1단계(mr --create): 서버 `approved` 목록을 다 받은 뒤 후보마다
+  1. develop의 지금 값이 후보를 만든 값과 같은지 먼저 확인(다르면 예약 안 함 — 예약 뒤엔 웹에서 거절을 못 해서. 웹에서 거절하면 됨)
+  2. 예약 ID(claimId)와 고정 브랜치 `feature/<jiraKey>-auto-<대상>-<서버 ID 앞 8자리>`를 `Logs/motion-improve/mr-claims.json`에 먼저 저장
+  3. `mr-claim` 예약(409면 건너뜀) → 같은 브랜치 MR이 GitLab에 있으면(열림 · 닫힘 · 병합) 그것, 없으면 새로 → `…/mr`에 링크 기록
+- 끊겼을 때: 다음 밤에 `mr_pending` 목록 중 이 PC의 예약 기록과 claimId가 같은 것을 같은 브랜치 · 같은 MR로 이어서 기록한다. 이 PC 기록에 없는 예약은 건드리지 않는다.
+- `list`는 서버 목록을 보여 준다. `approve` · `reject`는 서버 모드에서 막힌다(웹에서).
+- 웹 화면에서 승인자 이름(`decidedByName`)이 MR 본문 '…가 승인'에 들어간다.
+
+## 승인 파일(`Logs/motion-improve/approvals.json`, 서버를 안 쓸 때)
+
+`server.url`을 비웠을 때의 승인 위치. 후보 하나:
 
 ```json
 {"id": "CrocDx=0.6", "target": "CrocClap", "targetLabel": "악어박수", "changes": {"CrocDx": 0.6}, "current": {"CrocDx": 0.5},
@@ -84,6 +109,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/motion-improve/regis
 ```
 
 - 지금 사용자로, 로그인해 있을 때 매일 03:00에 `nightly.ps1`을 돈다(놓치면 켜진 뒤 바로). 기록: `Logs/motion-improve/nightly.log`, 실행마다 `runs/<시각>/timing.json`.
+- **절전**: 작업은 '절전 중이면 깨워서 실행'(`-WakeToRun`)이고, 도는 동안은 `motion_improve.py`가 절전 · 대기 모드를 막는다(`keep_awake`).
+  Windows 전원 설정상 깨우기는 **충전기를 꽂았을 때만** 된다. 2026-11-16에는 PC가 잠든 사이 멈춰 실제 1~2분 작업이 101분 걸렸다 —
+  배치 시간이 Unity 안 계산보다 5분 넘게 길면 기록에 '절전 · 대기 모드였던 것 같아요'가 남는다.
 - MR까지 자동으로 만들려면 `-CreateMr`를 붙이고 `GITLAB_TOKEN` · `jiraKey`를 준비한다. 없으면 MR 미리 보기만 만든다.
 - 운영 로그를 받으려면 사용자 환경 변수 `NODDSAY_SSH_KEY`(키 파일 경로). 없으면 받아 둔 로그로 돈다.
 - **Unity 에디터가 이 프로젝트를 열고 있으면 배치 벤치가 못 돈다**(밤 작업이 멈추고 기록에 남김). 퇴근할 때 에디터를 닫거나, 벤치 전용 worktree를 두고 `config.json`에 `"project": "C:/…/S15P31A206-bench", "updateProject": true`.
