@@ -180,7 +180,7 @@ class ApprovalTests(unittest.TestCase):
         a = mi.load_approvals()
         self.assertEqual(mi.register_pending(a, [self.result(False)], Path(self.tmp.name)), [])
 
-    def test_mr_text_follows_convention_without_tool_credit(self):
+    def test_mr_text_follows_convention(self):
         c = {'id': 'CrocDx=0.6', 'target': 'CrocClap', 'targetLabel': '악어박수', 'changes': {'CrocDx': 0.6}, 'current': {'CrocDx': 0.5},
              'decidedBy': 'tester', 'decidedAt': '2026-11-15T09:00:00+09:00'}
         commit, title, body = mi.mr_texts(c, 'auto/motion-croc-20261115', 'S15P31A206-999', self.result(True))
@@ -188,8 +188,8 @@ class ApprovalTests(unittest.TestCase):
         self.assertTrue(title.startswith('[S15P31A206-999] fix: '))
         for head in ('## 관련 Jira 이슈', '## 병합 정보', '## 작업 내용', '## 테스트', '## 스크린샷 및 참고 사항', '## 배포 및 추가 반영'):
             self.assertIn(head, body)
-        self.assertNotIn('Claude', body + commit + title)
-        self.assertNotIn('Generated', body)
+        self.assertNotIn('\n', commit)                                                   # 커밋 메시지는 한 줄(덧붙이는 줄 없음)
+        self.assertTrue(body.rstrip().endswith('- Feature 작업이므로 해당 없음'))        # 본문은 템플릿 마지막 줄로 끝남
 
 
 def backend_check(key, body):
