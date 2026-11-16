@@ -191,5 +191,24 @@ internal static class CameraReplayChecks
         // logs from before S15P31A206-258 have no joints and cannot be replayed
         var old = CameraLogReplay.Run("#meta {\"schema\":1,\"eventId\":\"x\"}\nt,kind\n0.100,F,1,1,Player,Tracked,None,,,,,,-,,,,,,\n", model);
         check(!old.HasJoints && old.Compared == 0 && old.Frames == 0, "replay: an old log without joints is reported as not replayable");
+
+        // tutorial rowing instructions (RREQ / RREQEND): scored per instruction after the settle time, an empty seat counts as not seen
+        var tut = new System.Text.StringBuilder("#meta {\"schema\":1,\"eventId\":\"tut\"}\nt,kind\n");
+        for (var ms = 0; ms <= 9000; ms += 100)
+        {
+            tut.Append((ms / 1000.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)).Append(",P,0.56250,0.0\n");
+            if (ms == 0) tut.Append("0.050,RREQ,1,Forward,3000\n");
+            if (ms == 3000) tut.Append("3.000,RREQEND,1,Forward,done\n");
+            if (ms == 4000) tut.Append("4.000,RREQ,2,Backward,8000\n");
+            if (ms == 5500) tut.Append("5.500,RREQEND,2,Backward,skip\n");
+        }
+        var ti = CameraLogReplay.Run(tut.ToString(), model);
+        var f1 = ti.RowInstructions.Find(q => q.Slot == 1);
+        var b2 = ti.RowInstructions.Find(q => q.Slot == 2);
+        check(ti.RowInstructions.Count == 2 && f1.Dir == RowState.Forward && f1.End == "done" && Math.Abs(f1.EndMs - 3000) < 1e-6
+              && b2.Dir == RowState.Backward && b2.End == "skip" && Math.Abs(b2.EndMs - 5500) < 1e-6,
+            $"replay: tutorial rowing instructions are read with their direction, end time and end reason ({ti.RowInstructions.Count})");
+        check(Math.Abs(f1.Sec - 2.0) < 0.15 && Math.Abs(f1.LostSec - f1.Sec) < 1e-9 && f1.CorrectSec == 0 && ti.RaceForwardSec == 0 && ti.RaceBackwardSec == 0,
+            $"replay: an instruction is scored from {CameraLogReplay.InstructionSettleMs / 1000:0.#} s after it starts, an empty seat as not seen ({f1.Sec:0.00}s, lost {f1.LostSec:0.00}s)");
     }
 }
