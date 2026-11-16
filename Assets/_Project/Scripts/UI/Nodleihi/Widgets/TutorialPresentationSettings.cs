@@ -6,8 +6,18 @@ namespace Noddsay.Nodleihi.UI
     public sealed class TutorialPresentationSettings : ScriptableObject
     {
         [Header("Playback")]
-        [Range(3, 5)] public float secondsPerStep = 5;
+        [Range(3, 6)] public float secondsPerStep = 6;
         public Vector2Int videoResolution = new Vector2Int(1280, 720);
+
+        [Header("Rowing tutorial joint log")]
+        public Unity.InferenceEngine.ModelAsset poseDetector, poseLandmarker;
+        public TextAsset anchorsCsv;
+        [Tooltip("노 젓기 판정 모델(경기와 같은 rowing-model.json). 튜토리얼 지시 횟수를 경기와 같은 판정으로 센다")]
+        public TextAsset rowingModel;
+        [Tooltip("카메라 입력일 때 노 젓기 지시 한 단계의 최대 시간(초). 기획 확정 전 기본 8초(S15P31A206-284)")]
+        [Range(3, 20)] public float rowingWindowSeconds = 8;
+        [Tooltip("카메라 입력일 때 자리마다 채우면 끝나는 노 젓기 횟수. 기획 확정 전 기본 3번")]
+        [Range(1, 10)] public int rowingStrokes = 3;
 
         [Header("Authoring layout")]
         public Vector2 panelSize = new Vector2(1080, 492);

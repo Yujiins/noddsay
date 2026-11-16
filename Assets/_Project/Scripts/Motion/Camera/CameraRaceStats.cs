@@ -77,6 +77,10 @@ namespace Noddsay.Motion
 
         public bool Active { get; private set; }
         public Guid EventId { get; private set; }
+        // 튜토리얼 로그(S15P31A206-284): 이어진 경기의 eventId를 #meta · 요약의 "raceEventId" 칸에 남긴다(경기를 안 했으면 null).
+        // LinksRace가 false(경기 로그)면 칸 자체를 쓰지 않는다.
+        public bool LinksRace { get; set; }
+        public Guid? RaceEventId { get; set; }
         public DateTimeOffset StartedAt { get; private set; }
         public double ElapsedMs => Active ? Now - m_Start : 0;
 
@@ -321,7 +325,9 @@ namespace Noddsay.Motion
 
             var j = new Json();
             j.Open();
-            j.Num("schema", Schema).Str("eventId", EventId.ToString("D")).Str("clientVersion", meta.ClientVersion)
+            j.Num("schema", Schema).Str("eventId", EventId.ToString("D"));
+            RaceLink(j);
+            j.Str("clientVersion", meta.ClientVersion)
                 .Str("mapId", meta.MapId).Str("mapVersion", meta.MapVersion).Str("rulesVersion", meta.RulesVersion)
                 .Str("startedAt", StartedAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture))
                 .Num("durationMs", (long)Math.Round(duration)).Str("endReason", completed ? "completed" : "aborted");
@@ -421,10 +427,19 @@ namespace Noddsay.Motion
         public string MetaJson(CameraInfo camera, RaceMeta meta)
         {
             var j = new Json();
-            j.Open().Num("schema", Schema).Str("eventId", EventId.ToString("D")).Str("clientVersion", meta.ClientVersion)
+            j.Open().Num("schema", Schema).Str("eventId", EventId.ToString("D"));
+            RaceLink(j);
+            j.Str("clientVersion", meta.ClientVersion)
                 .Str("mapId", meta.MapId).Str("startedAt", StartedAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture))
                 .Str("camera", camera.Name).Num("width", camera.Width).Num("height", camera.Height).Close();
             return j.ToString();
+        }
+
+        void RaceLink(Json j)
+        {
+            if (!LinksRace) return;
+            if (RaceEventId.HasValue) j.Str("raceEventId", RaceEventId.Value.ToString("D"));
+            else j.Null("raceEventId");
         }
 
         double RowSec(Seat s, RowState state) => Math.Round(s.RowMs[(int)state] / 1000, 2);

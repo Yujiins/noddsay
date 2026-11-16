@@ -9,7 +9,9 @@
 
 ## 측정 구간과 의미
 
-모든 값은 **경기 출발부터 종료 또는 그만두기까지**의 한 경기에서 계산한다. 준비·튜토리얼·결과 화면을 제외하고 일시정지 구간도 제외한다. `durationMs`는 이 유효 구간의 길이이며 웹캠 중단 시간은 포함한다. `startedAt`은 오프셋이 있는 출발 시각, `endReason`은 `completed` 또는 `aborted`다. 출발 직후 중단은 0ms도 허용한다.
+경기 로그의 값은 **경기 출발부터 종료 또는 그만두기까지**의 한 경기에서 계산한다. 경기 요약에는 준비·튜토리얼·결과 화면과 일시정지 구간을 포함하지 않는다. `durationMs`는 이 유효 구간의 길이이며 웹캠 중단 시간은 포함한다. `startedAt`은 오프셋이 있는 출발 시각, `endReason`은 `completed` 또는 `aborted`다. 출발 직후 중단은 0ms도 허용한다.
+
+튜토리얼도 별도 UUID eventId로 같은 API에 업로드할 수 있다(S15P31A206-284/288). `mapId=Tutorial`, `mapVersion=rulesVersion=local`, seats 4개, requests 빈 배열, highlight teams 2개 형식을 쓴다. 요약과 CSV 첫 줄 `#meta`의 `raceEventId`는 연결 경기 UUID 문자열 또는 null이며 그대로 보존한다. 최초 업로드 전에 확정하고 재전송 시 변경하지 않는다. null에서 UUID로 바꿔 같은 eventId에 재전송하면 409다. 별도 맵 DB 등록은 필요하지 않다. 튜토리얼 원본은 학습용으로 유지하되 경기 대시보드·CSV·인식 리포트 집계에서는 제외한다. [후보 API와 연동 주의점](../development/motion-improve-api.md)을 참고한다.
 
 | 필드 | schema 1 정의 |
 | --- | --- |
@@ -60,7 +62,7 @@ t,kind,slot,present,verdict,tracking,row,bowHit,nose,torso,scale,upright,moves,p
 
 JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은 정규화한다. 원본은 **gzip 바이트의 SHA-256**으로 비교하므로 재시도할 때 gzip을 다시 만들지 말고 대기열에 같은 압축 파일을 보존한다. 만료된 원본의 동일 재시도는 200 duplicate로 끝내고 파일을 다시 저장하지 않는다. 최초 수신 시각·만료일을 재시도로 연장하지 않는다.
 
-400은 `MALFORMED_REQUEST`, `INVALID_UUID`, `INVALID_CAMERA_SUMMARY`, `INVALID_CAMERA_LOG`; 413은 `PAYLOAD_TOO_LARGE` 또는 `CAMERA_LOG_EXPANSION_LIMIT`; 415는 `UNSUPPORTED_MEDIA_TYPE`; 429는 `CAMERA_LOG_RATE_LIMITED`; 503은 `CAMERA_STORAGE_FULL`, `CAMERA_STORAGE_UNAVAILABLE`, `SERVICE_UNAVAILABLE`. 기존 공통 401/403 인증 오류 형식을 따른다. 업로드 실패가 게임 결과·업적 수락을 되돌리면 안 된다.
+400은 `MALFORMED_REQUEST`, `INVALID_UUID`, `INVALID_CAMERA_SUMMARY`, `INVALID_CAMERA_LOG`; 413은 `PAYLOAD_TOO_LARGE` 또는 `CAMERA_LOG_EXPANSION_LIMIT`; 415는 `UNSUPPORTED_MEDIA_TYPE`; 429는 `CAMERA_LOG_RATE_LIMITED`; 503은 `CAMERA_STORAGE_BUSY`, `CAMERA_STORAGE_FULL`, `CAMERA_STORAGE_UNAVAILABLE`, `SERVICE_UNAVAILABLE`. 기존 공통 401/403 인증 오류 형식을 따른다. 업로드 실패가 게임 결과·업적 수락을 되돌리면 안 된다. `CAMERA_STORAGE_BUSY`는 저장 대기열 포화/대기 시간 초과로, 기존 503 재시도 정책을 사용하며 성공으로 취급하지 않는다.
 
 ## Unity 담당 인계
 
@@ -94,13 +96,15 @@ JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은
 
 ### 관절 · 근접 점수 줄
 
-2026-11-10 팀 합의로 원본에 아래 줄을 더한다(S15P31A206-258). 형식은 `CameraLogFormat`, 쓰는 곳은 `CameraMotionLog.Input` · `CameraMotionSource.LogNear`다. 첫 칸은 다른 줄과 같은 경기 시각(초)이다.
+2026-11-10 팀 합의로 원본에 아래 줄을 더한다(S15P31A206-258). 형식은 `CameraLogFormat`, 쓰는 곳은 `CameraMotionLog.Input` · `CameraMotionSource.LogNear` · `RowingCueTracker`(튜토리얼 지시)다. 첫 칸은 다른 줄과 같은 경기 시각(초)이다.
 
 | 줄 | 칸 | 뜻 |
 | --- | --- | --- |
 | `P` | `ar,lag` | 판정기에 장면을 넣기 직전. 영상 세로 ÷ 가로, 장면을 받은 뒤 이 줄까지 ms(판정기 장면 시각 = 줄 시각 - lag) |
 | `J` | `자리, x,y,v ×15, wx,wy,wz ×10` | `P` 장면에서 사람이 있는 자리마다. 2D는 영상 비율 × 10000, 보임 × 1000. 3D는 mm |
 | `NEAR` | `요청,자리,동작,비율,여유,조건,값,>또는<,기준` | 요청이 끝날 때 대상 자리마다, 요청 동작에 가장 가까웠던 정도. 비율 = 요청 동안 그 동작 장면 비율의 최댓값(0.3 이상이면 켜짐). 여유 = 가장 덜 모자란 장면에서 가장 모자란 조건의 여유(+ 맞음, - 모자람). 조건 이름은 `MoveThresholds` 필드 이름 |
+| `RREQ` | `자리,방향,창ms` | 튜토리얼 노 젓기 지시 시작(S15P31A206-284). 방향 = `Forward` 또는 `Backward`(대소문자 그대로), 창 = 지시 최대 시간. 자리 1~4마다 한 줄씩 |
+| `RREQEND` | `자리,방향,끝` | 지시 끝. 끝 = `done`(그 자리가 횟수를 채움) · `timeout`(창이 다 됨) · `skip`(다음 · 스킵 버튼) · `cancel`(이전 버튼 · 화면 나감). 모든 `RREQ`에 하나씩 짝이 맞는다 |
 
 - **남기는 관절**: 판정에 쓰는 것만. 2D 15개 = 코 · 두 눈(탈출 X와 눈 가리기를 가른다) · 어깨 · 팔꿈치 · 손목 · 검지 · 골반 · 무릎. 3D 10개 = 어깨 · 팔꿈치 · 손목 · 골반 · 무릎. 입 · 귀 · 눈꼬리 · 새끼손가락 · 엄지 · 발은 남기지 않는다.
 - **장면 순서**: `P` · `J` → 그 장면 판정에서 생긴 `GES` · `ROW` · `TEAMX` 등 → `F`. 재생 벤치는 이 순서대로 판정기를 다시 돌린다.
@@ -159,9 +163,12 @@ Docker API의 `/var/lib/noddsay/camera-logs`를 전용 named volume에 연결한
 
 | 설정 | 기본값 |
 | --- | --- |
-| `CAMERA_LOG_QUOTA_BYTES` | 10GiB. 원본이 연결된 DB 행의 합계를 기준으로 예약한다. 실패 후 고아 파일은 정리 전까지 실제 디스크를 더 사용할 수 있다. |
-| `CAMERA_LOG_MIN_FREE_BYTES` | 업로드 후 파일시스템에 최소 5GiB를 남긴다. |
+| `CAMERA_LOG_QUOTA_BYTES` | 10GiB. 연결된 원본과 미완료 업로드 예약의 크기를 합산한다. 계정 삭제 후 고아 파일·서블릿 임시 파일은 별도로 디스크를 사용할 수 있다. |
+| `CAMERA_LOG_MIN_FREE_BYTES` | 기본 5GiB. 파일 쓰기 직전 미완료 예약 전체를 차감해 여유 공간을 보수적으로 검사한다. 같은 디스크를 쓰는 외부 프로그램의 사용량까지 예약하지는 못한다. |
 | `CAMERA_LOG_REQUESTS_PER_MINUTE` | 계정별 10 |
+| `CAMERA_LOG_CONCURRENT_UPLOADS` | API 프로세스별 4(1~32). gzip 검증·파일 쓰기를 동시 처리하는 수. |
+| `CAMERA_LOG_QUEUED_UPLOADS` | API 프로세스별 128(0~1024). DB 연결 없이 대기하는 최대 요청 수. |
+| `CAMERA_LOG_ADMISSION_WAIT_MS` | 10000ms(1~15000). 대기 초과 시 503. |
 | `CAMERA_LOG_DIRECTORY` | Compose 안에서는 고정 경로. 호스트 JVM 기본은 `./var/camera-logs`이며 Git 제외. |
 
 배포 전 `df -h`, `docker system df`로 실제 여유를 확인해 할당량을 조정한다. 새 볼륨에는 이미지의 소유권을 복사한다. 기존 수동 생성 볼륨을 쓰면 앱 사용자의 쓰기 권한도 확인한다. `docker compose down -v`는 DB와 진단 원본을 삭제하므로 재배포에 사용하지 않는다. Nginx API 두 경로의 `client_max_body_size 6m`도 호스트에 반영한다. 413은 Nginx에서 발생하면 공통 JSON 형태가 아닐 수 있다.
@@ -195,11 +202,14 @@ SQL
 
 - 최초 서버 수신부터 90일 후 만료, 매일 한국 시간 03:20에 정리한다. 실제 파일 삭제는 다음 정리까지 늦어질 수 있다. 요약과 원본의 해시·크기 영수증은 남기고 `log_key`를 NULL로 바꾼다. 서버가 반납되면 모두 보존 종료한다.
 - 요약은 `accounts` 외래키 `ON DELETE CASCADE`. 계정을 실제 삭제하면 요약은 즉시 없어지고, 원본은 다음 정리 때 고아 파일로 제거한다. 고아·임시 파일은 수정 시각 기준 1시간 유예 후 지운다. 즉시 물리 삭제가 필요한 운영 절차는 아래와 같다.
-- **계정별 수동 삭제:** 계정을 비활성화하고 기존 인증 세션을 폐기한 뒤, 해당 user_id의 진단 요약/요청 제한 행을 삭제한다. 이 상태에서 원본 전용 볼륨의 같은 UUID 디렉터리만 삭제한다. 계정 재활성화는 파일 삭제 후 진행한다. 경로를 직접 조합할 때 UUID인지·전용 볼륨 하위인지 확인한다. 운영 계정 자체를 지우는 신규 탈퇴 API는 이 Story의 범위가 아니다.
-- 파일은 서버 생성 `<user UUID>/<event UUID>/<gzip SHA-256>.csv.gz`에 임시 파일 쓰기→sync→원자 이동 후 DB와 연결한다. 저장과 일일 정리는 DB advisory lock으로 직렬화한다. 서버 여러 개를 쓰려면 **같은 DB와 같은 파일 볼륨**을 공유해야 한다.
-- 파일 저장 뒤 DB commit 실패/프로세스 종료가 발생하면 고아 파일이 잠시 남을 수 있다. 같은 요청의 재시도는 완전한 파일을 검증해 재사용하고, 재시도가 없으면 일일 정리한다. 활성 DB 행이 가리키는 파일이 없으면 업로드 재시도에 503을 반환한다. 만료 정리 도중 DB 오류가 나도 다음 정리는 이미 없는 파일 삭제를 허용해 복구한다.
+- **계정별 수동 삭제:** 계정을 비활성화하고 기존 인증 세션을 폐기한 뒤, 해당 계정의 진행 중 업로드가 끝난 것을 확인한다. 해당 user_id의 진단 요약/요청 제한/`camera_storage_reservations` 행을 삭제하고, 원본 전용 볼륨의 같은 UUID 디렉터리만 삭제한다. 계정 재활성화는 파일 삭제 후 진행한다. 경로를 직접 조합할 때 UUID인지·전용 볼륨 하위인지 확인한다. 운영 계정 자체를 지우는 신규 탈퇴 API는 이 Story의 범위가 아니다.
+- 파일은 서버 생성 `<user UUID>/<event UUID>/<gzip SHA-256>.csv.gz`에 임시 파일 쓰기→sync→원자 이동 후 DB와 연결한다. **용량 예약 → 파일 저장 → DB 연결 확정**으로 나누고, DB advisory lock은 짧은 예약/확정 트랜잭션에만 사용한다. 파일 대기·쓰기·정리에는 DB 연결을 잡아두지 않는다. 파일 작업은 계정+경기에 대응하는 `.locks` 파일 잠금으로 보호하며, 다른 경기는 병렬 처리한다(4096개 잠금 구간의 충돌은 직렬 처리).
+- 파일 저장 뒤 DB commit 실패/프로세스 종료가 발생하면 예약과 완전한 파일을 보존한다. 같은 요청의 재시도는 내용을 검증해 재사용하고, 마지막 예약 갱신에서 1시간 지난 미완료 건은 일일 정리 때 파일과 예약을 제거한다. 실행 중 파일 잠금은 정리가 건너뛰므로 느린 업로드를 중간에 삭제하지 않는다. 활성 DB 행이 가리키는 파일이 없으면 업로드 재시도에 503을 반환한다. 만료 정리 도중 DB 오류가 나도 다음 정리는 이미 없는 파일 삭제를 허용해 복구한다.
+- 서버 여러 개는 **같은 DB와 파일 잠금이 지원되는 같은 로컬 파일 볼륨**을 공유하고 모두 새 저장 프로토콜을 사용해야 한다. 구버전 API와 혼재 배포하면 안 된다. `.locks` 파일은 대기자가 공유하므로 운영 중 지우지 않는다. 빈 경기 디렉터리는 보존한다.
 - 디스크 한도·여유 부족 시 원본 포함 업로드는 503으로 거절하고 새 요약도 불완전한 성공으로 남기지 않는다. 요약만 보내는 요청은 DB가 정상인 동안 수락할 수 있다. 실패가 게임을 멈추면 안 된다.
 - 일일 정리 실패는 서버 경고 로그에 남는다. 로그 확인 후 원인을 수정한다. 외부 백업이나 S3 이전은 이번 정책에 포함하지 않는다.
+
+변경 구조, 검증 결과 및 교체/롤백 순서는 [카메라 로그 저장 병목 개선](../development/camera-storage-concurrency.md)을 참고한다.
 
 ## 검증 범위
 
@@ -208,3 +218,19 @@ SQL
 2026-11-05 검증: Windows / Java 21.0.13 / 격리된 PostgreSQL 16.14에서 `mvnw -B -ntp -Pintegration clean verify` 통과(단위 15개·통합 88개, 실패·누락 0). 새 카메라 통합 13개는 HTTP/chunked multipart, unknown JSON 보존, 요약 후 원본 추가, 동시 중복·계정 격리, 손상/과대 gzip, 파일·DB 실패 복구, 두 계정의 동시 디스크 한도, 동시 요청 제한, 만료·계정 삭제 뒤 고아 정리를 검사한다. 기존 V11 데이터의 V22 이관 보존 검사도 통과했다.
 
 OpenAPI 37개 API·106개 예제·기존 거부 입력 17개·카메라 추가 거부 입력 4개·JSON 예시 일치·문서 링크 66개 통과. 로컬/운영/개발 Compose 파싱과 개발 볼륨 분리 확인. Docker 엔진이 실행 중이 아니어서 이미지 빌드·컨테이너 재생성·운영 PostgreSQL 18.6 검증은 수행하지 않았다. 실제 EC2 배포·Nginx 적용·Unity 전송 연결도 아직 수행하지 않았다.
+
+### 튜토리얼 노 젓기 지시 로그 (S15P31A206-284)
+
+모션 인식 자동 개선 파이프라인(S15P31A206-288)이 노 젓기 모델을 다시 학습할 정답으로 쓴다. 게임은 지시한 그대로만 적고, 라벨 정리(지시 뒤 버리기 · 움직임 없는 구간 빼기)는 PC 파이프라인이 한다.
+
+- **언제**: 튜토리얼이 카메라 입력일 때 1번(앞으로 노 젓기) · 2번(뒤로 노 젓기) 단계. 키보드 입력이면 카메라 · 파일을 열지 않는다.
+- **판정**: 경기와 같은 판정기(`CameraMotionCore`, 판 Start)로 노 젓기 상태를 보고, 경기와 같은 방식(지시 방향으로 바뀌면 한 번, 이어 저으면 0.8초마다 한 번)으로 자리마다 센다.
+- **끝 조건**(기획 확정 전 기본값, `TutorialPresentation.asset`의 `rowingWindowSeconds` · `rowingStrokes`): 창 8초, 3번. 자리마다 3번을 채우면 그 자리만 먼저 `done`. 보이는 자리가 모두 채우면 화면이 바로 다음 단계로 넘어가고, 사람이 없던 자리는 `skip`으로 닫는다. 8초가 지나면 남은 자리는 `timeout`. 다음 · 스킵 버튼은 `skip`, 이전 버튼 · 화면 나감은 `cancel`.
+- **줄**: `RREQ` · `RREQEND`(위 줄 표), 그 사이 `P` · `J`(관절) · `F` · `ROW` · `TRK`(판정). `TUTORIAL,begin|end,…`은 개발 확인용이며 재생 벤치는 모르는 줄로 건너뛴다. 첫 칸은 이 로그를 연 뒤 초(`P` 줄과 같은 시계).
+- **서버 업로드**: 경기 로그와 **따로** 같은 `PUT /users/me/camera-logs/{튜토리얼 eventId}`로 보낸다(서버가 계정 · eventId마다 로그 하나만 받아서).
+  - `#meta` · 요약의 `eventId` = 튜토리얼마다 새 UUID, `mapId` = `"Tutorial"`, `startedAt` = 튜토리얼 로그를 연 시각.
+  - `raceEventId` = 이어진 경기의 eventId(`#meta` · 요약 둘 다). 경기를 안 하고 준비를 떠나면 `null`. 경기 ID는 출발 때 정해지므로 튜토리얼이 끝나면 기록을 잡아 두었다가 경기 출발(`CameraMotionSource.BeginRace`) 또는 준비를 떠날 때 보낸다. 게임을 그 사이에 끄면 그 튜토리얼 로그는 보내지 않는다.
+  - 요약은 요청 0개인 경기 요약과 같은 모양(`seats` 4개, `endReason` = 카메라 확인으로 넘어갔으면 `completed`, 아니면 `aborted`). 서버가 모르는 칸 `raceEventId`는 그대로 보관한다(백엔드 확인 필요).
+  - 로그인하지 않았으면 경기 로그처럼 보내지 않는다.
+- **로컬 사본**: 에디터 `Logs/camera/tutorial/rowing-*.csv`, 빌드 `persistentDataPath/camera-logs/tutorial/`(최근 5개). 보낼 `#meta` · 요약은 같은 이름의 `.json`에 남긴다.
+- **거르기**: 재생 벤치는 `mapId`가 `Tutorial`인 로그를 지시 채점 · 학습 창에만 쓰고 경기 지표에서 뺀다. 대시보드 · 리포트도 이 값으로 거른다.

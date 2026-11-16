@@ -39,8 +39,7 @@ namespace Noddsay.Nodleihi.Editor
             {
                 var board = page.transform.Find("VideoBoard");
                 ConfigureSphinxStep(board);
-                if (AssetDatabase.LoadAssetAtPath<MotionGuideAnimationClip>("Assets/_Project/Settings/UI/MotionGuideAnimations/16-rowing.asset"))
-                    TutorialMotionGuideInstaller.Configure(board);
+                TutorialMotionGuideInstaller.Configure(board);
                 PrefabUtility.SaveAsPrefabAsset(page, PagePath);
             }
             finally { PrefabUtility.UnloadPrefabContents(page); }
@@ -54,7 +53,7 @@ namespace Noddsay.Nodleihi.Editor
             // leave removed/added overrides on the root that later page edits no longer reach.
             if (PrefabUtility.IsPartOfPrefabInstance(board)) return;
             Remove(board, NodleihiFlow.SphinxStepName);
-            int last = NodleihiFlow.MotionCodes.Length - 1;
+            int last = NodleihiFlow.EncounterTutorialStep;
             var source = board.Find("TutorialStep" + last);
             var step = Object.Instantiate(source.gameObject, board, false).transform;
             step.name = NodleihiFlow.SphinxStepName;
@@ -88,6 +87,12 @@ namespace Noddsay.Nodleihi.Editor
                 settings = ScriptableObject.CreateInstance<TutorialPresentationSettings>();
                 AssetDatabase.CreateAsset(settings, SettingsPath);
             }
+            const string models = "Assets/_Project/Models/Motion/";
+            settings.poseDetector = AssetDatabase.LoadAssetAtPath<Unity.InferenceEngine.ModelAsset>(models + "pose_detection.onnx");
+            settings.poseLandmarker = AssetDatabase.LoadAssetAtPath<Unity.InferenceEngine.ModelAsset>(models + "pose_landmarks_detector_full.onnx");
+            settings.anchorsCsv = AssetDatabase.LoadAssetAtPath<TextAsset>(models + "anchors.csv");
+            settings.rowingModel = AssetDatabase.LoadAssetAtPath<TextAsset>(models + "rowing-model.json");
+            EditorUtility.SetDirty(settings);
             var root = page.transform;
             var sample = root.GetComponentInChildren<TMP_Text>(true);
             NodleihiUi.Font = sample.font; NodleihiUi.Heading = sample.font;
@@ -160,8 +165,7 @@ namespace Noddsay.Nodleihi.Editor
                 content.gameObject.SetActive(step == 0);
             }
             ConfigureSphinxStep(board);
-            if (AssetDatabase.LoadAssetAtPath<MotionGuideAnimationClip>("Assets/_Project/Settings/UI/MotionGuideAnimations/16-rowing.asset"))
-                TutorialMotionGuideInstaller.Configure(board);
+            TutorialMotionGuideInstaller.Configure(board);
 
             // The former footer Next becomes Skip. Step arrows belong to the explanation panel.
             var skip = root.Find("Skip") ?? root.Find("Next");

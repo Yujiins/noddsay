@@ -34,7 +34,7 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 
 ## 사용자 흐름
 
-타이틀 → 4인 캐릭터 선택 → 맵 선택(준비 요청) → 튜토리얼 4단계(이때 Stage01_River 비동기 로드, 입력 서비스 연결) → 정면 단일 화면에서 카메라 확인(네 명 O 동작) → 후면으로 회전·미리보기 도킹 → 두 팀 화면 분할 → 자동 3·2·1 → 경기 + HUD → 결과·우승 연출·사진 → 다시하기 또는 선택으로.
+타이틀 → 4인 캐릭터 선택 → 맵 선택(준비 요청) → 튜토리얼 5단계 → 정면 단일 화면에서 카메라 확인(네 명 O 동작) → 후면으로 회전·미리보기 도킹 → 두 팀 화면 분할 → 자동 3·2·1 → 경기 + HUD → 결과·우승 연출·사진 → 다시하기 또는 선택으로.
 
 - 다시하기: 선택을 유지하고 서버 플레이 단계를 CameraCheck로 되돌린 뒤 경기 씬을 다시 로드해 카메라 확인으로 간다. 소비된 상자·팀별 획득 기록·인벤토리·부스터·요청·유지 입력이 다음 판에 남지 않도록 명시적 reset 대신 재로드를 택했다(각 시스템에 reset 경로가 없다).
 - 선택으로: 유효한 선택을 유지하며 캐릭터 선택으로 돌아간다. 처음으로는 캐릭터 화면의 "처음으로".
@@ -47,7 +47,7 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 `IMotionSource(CameraMotionSource | FakeMotionSource) → VisionInputRouter → VisionTeamBoatDriver → KeyboardRowingBoat.TryStroke` 하나뿐이다. 149의 JSON `NodleihiMotionHub/Receiver`는 제거했다. UI는 라우터에 동작을 요청(`Request`)하고 결과·추적·적용 입력을 읽기만 한다.
 
 - 준비 상태: 경기 씬 로드 직후 `RaceSession.Hold()`가 보트를 kinematic으로 세우고 `VisionTeamBoatDriver.StrokesEnabled=false`로 스트로크를 막는다. 라운드는 `Start`로 둬 동작 요청이 동작하게 한다(카메라 모듈은 Start에서만 요청을 판정한다). 카운트다운 "출발!"에서 `Begin()`이 같은 프레임에 두 보트를 풀고 공통 시계를 시작한다.
-- 튜토리얼: 1단계 노 젓기는 `RowStateChanged/StrokeReceived`로 확인하고, 2~4단계는 플레이어별 `MotionRequest`(X·숙이기·악어, 20초, 만료 시 재요청). 다음 버튼은 항상 쓸 수 있다.
+- 튜토리얼은 입력 없이 다섯 단계를 각각 6초씩 재생한다. 같은 정면 맨손 모션으로 1단계에서 앞으로 3번, 2단계에서 뒤로 3번 젓는다. 3단계는 X 표시, 4단계는 숙이기, 5단계는 맵에 따라 악어 또는 스핑크스 O·X다. 이후 카메라 확인으로 이동한다. 이전·다음·스킵 버튼으로도 이동할 수 있다.
 - 카메라 확인: 플레이어별 `CircleO` 요청(15초, 만료·인식 소실 시 재요청). 네 명 확인 + 네 명 인식 + 씬 준비가 되면 두 팀 중심 기준으로 카메라를 회전하면서 인식 창을 도킹한다. 후면 중앙 도착 후 각 팀 추적 시점으로 분할하고, 분할 완료 후 자동으로 3·2·1을 시작한다. 회전·분할·카운트다운 중 인식이 끊기면 정면 확인 단계로 복귀한다. 설정·책임·재현 방법은 [155 카메라 연출 문서](../../../../../docs/development/race-camera-intro.md)를 참고한다.
 - 경기: 상시 ESCAPE_X 요청은 두지 않는다(요청 중에는 그 사람의 노 젓기가 억제되므로). 걸린 보트(노를 젓는데 속도 0.3 m/s 미만, 2.5초)에만 팀 X 요청을 4초 창으로 보내고, 성공하면 `TryEscape`. 숙이기는 기존 `VisionLowLogPassage`가 소유한다. 악어 박수는 경기 씬의 `CrocodileEncounter`가 소유한다: 뗏목이 악어에 잡히면 그 팀 두 좌석에 각각 개인 `CrocClap` 요청(기본 4초 창, 한 요청에 한 동작, 성공·만료·취소·소스 전환 뒤 재요청)을 보내고, 좌석 합산이 기본 3회가 되면 보트의 `SetCrocodileHeld(false)`로 풀어 준다. 요청·좌석·팀·코드가 모두 맞는 결과만 센다. HUD의 SOS 버튼은 즉시 `TryEscape`를 시도하며 악어에 잡힌 동안은 비활성화된다(`TryEscape`도 잡힘 중에는 거부). 인식 소실은 기존 게임 정책대로 그 사람의 입력만 해제하고 경기를 멈추지 않는다.
 - 입력 모드: 제품 기본은 카메라(`AppBootstrap.inputMode=Camera`). 맵의 Editor 직접 Play는 키보드 `FakeMotionSource`로 자동 진입한다. 제품 설정 창에는 개발용 입력 전환을 표시하지 않는다. 키보드 모드에서는 튜토리얼의 "따라 하는 중" 버튼, 카메라 확인의 "연습으로 모두 확인" 버튼, H/J/K/L(현재 페이지가 요청한 동작)이 가짜 소스를 통해 동작을 보낸다. 릴리스 빌드에서는 이 버튼·키가 활성화되지 않는다. 키 배치는 `Settings/MotionKeyboardBindings.asset`.
@@ -78,7 +78,7 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
 | `Settings/Characters/Nodleihi` | 8종 정의(`assetKey` 포함), 선택용·노젓기용 프리팹 연결 |
 | `Settings/Stages` | 맵 정의와 카탈로그 |
 | `Prefabs/UI/Nodleihi/Screens` | 실제 편집 가능한 uGUI 화면 8종. 두 번째 Login 슬롯은 비활성 호환 슬롯이다. `noddsay > Product > Bake Frontend Controls`는 로그인 화면을 복구하지 않고 계정 없는 설정 배치를 저장한다 |
-| `Prefabs/UI/Nodleihi/Tutorial`, `Widgets` | 시범 콘텐츠 4종, 팀 카메라·부스터 위젯 |
+| `Prefabs/UI/Nodleihi/Tutorial`, `Widgets` | 시범 콘텐츠 5단계, 팀 카메라·부스터 위젯 |
 | `Prefabs/Characters/Nodleihi` | 3D 미리보기 슬롯, Models/선택용 8종, Rowers/탑승용 8종 |
 | `Prefabs/Boats/Nodleihi/NodleihiRaceRaft` | 좌석 검증 도구용 뗏목. 경기·우승 연출은 `Prefabs/Motion/VisionRaft`를 쓴다 |
 | `Editor/Nodleihi`, `Editor/StagePromotion.cs` | 생성·설치 도구, 씬 배선, 흐름 스모크 테스트 |
@@ -140,7 +140,7 @@ Bootstrap에서 Play하면 기존 전체 흐름을 유지하고, UI·등록되�
   별도 보고서 `Artifacts/Frontend195/preparation-smoke.txt`를 사용한다. 최신 인트로 `05b07ab` 병합 후 148개가 통과했다.
 
 - `noddsay > Product > Wire Stage Root (open stage scene)`: 저장된 입력 rig·뗏목·카메라로 `RaceStageRoot`/`RaceSession` 참조를 갱신한다(`Setup Vision Race`도 호출). `Bake Frontend Controls`: 계정 없는 시작·설정 컨트롤을 프리팹에 저장. `Set Build Scenes`: Bootstrap·Frontend·Stage01_River와 `StageCatalog`에 등록된 맵(Stage02_Desert 등).
-- `noddsay > Product > Run Frontend Flow Smoke (Bootstrap)` (파일 자동화 `flow-smoke`, 결과 `flow-report`): Bootstrap에서 Play를 시작해 계정 없이 시작 → 4인 선택 → 맵 → 튜토리얼 4단계(가짜 소스→라우터) → 카메라 확인 → 카운트다운 중 인식 소실 취소 → 실제 입력 경로로 전 코스 자동 주행(통나무 숙이기 요청 응답, 걸림 SOS 응답, 악어 잡힘 중 좌석별 `CrocClap` 요청 응답과 노 젓기 억제 확인) → 결과 → 다시하기 ×3 → 선택으로를 검사한다. 악어 검사는 두 팀 각각의 잡힘·탈출, 잡힌 동안의 위치 고정, 한 팀 탈출이 다른 팀 잡힘을 풀지 않음, 공유 악어 한 마리, HUD 잡힘 알림, 다시하기 후 숨김·초기화를 본다. 리스너 하나·경기 카메라 둘·EventSystem 하나·웹캠 소유자 하나·재로드 후 인벤토리/상자 초기화를 확인한다. 보고서는 `Artifacts/Frontend195/flow-smoke.txt`.
+- `noddsay > Product > Run Frontend Flow Smoke (Bootstrap)` (파일 자동화 `flow-smoke`, 결과 `flow-report`): Bootstrap에서 Play를 시작해 계정 없이 시작 → 4인 선택 → 맵 → 튜토리얼 5단계(자동 시범) → 카메라 확인 → 카운트다운 중 인식 소실 취소 → 실제 입력 경로로 전 코스 자동 주행(통나무 숙이기 요청 응답, 걸림 SOS 응답, 악어 잡힘 중 좌석별 `CrocClap` 요청 응답과 노 젓기 억제 확인) → 결과 → 다시하기 ×3 → 선택으로를 검사한다. 악어 검사는 두 팀 각각의 잡힘·탈출, 잡힌 동안의 위치 고정, 한 팀 탈출이 다른 팀 잡힘을 풀지 않음, 공유 악어 한 마리, HUD 잡힘 알림, 다시하기 후 숨김·초기화를 본다. 리스너 하나·경기 카메라 둘·EventSystem 하나·웹캠 소유자 하나·재로드 후 인벤토리/상자 초기화를 확인한다. 보고서는 `Artifacts/Frontend195/flow-smoke.txt`.
 - 순수 C#: `dotnet run --project tests/MotionSignal/MotionSignal.Tests.csproj -c Release`(라우터·가짜 소스·`RaceOutcome`·악어 규칙 및 실제 카메라 판정의 합성 관절 회귀 검사).
 - 기존 도구: `Review Vision Race`, `Use Camera Module / Use Keyboard Fake`, 수면 부스터·아이템 검사는 `Stage01_River`를 열고 그대로 쓴다. 경기 씬 저장 기본 입력은 키보드이며 제품 로드 시 `AppBootstrap.inputMode`에 따라 소스를 바꾼다.
 - 파일 자동화 명령(`Builds/Automation/request.txt`, 메뉴에서 세션별 활성화): `refresh` → `promote-scenes` → `flow-smoke` → `flow-report`. 악어 배치는 `hazard-report`(코스 거리 목록) → `place-crocodile <m>`(강 중앙 수면 배치 + 스테이지 루트 재연결 + 목록).

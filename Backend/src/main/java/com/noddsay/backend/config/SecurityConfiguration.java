@@ -24,7 +24,8 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors, AuthService auth,
             AuthRateLimiter limiter, WebSessionService webSessions, WebAuthPolicy webPolicy,
-            com.noddsay.backend.auth.WebRequestLimits webLimits) throws Exception {
+            com.noddsay.backend.auth.WebRequestLimits webLimits,
+            @org.springframework.beans.factory.annotation.Value("${app.motion-improve.pc-token:}") String motionPcToken) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -33,6 +34,7 @@ public class SecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new BearerAuthenticationFilter(auth, errors), AnonymousAuthenticationFilter.class)
+                .addFilterBefore(new com.noddsay.backend.motion.MotionPcFilter(motionPcToken, errors), BearerAuthenticationFilter.class)
                 .addFilterBefore(new com.noddsay.backend.game.RetiredGameApiFilter(errors), BearerAuthenticationFilter.class)
                 .addFilterBefore(new AuthRequestFilter(limiter, errors), BearerAuthenticationFilter.class)
                 .addFilterAfter(new WebAuthFilter(webSessions, webPolicy, errors, limiter, webLimits), AuthRequestFilter.class)
@@ -50,6 +52,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/web/developer/**").permitAll()
                         // WebAuthFilter checks CSRF/Origin; service checks and locks the manager's session and grant.
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/developer/members/*").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/web/developer/motion-improve/candidates/*/decision").permitAll()
+                        // MotionPcFilter requires a separate machine secret and bounds request bodies.
+                        .requestMatchers("/api/v1/motion-improve/pc/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/game-launches", "/api/v1/web/game-launches/*/approve",
                                 "/api/v1/web/game-launches/*/cancel", "/api/v1/auth/desktop/launches/*/bind", "/api/v1/auth/desktop/launches/*/exchange").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/web/auth/register", "/api/v1/web/auth/login", "/api/v1/web/auth/logout",

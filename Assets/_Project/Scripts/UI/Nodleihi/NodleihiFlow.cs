@@ -75,10 +75,10 @@ namespace Noddsay.Nodleihi
         private string contentError;
         private Coroutine stageLoad;
         private CancellationTokenSource pageLifetime;
-        public static readonly string[] MotionCodes = { "ROW", "ESCAPE_X", "BOW", "CROC_CLAP" };
-        private static readonly string[] MotionNames = { "노 젓기", "X 표시", "숙이기", "악어 동작" };
-        private static readonly string[] MotionHints = { "왼쪽 자리는 왼쪽 노, 오른쪽 자리는 오른쪽 노를 저어요", "두 팔을 가슴 앞에서 교차해 주세요", "상체를 낮춰 장애물 아래로 지나가요", "두 팔을 악어 입처럼 벌렸다 모아주세요" };
-        // Sphinx-quiz stages show this step in place of the last (crocodile) one.
+        public static readonly string[] MotionCodes = { "ROW", "ROW_BACK", "ESCAPE_X", "BOW", "CROC_CLAP" };
+        private static readonly string[] MotionNames = { "앞으로 노 젓기", "뒤로 노 젓기", "X 표시", "숙이기", "악어 동작" };
+        private static readonly string[] MotionHints = { "두 손을 모아 내가 앉은 쪽에서 뒤로 당겨요", "두 손을 모아 내가 앉은 쪽에서 앞으로 밀어요", "두 팔을 가슴 앞에서 교차해 주세요", "상체를 낮춰 장애물 아래로 지나가요", "두 팔을 악어 입처럼 벌렸다 모아주세요" };
+        public const int EncounterTutorialStep = 4;
         public const string SphinxStepName = "TutorialStepSphinx";
         private const string SphinxMotionName = "스핑크스 동작";
         private const string SphinxMotionHint = "스핑크스를 만나면 두 사람이 같은 답을 O·X 동작으로 보여 줘요";
@@ -234,7 +234,10 @@ namespace Noddsay.Nodleihi
             if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
-            if (Current == NodleihiPage.Tutorial) StopTutorialVideo();
+            if (Current == NodleihiPage.Tutorial) { CloseTutorialObserver(target == NodleihiPage.Camera); StopTutorialVideo(); }
+            // Leaving match preparation without a race: tutorial rowing logs go up with raceEventId null.
+            if (target != NodleihiPage.Tutorial && target != NodleihiPage.Camera && target != NodleihiPage.Race && target != NodleihiPage.Result)
+                CameraMotionSource.LinkTutorialLogs(null);
             if (Current == NodleihiPage.Result && target != Current) ClearPhotos();
             Current = target; PreviewPage(target);
             bool keepsStage = target == NodleihiPage.Camera || target == NodleihiPage.Race || target == NodleihiPage.Result;
@@ -452,12 +455,14 @@ namespace Noddsay.Nodleihi
         }
         private void OnEnable()
         {
+            if (Current == NodleihiPage.Tutorial && tutorialPresentation) EnterTutorial();
             if (Service != null && Current == NodleihiPage.Result) ShowTeamMemories();
             if (stageReady && Current == NodleihiPage.Camera)
             { autoStartAttempted = false; BeginCameraIntro(); }
         }
         private void OnDisable()
         {
+            CloseTutorialObserver();
             CancelCharacterMapTransition();
             ClearTeamMemories();
             CancelCountdown();

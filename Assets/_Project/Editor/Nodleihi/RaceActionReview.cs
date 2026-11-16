@@ -138,7 +138,7 @@ namespace Noddsay.Nodleihi.Editor
                     case 5:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
                         Click(NodleihiPage.Tutorial, "Next"); tutorial++;
-                        if (tutorial < 4) { step = 4; entered = EditorApplication.timeSinceStartup; } else Next();
+                        if (tutorial < NodleihiFlow.MotionCodes.Length) { step = 4; entered = EditorApplication.timeSinceStartup; } else Next();
                         break;
                     case 6:
                         Assert(flow.Current == NodleihiPage.Camera, "four tutorials reach camera check");
