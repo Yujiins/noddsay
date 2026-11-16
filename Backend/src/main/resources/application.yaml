@@ -42,6 +42,9 @@ spring:
       allow-coercion-of-scalars: false
 
 app:
+  motion-improve:
+    pc-token: ${MOTION_IMPROVE_PC_TOKEN:}
+    gitlab-project-url: ${MOTION_IMPROVE_GITLAB_PROJECT_URL:https://gitlab.example.com/team/noddsay}
   camera-logs:
     directory: ${CAMERA_LOG_DIRECTORY:./var/camera-logs}
     quota-bytes: ${CAMERA_LOG_QUOTA_BYTES:10737418240}

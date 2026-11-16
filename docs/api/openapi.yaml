@@ -2793,8 +2793,342 @@ paths:
       - *access_id006
       - *access_id007
 
+  /motion-improve/pc/candidates/{key}:
+    put:
+      operationId: putMotionCandidate
+      summary: 개선 후보 업로드
+      description: Whole UTF-8 body <=64 KiB, including chunked requests. expectedRevision=0 creates; pending updates require
+        current revision. Identical pending retries return unchanged revision. Approved/rejected/claimed/MR-created payloads
+        are immutable. Missing PC configuration returns 503.
+      tags:
+      - Motion improvement
+      security:
+      - MotionPcToken: []
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.=+:-]{0,199}$
+          maxLength: 200
+      responses:
+        '200':
+          description: Saved candidate or paginated list.
+          headers: &motionpaths001
+            X-Request-Id:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionCandidate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MotionCandidateUpload'
+  /motion-improve/pc/candidates:
+    get:
+      operationId: listPcMotionCandidates
+      summary: PC 후보 목록
+      description: Default approved. mr_pending is available for interrupted worker recovery; paginate all pages before mutating
+        the collection.
+      tags:
+      - Motion improvement
+      security:
+      - MotionPcToken: []
+      parameters:
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+          - mr_pending
+          - mr_created
+          default: approved
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 5000
+          default: 0
+      responses:
+        '200':
+          description: Saved candidate or paginated list.
+          headers: *motionpaths001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionCandidatePage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /motion-improve/pc/candidates/{key}/mr-claim:
+    post:
+      operationId: claimMotionCandidateMr
+      summary: MR 생성 시작 예약
+      description: 'Atomically approved -> mr_pending. Persist a client-generated claimId before this call. The same claim retries
+        unchanged; other claims or concurrent rejection return 409. No automatic expiry or re-approval: reconcile existing GitLab
+        MR before recovery.'
+      tags:
+      - Motion improvement
+      security:
+      - MotionPcToken: []
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.=+:-]{0,199}$
+          maxLength: 200
+      responses:
+        '200':
+          description: Saved candidate or paginated list.
+          headers: *motionpaths001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionCandidate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MotionMrClaim'
+  /motion-improve/pc/candidates/{key}/mr:
+    post:
+      operationId: recordMotionCandidateMr
+      summary: MR 링크 기록
+      description: Requires matching claimId and mr_pending. Identical completed retry returns 200 without modifying record;
+        different MR returns 409. Server never calls GitLab or merges/deploys.
+      tags:
+      - Motion improvement
+      security:
+      - MotionPcToken: []
+      parameters:
+      - in: path
+        name: key
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.=+:-]{0,199}$
+          maxLength: 200
+      responses:
+        '200':
+          description: Saved candidate or paginated list.
+          headers: *motionpaths001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionCandidate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MotionMrRecord'
+  /web/developer/motion-improve/candidates:
+    get:
+      operationId: listDeveloperMotionCandidates
+      summary: 개발자 후보 목록
+      description: Developer or manager session required; normal accounts 403. All states by default, pending first, then updatedAt
+        DESC and id. No claimId in web responses.
+      tags:
+      - Motion improvement
+      security:
+      - WebSessionCookie: []
+      parameters:
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+          - mr_pending
+          - mr_created
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 5000
+          default: 0
+      responses:
+        '200':
+          description: Saved candidate or paginated list.
+          headers: *motionpaths001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionCandidatePage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /web/developer/motion-improve/candidates/{id}/decision:
+    post:
+      operationId: decideMotionCandidate
+      summary: 개선 후보 승인·거절
+      description: expectedRevision prevents approval of unseen evidence. Pending -> approved/rejected; approved -> rejected
+        until MR is claimed. Reject requires nonblank reason (400). Immutable states or stale revision 409. Existing web write
+        limit is 16 KiB.
+      tags:
+      - Motion improvement
+      security:
+      - WebSessionCookie: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Origin
+        required: true
+        schema:
+          type: string
+        description: Exact configured WEB_ORIGIN.
+      - in: header
+        name: X-CSRF-Token
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Saved candidate or paginated list.
+          headers: *motionpaths001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MotionCandidate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '503':
+          $ref: '#/components/responses/Error503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MotionCandidateDecision'
 components:
   securitySchemes:
+    MotionPcToken:
+      type: apiKey
+      in: header
+      name: X-Motion-Improve-Token
+      description: Machine-only secret from MOTION_IMPROVE_PC_TOKEN; never expose in browser.
     BearerAuth:
       type: http
       scheme: bearer
@@ -2987,6 +3321,332 @@ components:
             requestId: req-example-001
             details: []
   schemas:
+    MotionCandidateUpload:
+      type: object
+      additionalProperties: false
+      required:
+      - target
+      - targetLabel
+      - run
+      - judgeVersion
+      - changes
+      - current
+      - summary
+      - rules
+      - table
+      - failures
+      - id
+      - expectedRevision
+      properties:
+        kind: &motionschemas001
+          type: string
+          enum:
+          - threshold
+          - rowingModel
+          default: threshold
+        target: &motionschemas002
+          type: string
+          minLength: 1
+          maxLength: 256
+        targetLabel: &motionschemas003
+          type: string
+          minLength: 1
+          maxLength: 256
+        run: &motionschemas004
+          type: string
+          minLength: 1
+          maxLength: 256
+        judgeVersion: &motionschemas005
+          type: string
+          minLength: 1
+          maxLength: 256
+        changes: &motionschemas006
+          type: object
+          minProperties: 1
+          additionalProperties:
+            oneOf:
+            - type: number
+            - type: string
+          description: threshold values are numeric; rowingModel includes rowingModel relative path and may include model hash.
+        current: &motionschemas007
+          type: object
+          minProperties: 1
+          additionalProperties:
+            oneOf:
+            - type: number
+            - type: string
+          description: threshold values are numeric; rowingModel requires lowercase 64-character rowingModelSha.
+        summary: &motionschemas008
+          type: object
+          additionalProperties: true
+        rules: &motionschemas009
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required:
+            - key
+            - ok
+            - text
+            - value
+            properties:
+              key:
+                type: string
+                minLength: 1
+                maxLength: 128
+              ok:
+                type: boolean
+              text:
+                type: string
+                minLength: 1
+                maxLength: 1024
+              value:
+                type: string
+                minLength: 1
+                maxLength: 1024
+        table: &motionschemas010
+          type: array
+          maxItems: 500
+          items:
+            type: array
+            minItems: 4
+            maxItems: 4
+            items:
+              type: string
+              maxLength: 2048
+        failures: &motionschemas011
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: true
+        id: &motionschemas012
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_.=+:-]{0,199}$
+          maxLength: 200
+        expectedRevision:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9223372036854775807
+        status:
+          type: string
+          description: Ignored. Server always chooses state.
+      example:
+        id: CrocDx=0.6
+        kind: threshold
+        target: CrocClap
+        targetLabel: 악어박수
+        changes:
+          CrocDx: 0.6
+        current:
+          CrocDx: 0.5
+        run: runs/20261116-090000
+        judgeVersion: c8452beb2f25
+        summary:
+          holdoutGainPp: 7.0
+        rules:
+        - key: gain
+          ok: true
+          text: 검증 성공률 증가
+          value: +7%p
+        table:
+        - - 악어박수 성공률
+          - 50%
+          - 57%
+          - +7%p
+        failures: []
+        expectedRevision: 0
+    MotionCandidate:
+      type: object
+      required:
+      - kind
+      - target
+      - targetLabel
+      - run
+      - judgeVersion
+      - changes
+      - current
+      - summary
+      - rules
+      - table
+      - failures
+      - id
+      - candidateKey
+      - revision
+      - status
+      - reason
+      - proposedAt
+      - updatedAt
+      - decidedAt
+      - decidedBy
+      - decidedByName
+      - mr
+      properties:
+        kind: *motionschemas001
+        target: *motionschemas002
+        targetLabel: *motionschemas003
+        run: *motionschemas004
+        judgeVersion: *motionschemas005
+        changes: *motionschemas006
+        current: *motionschemas007
+        summary: *motionschemas008
+        rules: *motionschemas009
+        table: *motionschemas010
+        failures: *motionschemas011
+        id:
+          type: string
+          format: uuid
+        candidateKey: *motionschemas012
+        revision: &motionschemas013
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9223372036854775807
+        status:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+          - mr_pending
+          - mr_created
+        reason:
+          type: string
+          maxLength: 2000
+        proposedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: string
+          format: date-time
+          nullable: true
+        decidedBy:
+          type: string
+          format: uuid
+          nullable: true
+        decidedByName:
+          type: string
+          nullable: true
+        claimId:
+          type: string
+          format: uuid
+          nullable: true
+          description: PC response only. Persist together with source branch; never auto-expire a claim.
+        mr:
+          type: object
+          nullable: true
+          required:
+          - url
+          - iid
+          - branch
+          - createdAt
+          properties:
+            url:
+              type: string
+              format: uri
+            iid:
+              type: integer
+              minimum: 1
+            branch:
+              type: string
+              minLength: 1
+              maxLength: 240
+            createdAt:
+              type: string
+              format: date-time
+    MotionCandidatePage:
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - limit
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MotionCandidate'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          enum:
+          - 20
+    MotionCandidateDecision:
+      type: object
+      additionalProperties: false
+      required:
+      - decision
+      - expectedRevision
+      properties:
+        decision:
+          type: string
+          enum:
+          - approve
+          - reject
+        expectedRevision: *motionschemas013
+        reason:
+          type: string
+          maxLength: 2000
+          description: Nonblank required for reject; empty on approve.
+      example:
+        decision: reject
+        expectedRevision: 1
+        reason: 검증 데이터 부족
+    MotionMrClaim:
+      type: object
+      additionalProperties: false
+      required:
+      - claimId
+      - expectedRevision
+      properties:
+        claimId:
+          type: string
+          format: uuid
+        expectedRevision: *motionschemas013
+      example:
+        claimId: 28800000-0000-4000-8000-000000000001
+        expectedRevision: 2
+    MotionMrRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - claimId
+      - url
+      - iid
+      - branch
+      properties:
+        claimId:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          maxLength: 1024
+          description: Must exactly equal configured project URL + /-/merge_requests/{iid}.
+        iid:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        branch:
+          type: string
+          minLength: 1
+          maxLength: 240
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_./-]{0,239}$
+      example:
+        claimId: 28800000-0000-4000-8000-000000000001
+        url: https://gitlab.example.com/team/noddsay/-/merge_requests/123
+        iid: 123
+        branch: feature/S15P31A206-288-candidate
     LiveSeat:
       type: object
       additionalProperties: false
@@ -3647,6 +4307,11 @@ components:
         eventId:
           type: string
           format: uuid
+        raceEventId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Optional link from Tutorial to a race; finalize before first upload.
         clientVersion:
           type: string
           minLength: 1
@@ -3705,7 +4370,7 @@ components:
                 $ref: '#/components/schemas/CameraHighlightTeam'
           additionalProperties: true
       additionalProperties: true
-      description: 경기 출발~종료/중단만 집계. 준비/튜토리얼/결과/일시정지 제외. unknown 필드는 JSONB 보존. 슬롯/팀/요청 대상 중복 금지. 자세한 측정·교차 필드 검증은 camera-logs.md 참고. UTF-8 JSON 최대
+      description: 경기와 튜토리얼을 별도 eventId로 수집. 튜토리얼은 mapId Tutorial, 버전 local, requests 빈 배열이며 경기 지표에서 제외. unknown 필드는 JSONB 보존. 슬롯/팀/요청 대상 중복 금지. 자세한 측정·교차 필드 검증은 camera-logs.md 참고. UTF-8 JSON 최대
         16384 bytes.
       example:
         schema: 1
