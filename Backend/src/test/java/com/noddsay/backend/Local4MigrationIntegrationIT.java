@@ -27,8 +27,11 @@ class Local4MigrationIntegrationIT {
                     sql.execute("INSERT INTO noddsay.refresh_tokens VALUES ('"+"b".repeat(64)+"','"+session+"',NULL)");
                     sql.execute("INSERT INTO noddsay.external_identities VALUES ('GOOGLE','unchanged-subject','"+orphan+"',now())");
                 }
-                Flyway.configure().dataSource(testUrl,user,password).defaultSchema("public")
-                        .locations("classpath:db/migration").load().migrate();
+                var latest=Flyway.configure().dataSource(testUrl,user,password).defaultSchema("public")
+                        .locations("classpath:db/migration").load();
+                int expectedMigrations=latest.info().all().length;
+                latest.migrate();
+                assertThat(latest.info().pending()).isEmpty();
                 try(var connection=DriverManager.getConnection(testUrl,user,password);var sql=connection.createStatement()) {
                     try(var rows=sql.executeQuery("SELECT display_name,password_hash FROM noddsay.accounts WHERE user_id='"+owner+"'")) {
                         assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("기존팀");
@@ -51,7 +54,7 @@ class Local4MigrationIntegrationIT {
                         rows.next(); assertThat(rows.getInt(1)).isEqualTo(2);
                     }
                     try(var rows=sql.executeQuery("SELECT count(*) FROM public.flyway_schema_history WHERE success")) {
-                        rows.next(); assertThat(rows.getInt(1)).isEqualTo(22);
+                        rows.next(); assertThat(rows.getInt(1)).isEqualTo(expectedMigrations);
                     }
                 }
             } finally {

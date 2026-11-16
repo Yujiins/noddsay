@@ -60,7 +60,7 @@ t,kind,slot,present,verdict,tracking,row,bowHit,nose,torso,scale,upright,moves,p
 
 JSON 키 순서는 중복 비교에 영향을 주지 않는다. 숫자 표현은 정규화한다. 원본은 **gzip 바이트의 SHA-256**으로 비교하므로 재시도할 때 gzip을 다시 만들지 말고 대기열에 같은 압축 파일을 보존한다. 만료된 원본의 동일 재시도는 200 duplicate로 끝내고 파일을 다시 저장하지 않는다. 최초 수신 시각·만료일을 재시도로 연장하지 않는다.
 
-400은 `MALFORMED_REQUEST`, `INVALID_UUID`, `INVALID_CAMERA_SUMMARY`, `INVALID_CAMERA_LOG`; 413은 `PAYLOAD_TOO_LARGE` 또는 `CAMERA_LOG_EXPANSION_LIMIT`; 415는 `UNSUPPORTED_MEDIA_TYPE`; 429는 `CAMERA_LOG_RATE_LIMITED`; 503은 `CAMERA_STORAGE_FULL`, `CAMERA_STORAGE_UNAVAILABLE`, `SERVICE_UNAVAILABLE`. 기존 공통 401/403 인증 오류 형식을 따른다. 업로드 실패가 게임 결과·업적 수락을 되돌리면 안 된다.
+400은 `MALFORMED_REQUEST`, `INVALID_UUID`, `INVALID_CAMERA_SUMMARY`, `INVALID_CAMERA_LOG`; 413은 `PAYLOAD_TOO_LARGE` 또는 `CAMERA_LOG_EXPANSION_LIMIT`; 415는 `UNSUPPORTED_MEDIA_TYPE`; 429는 `CAMERA_LOG_RATE_LIMITED`; 503은 `CAMERA_STORAGE_BUSY`, `CAMERA_STORAGE_FULL`, `CAMERA_STORAGE_UNAVAILABLE`, `SERVICE_UNAVAILABLE`. 기존 공통 401/403 인증 오류 형식을 따른다. 업로드 실패가 게임 결과·업적 수락을 되돌리면 안 된다. `CAMERA_STORAGE_BUSY`는 저장 대기열 포화/대기 시간 초과로, 기존 503 재시도 정책을 사용하며 성공으로 취급하지 않는다.
 
 ## Unity 담당 인계
 
@@ -159,9 +159,12 @@ Docker API의 `/var/lib/noddsay/camera-logs`를 전용 named volume에 연결한
 
 | 설정 | 기본값 |
 | --- | --- |
-| `CAMERA_LOG_QUOTA_BYTES` | 10GiB. 원본이 연결된 DB 행의 합계를 기준으로 예약한다. 실패 후 고아 파일은 정리 전까지 실제 디스크를 더 사용할 수 있다. |
-| `CAMERA_LOG_MIN_FREE_BYTES` | 업로드 후 파일시스템에 최소 5GiB를 남긴다. |
+| `CAMERA_LOG_QUOTA_BYTES` | 10GiB. 연결된 원본과 미완료 업로드 예약의 크기를 합산한다. 계정 삭제 후 고아 파일·서블릿 임시 파일은 별도로 디스크를 사용할 수 있다. |
+| `CAMERA_LOG_MIN_FREE_BYTES` | 기본 5GiB. 파일 쓰기 직전 미완료 예약 전체를 차감해 여유 공간을 보수적으로 검사한다. 같은 디스크를 쓰는 외부 프로그램의 사용량까지 예약하지는 못한다. |
 | `CAMERA_LOG_REQUESTS_PER_MINUTE` | 계정별 10 |
+| `CAMERA_LOG_CONCURRENT_UPLOADS` | API 프로세스별 4(1~32). gzip 검증·파일 쓰기를 동시 처리하는 수. |
+| `CAMERA_LOG_QUEUED_UPLOADS` | API 프로세스별 128(0~1024). DB 연결 없이 대기하는 최대 요청 수. |
+| `CAMERA_LOG_ADMISSION_WAIT_MS` | 10000ms(1~15000). 대기 초과 시 503. |
 | `CAMERA_LOG_DIRECTORY` | Compose 안에서는 고정 경로. 호스트 JVM 기본은 `./var/camera-logs`이며 Git 제외. |
 
 배포 전 `df -h`, `docker system df`로 실제 여유를 확인해 할당량을 조정한다. 새 볼륨에는 이미지의 소유권을 복사한다. 기존 수동 생성 볼륨을 쓰면 앱 사용자의 쓰기 권한도 확인한다. `docker compose down -v`는 DB와 진단 원본을 삭제하므로 재배포에 사용하지 않는다. Nginx API 두 경로의 `client_max_body_size 6m`도 호스트에 반영한다. 413은 Nginx에서 발생하면 공통 JSON 형태가 아닐 수 있다.
@@ -195,11 +198,14 @@ SQL
 
 - 최초 서버 수신부터 90일 후 만료, 매일 한국 시간 03:20에 정리한다. 실제 파일 삭제는 다음 정리까지 늦어질 수 있다. 요약과 원본의 해시·크기 영수증은 남기고 `log_key`를 NULL로 바꾼다. 서버가 반납되면 모두 보존 종료한다.
 - 요약은 `accounts` 외래키 `ON DELETE CASCADE`. 계정을 실제 삭제하면 요약은 즉시 없어지고, 원본은 다음 정리 때 고아 파일로 제거한다. 고아·임시 파일은 수정 시각 기준 1시간 유예 후 지운다. 즉시 물리 삭제가 필요한 운영 절차는 아래와 같다.
-- **계정별 수동 삭제:** 계정을 비활성화하고 기존 인증 세션을 폐기한 뒤, 해당 user_id의 진단 요약/요청 제한 행을 삭제한다. 이 상태에서 원본 전용 볼륨의 같은 UUID 디렉터리만 삭제한다. 계정 재활성화는 파일 삭제 후 진행한다. 경로를 직접 조합할 때 UUID인지·전용 볼륨 하위인지 확인한다. 운영 계정 자체를 지우는 신규 탈퇴 API는 이 Story의 범위가 아니다.
-- 파일은 서버 생성 `<user UUID>/<event UUID>/<gzip SHA-256>.csv.gz`에 임시 파일 쓰기→sync→원자 이동 후 DB와 연결한다. 저장과 일일 정리는 DB advisory lock으로 직렬화한다. 서버 여러 개를 쓰려면 **같은 DB와 같은 파일 볼륨**을 공유해야 한다.
-- 파일 저장 뒤 DB commit 실패/프로세스 종료가 발생하면 고아 파일이 잠시 남을 수 있다. 같은 요청의 재시도는 완전한 파일을 검증해 재사용하고, 재시도가 없으면 일일 정리한다. 활성 DB 행이 가리키는 파일이 없으면 업로드 재시도에 503을 반환한다. 만료 정리 도중 DB 오류가 나도 다음 정리는 이미 없는 파일 삭제를 허용해 복구한다.
+- **계정별 수동 삭제:** 계정을 비활성화하고 기존 인증 세션을 폐기한 뒤, 해당 계정의 진행 중 업로드가 끝난 것을 확인한다. 해당 user_id의 진단 요약/요청 제한/`camera_storage_reservations` 행을 삭제하고, 원본 전용 볼륨의 같은 UUID 디렉터리만 삭제한다. 계정 재활성화는 파일 삭제 후 진행한다. 경로를 직접 조합할 때 UUID인지·전용 볼륨 하위인지 확인한다. 운영 계정 자체를 지우는 신규 탈퇴 API는 이 Story의 범위가 아니다.
+- 파일은 서버 생성 `<user UUID>/<event UUID>/<gzip SHA-256>.csv.gz`에 임시 파일 쓰기→sync→원자 이동 후 DB와 연결한다. **용량 예약 → 파일 저장 → DB 연결 확정**으로 나누고, DB advisory lock은 짧은 예약/확정 트랜잭션에만 사용한다. 파일 대기·쓰기·정리에는 DB 연결을 잡아두지 않는다. 파일 작업은 계정+경기에 대응하는 `.locks` 파일 잠금으로 보호하며, 다른 경기는 병렬 처리한다(4096개 잠금 구간의 충돌은 직렬 처리).
+- 파일 저장 뒤 DB commit 실패/프로세스 종료가 발생하면 예약과 완전한 파일을 보존한다. 같은 요청의 재시도는 내용을 검증해 재사용하고, 마지막 예약 갱신에서 1시간 지난 미완료 건은 일일 정리 때 파일과 예약을 제거한다. 실행 중 파일 잠금은 정리가 건너뛰므로 느린 업로드를 중간에 삭제하지 않는다. 활성 DB 행이 가리키는 파일이 없으면 업로드 재시도에 503을 반환한다. 만료 정리 도중 DB 오류가 나도 다음 정리는 이미 없는 파일 삭제를 허용해 복구한다.
+- 서버 여러 개는 **같은 DB와 파일 잠금이 지원되는 같은 로컬 파일 볼륨**을 공유하고 모두 새 저장 프로토콜을 사용해야 한다. 구버전 API와 혼재 배포하면 안 된다. `.locks` 파일은 대기자가 공유하므로 운영 중 지우지 않는다. 빈 경기 디렉터리는 보존한다.
 - 디스크 한도·여유 부족 시 원본 포함 업로드는 503으로 거절하고 새 요약도 불완전한 성공으로 남기지 않는다. 요약만 보내는 요청은 DB가 정상인 동안 수락할 수 있다. 실패가 게임을 멈추면 안 된다.
 - 일일 정리 실패는 서버 경고 로그에 남는다. 로그 확인 후 원인을 수정한다. 외부 백업이나 S3 이전은 이번 정책에 포함하지 않는다.
+
+변경 구조, 검증 결과 및 교체/롤백 순서는 [카메라 로그 저장 병목 개선](../development/camera-storage-concurrency.md)을 참고한다.
 
 ## 검증 범위
 

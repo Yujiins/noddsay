@@ -2,11 +2,16 @@ package com.noddsay.backend.camera;
 
 import java.io.*;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.*;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Supplier;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import com.noddsay.backend.game.GameSupport;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +23,8 @@ public class CameraLogStorage {
     public static final int MAX_BYTES = 5 * 1024 * 1024;
     public static final int MAX_EXPANDED_BYTES = 50 * 1024 * 1024;
     public static final String CSV_HEADER = "t,kind,slot,present,verdict,tracking,row,bowHit,nose,torso,scale,upright,moves,pFwd,pBack,pNone,sdy,sdz,smile";
+    private static final Semaphore[] LOCAL_LOCKS = java.util.stream.IntStream.range(0, 4096)
+            .mapToObj(i -> new Semaphore(1, true)).toArray(Semaphore[]::new);
     private final Path root;
     private final long quotaBytes, minFreeBytes;
     private final GameSupport g;
@@ -59,33 +66,51 @@ public class CameraLogStorage {
         catch (Exception e) { throw error(400, "INVALID_CAMERA_LOG"); }
     }
 
-    /** Caller holds the DB-wide storage lock until the summary transaction commits. */
-    public String publish(UUID userId, UUID eventId, String sha, byte[] bytes, long usedBytes) {
-        if (usedBytes > quotaBytes - bytes.length) throw error(503, "CAMERA_STORAGE_FULL");
-        String key = userId + "/" + eventId + "/" + sha + ".csv.gz";
+    public void requireCapacity(long usedBytes, long incomingBytes) {
+        if (usedBytes > quotaBytes - incomingBytes) throw error(503, "CAMERA_STORAGE_FULL");
+    }
+
+    public static String key(UUID userId, UUID eventId, String sha) {
+        return userId + "/" + eventId + "/" + sha + ".csv.gz";
+    }
+
+    /** Caller holds the event file lock and a committed capacity reservation, never a DB connection. */
+    public String publish(UUID userId, UUID eventId, String sha, byte[] bytes, long reservedBytes) {
+        CameraStorageAdmission.outsideTransaction();
+        String key = key(userId, eventId, sha);
         Path target = resolve(key), temp = null;
         try {
             Files.createDirectories(root);
             rejectSymlinks(root);
-            if (Files.getFileStore(root).getUsableSpace() - bytes.length < minFreeBytes) throw error(503, "CAMERA_STORAGE_FULL");
             rejectSymlinks(target.getParent());
             Files.createDirectories(target.getParent());
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 if (Files.isSymbolicLink(target) || !Arrays.equals(Files.readAllBytes(target), bytes)) throw new IOException("Existing log mismatch");
                 return key; // Recover a complete file left behind by a crash before DB commit.
             }
+            // Include in-flight files, not just this upload. Read free space after the DB snapshot:
+            // a completed reservation has already consumed disk; a new one sees our reservation.
+            if (usableSpace() - reservedBytes < minFreeBytes) throw error(503, "CAMERA_STORAGE_FULL");
             temp = Files.createTempFile(target.getParent(), "upload-", ".tmp");
             try (var out = new FileOutputStream(temp.toFile())) { out.write(bytes); out.getFD().sync(); }
             Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
-            // If the DB commit fails, keep the complete file for a retry or the orphan sweep.
-            // Deleting it in afterCompletion could race a retry after the advisory lock releases.
+            // A DB failure leaves the reservation and complete file for an identical retry.
             return key;
         } catch (IOException e) { throw error(503, "CAMERA_STORAGE_UNAVAILABLE"); }
         finally { if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignored) { } }
     }
 
-    public void delete(String key) throws IOException { Path p = resolve(key); rejectSymlinks(p); Files.deleteIfExists(p); }
-    public boolean exists(String key) { try { Path p = resolve(key); rejectSymlinks(p); return Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS); } catch (IOException e) { return false; } }
+    long usableSpace() throws IOException { return Files.getFileStore(root).getUsableSpace(); }
+
+    public boolean delete(String key) throws IOException {
+        CameraStorageAdmission.outsideTransaction();
+        Path p = resolve(key); rejectSymlinks(p); return Files.deleteIfExists(p);
+    }
+    public boolean exists(String key) {
+        CameraStorageAdmission.outsideTransaction();
+        try { Path p = resolve(key); rejectSymlinks(p); return Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS); }
+        catch (IOException e) { return false; }
+    }
     public Path resolve(String key) {
         if (!key.matches("[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f]{64}\\.csv\\.gz")) throw error(503, "CAMERA_STORAGE_UNAVAILABLE");
         Path p = root.resolve(key).normalize();
@@ -95,28 +120,73 @@ public class CameraLogStorage {
     private static void rejectSymlinks(Path path) throws IOException {
         for (Path p = path; p != null; p = p.getParent()) if (Files.isSymbolicLink(p)) throw new IOException("Symlink in storage path");
     }
-    /** Accounts can be removed by SQL; files with no summary are purged after a one-hour crash grace. */
-    public int sweepOrphans(Set<String> live, Instant cutoff) throws IOException {
-        if (!Files.exists(root)) return 0;
+    /** Fixed stripes avoid unbounded lock files. Never unlink a lock file: waiters share its inode.
+     * All API instances accessing this local filesystem must use these locks, including cleanup.
+     */
+    public <T> T withEventLock(UUID user, UUID event, boolean wait, Supplier<T> action, T busyResult) {
+        CameraStorageAdmission.outsideTransaction();
+        Path directory = root.resolve(".locks");
+        String stripe = GameSupport.sha(user + ":" + event).substring(0, 3);
+        Path lockPath = directory.resolve(stripe + ".lock");
+        var local = LOCAL_LOCKS[Integer.parseInt(stripe, 16)];
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        boolean acquiredLocal = false;
+        try {
+            // Only one channel per stripe may be open in this JVM. On some OSes, closing a
+            // second channel releases the process's lock on the first channel's file too.
+            acquiredLocal = wait ? local.tryAcquire(10, TimeUnit.SECONDS) : local.tryAcquire();
+            if (!acquiredLocal) {
+                if (!wait) return busyResult;
+                throw error(503, "CAMERA_STORAGE_BUSY");
+            }
+            rejectSymlinks(lockPath); Files.createDirectories(directory);
+            try (var channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                do {
+                    java.nio.channels.FileLock lock = null;
+                    try { lock = channel.tryLock(); } catch (OverlappingFileLockException ignored) { }
+                    if (lock != null) { try (var acquired = lock) { return action.get(); } }
+                    if (!wait) return busyResult;
+                    if (System.nanoTime() >= deadline) throw error(503, "CAMERA_STORAGE_BUSY");
+                    Thread.sleep(10);
+                } while (true);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); throw error(503, "CAMERA_STORAGE_BUSY");
+        } catch (IOException e) { throw error(503, "CAMERA_STORAGE_UNAVAILABLE"); }
+        finally { if (acquiredLocal) local.release(); }
+    }
+
+    public record Candidate(UUID user, UUID event, String key, boolean temporary) {}
+
+    /** Return old candidates only; service rechecks their DB ownership under the event lock. */
+    public List<Candidate> oldFiles(Instant cutoff) throws IOException {
+        CameraStorageAdmission.outsideTransaction();
+        if (!Files.exists(root)) return List.of();
         rejectSymlinks(root);
-        int removed = 0;
+        var candidates = new ArrayList<Candidate>();
         try (var paths = Files.walk(root, 3)) {
             for (var path : paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
                 String key = root.relativize(path).toString().replace('\\', '/');
                 boolean log = key.matches("[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f]{64}\\.csv\\.gz");
-                boolean temp = path.getFileName().toString().matches("upload-.*\\.tmp");
-                if ((log && !live.contains(key) || temp) && Files.getLastModifiedTime(path).toInstant().isBefore(cutoff)) {
-                    Files.delete(path); removed++;
+                boolean temp = key.matches("[0-9a-f-]{36}/[0-9a-f-]{36}/upload-[a-zA-Z0-9-]+\\.tmp");
+                if (log || temp) {
+                    try {
+                        if (Files.getLastModifiedTime(path).toInstant().isBefore(cutoff)) {
+                            String[] parts = key.split("/");
+                            candidates.add(new Candidate(UUID.fromString(parts[0]), UUID.fromString(parts[1]), key, temp));
+                        }
+                    } catch (NoSuchFileException | IllegalArgumentException ignored) { }
                 }
             }
         }
-        // Old event/user directories must not accumulate after their files expire.
-        try (var paths = Files.walk(root, 2)) {
-            for (var path : paths.filter(p -> !p.equals(root) && Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS))
-                    .sorted(Comparator.reverseOrder()).toList()) {
-                try { Files.delete(path); } catch (DirectoryNotEmptyException ignored) { }
-            }
-        }
-        return removed;
+        return candidates;
+    }
+
+    public boolean deleteTemporary(Candidate candidate) throws IOException {
+        CameraStorageAdmission.outsideTransaction();
+        if (!candidate.temporary() || !candidate.key().matches("[0-9a-f-]{36}/[0-9a-f-]{36}/upload-[a-zA-Z0-9-]+\\.tmp"))
+            throw error(503, "CAMERA_STORAGE_UNAVAILABLE");
+        Path path = root.resolve(candidate.key()).normalize(); rejectSymlinks(path);
+        return Files.deleteIfExists(path);
     }
 }
