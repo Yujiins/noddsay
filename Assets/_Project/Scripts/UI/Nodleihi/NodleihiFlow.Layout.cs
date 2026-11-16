@@ -22,7 +22,7 @@ namespace Noddsay.Nodleihi
         public GameObject sharedVictoryTrophy;
         [Tooltip("Race raft prefab whose hull and paddles the title/result presentations copy (no physics). The stage scene owns the real rafts.")]
         public GameObject celebrationRaftPrefab;
-        public VideoClip[] tutorialVideos = new VideoClip[4];
+        public VideoClip[] tutorialVideos = new VideoClip[MotionCodes.Length];
         public VideoClip titleVideoClip;
         public Texture2D titleVideoPoster;
         public RectTransform canvasRoot;
@@ -227,14 +227,14 @@ namespace Noddsay.Nodleihi
         {
             var p = Page(NodleihiPage.Tutorial); Header(p, "영상을 보고 따라 해보세요", 810);
             var video = Board(p, "VideoBoard", 365, 104, 550, 278, true);
-            string[] left = { "양손을 모으고", "긴급 탈출 · SOS", "낮은 장애물", "악어를 만나면" };
-            string[] right = { "내가 앉은 쪽의\n노만 저어요", "두 사람이 함께\nX를 만들어요", "몸을 앞으로 숙여\n낮게 지나가요", "피해서 지나가거나\n악어 입 동작!" };
-            for (int s = 0; s < 4; s++)
+            string[] left = { "앞으로 3번 저어 보세요", "뒤로 3번 저어 보세요", "긴급 탈출 · SOS", "낮은 장애물", "악어를 만나면" };
+            string[] right = { "1 / 3", "1 / 3", "두 사람이 함께\nX를 만들어요", "몸을 앞으로 숙여\n낮게 지나가요", "피해서 지나가거나\n악어 입 동작!" };
+            for (int s = 0; s < MotionCodes.Length; s++)
             {
                 var step = Node(video, "TutorialStep" + s, 14, 38, 522, 222);
                 var raw = Raw(step, "Video" + s, 0, 0, 522, 222);
                 var player = raw.gameObject.AddComponent<VideoPlayer>(); player.playOnAwake = false; player.isLooping = true; player.audioOutputMode = VideoAudioOutputMode.None;
-                var guide = Pose(step, "DemoPose" + s, 0, s, 171, 0, 180, 215); guide.animate = true; guide.balloon = true;
+                var guide = Pose(step, "DemoPose" + s, 0, Mathf.Max(0, s - 1), 171, 0, 180, 215); guide.animate = true; guide.balloon = true;
                 Text(step, "Action", left[s], 3, 60, 165, 90, 21, Cream, true);
                 Text(step, "Tip", right[s], 354, 60, 165, 100, 18, Cream);
                 step.gameObject.SetActive(s == 0);
@@ -243,7 +243,7 @@ namespace Noddsay.Nodleihi
             Panel(p, "HintSurface", 240, 383, 800, 36, Cream, 16);
             Text(p, "TutorialHint", "", 250, 383, 780, 35, 20, Navy, true);
             var stepBadge = Board(p, "StepBadge", 1118, 23, 135, 68);
-            Text(stepBadge, "Step", "1 / 4", 0, 0, 135, 68, 25, Cream, true);
+            Text(stepBadge, "Step", "1 / " + MotionCodes.Length, 0, 0, 135, 68, 25, Cream, true);
             Button(p, "Previous", "", 25, 655, 64, 64);
             Button(p, "Skip", "스킵", 1000, 655, 255, 50);
             // TutorialPresentationInstaller authors the final layout and step controls in the editor.

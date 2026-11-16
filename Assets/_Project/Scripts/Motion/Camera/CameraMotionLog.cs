@@ -72,18 +72,46 @@ namespace Noddsay.Motion
             return new CameraMotionLog(null);
         }
 
+        // 튜토리얼 노 젓기 지시 기록(S15P31A206-284): 개발용과 같은 형식의 로컬 파일(최근 5개만, 에디터 Logs/camera/tutorial · 빌드 persistentDataPath/camera-logs/tutorial).
+        // 서버로 보낼 사본은 BeginRace(경로, null)로 따로 연다 — #meta는 경기 ID를 안 뒤에 CameraLogUploader가 앞에 붙인다.
+        public static CameraMotionLog OpenTutorial(string directory = null)
+        {
+            try
+            {
+                var root = Application.isEditor
+                    ? System.IO.Path.Combine(Directory.GetParent(Application.dataPath)!.FullName, "Logs", "camera")
+                    : System.IO.Path.Combine(Application.persistentDataPath, "camera-logs");
+                var dir = Directory.CreateDirectory(directory ?? System.IO.Path.Combine(root, "tutorial"));
+                var files = dir.GetFiles("rowing-*.csv");
+                Array.Sort(files, (a, b) => string.CompareOrdinal(b.Name, a.Name));
+                for (int i = 4; i < files.Length; i++)
+                    try { files[i].Delete(); } catch (IOException) { }
+                return new CameraMotionLog(System.IO.Path.Combine(dir.FullName,
+                    $"rowing-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.csv"));
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("CameraMotionLog: 튜토리얼 기록을 열 수 없어요 " + e.Message);
+                return new CameraMotionLog(null);
+            }
+        }
+
         double Seconds => m_Clock.Elapsed.TotalSeconds;
         static string F3(double v) => v.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
 
         // 경기용 파일을 연다. metaJson: 서버 schema 1 #meta(한 줄 JSON). 못 열면 false(게임은 그대로).
+        // metaJson이 null이면 #meta · 헤더 없이 줄만 쓴다(튜토리얼: 보낼 때 CameraLogUploader가 #meta · 헤더를 앞에 붙임).
         public bool BeginRace(string path, string metaJson)
         {
             EndRace();
             try
             {
                 m_Race = new StreamWriter(path, false, new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
-                m_Race.WriteLine("#meta " + metaJson);
-                m_Race.WriteLine(Header);
+                if (metaJson != null)
+                {
+                    m_Race.WriteLine("#meta " + metaJson);
+                    m_Race.WriteLine(Header);
+                }
                 m_RaceStart = Seconds;
                 RacePath = path;
                 return true;

@@ -78,7 +78,7 @@ namespace Noddsay.Motion
         double m_NextSmile;
         const double k_SmileMs = 50;
         // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
-        readonly CameraRaceStats m_Stats = new();
+        CameraRaceStats m_Stats = new(); // 튜토리얼 관찰기는 멈출 수 있는 시계로 새로 만든다(TutorialClock)
         readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
         readonly float[] m_StatSmile = new float[4];
         string m_RaceUser;     // 이 경기 기록을 보낼 계정(수집 안 하면 null)
@@ -184,6 +184,7 @@ namespace Noddsay.Motion
         // ---- 경기(RaceSession이 출발 · 끝 · 그만둠을 알려 줌): 웃음 하이라이트 + 인식 요약 · 진단 로그 ----
         public void BeginRace(Guid? eventId = null)
         {
+            if (s_PendingTutorials.Count > 0) LinkTutorialLogs(eventId); // 이 경기 앞 튜토리얼 로그를 이 경기 ID로 이어서 보낸다
             BeginHighlight();
             if (!isActiveAndEnabled || m_Tracker == null || m_Log == null) return;
             if (m_Stats.Active) FinishRace(false, null); // 끝 신호 없이 다시 출발: 앞 경기는 그만둔 것
@@ -355,6 +356,173 @@ namespace Noddsay.Motion
             Core.SetRound(state);
         }
         public string LogPath => m_Log?.Path; // 개발용 인식 기록 파일(에디터 · 개발 빌드), 없으면 null
+
+        // ---- 튜토리얼 노 젓기 지시 기록(S15P31A206-284, 모션 인식 자동 개선 파이프라인 S15P31A206-288) ----
+        // 튜토리얼 화면이 카메라 입력일 때만 만드는 관찰기: 게임 입력 · 경기 통계 · 하이라이트 없이 관절(P · J) · 판정(F · ROW · TRK)과
+        // 노 젓기 지시(RREQ · RREQEND, RowingCueTracker)를 남긴다. 판정은 경기와 같은 판정기(CameraMotionCore, 판 Start)로 돌린다.
+        // 서버로는 경기 로그와 따로 보낸다(서버가 계정 · eventId마다 로그 하나만 받아서): 새 eventId, mapId "Tutorial",
+        // 이어진 경기 eventId는 #meta · 요약의 raceEventId(경기를 안 하고 나가면 null). 경기 ID는 출발 때 정해지므로
+        // 관찰기가 닫히면 기록을 잡아 두고(s_PendingTutorials) 경기 출발(BeginRace) 또는 준비를 떠날 때(LinkTutorialLogs(null)) 보낸다.
+        public const string TutorialMapId = "Tutorial";
+        bool m_TutorialOnly;
+        RowingCueTracker m_Cue;
+        TutorialClock m_TutorialClock;
+
+        // 끝낼 때 멈추는 시계: 경기 출발까지 기다리는 시간이 튜토리얼 요약 길이에 들어가지 않게
+        sealed class TutorialClock
+        {
+            readonly Stopwatch m_Sw = Stopwatch.StartNew();
+            double? m_Frozen;
+            public double Now() => m_Frozen ?? m_Sw.Elapsed.TotalMilliseconds;
+            public void Freeze() => m_Frozen ??= m_Sw.Elapsed.TotalMilliseconds;
+        }
+
+        sealed class PendingTutorial
+        {
+            public string User, Csv, DevPath;
+            public CameraRaceStats Stats;
+            public CameraInfo Camera;
+            public RaceMeta Meta;
+            public bool Completed;
+        }
+        static readonly List<PendingTutorial> s_PendingTutorials = new();
+
+        // 도메인 다시 읽기를 끈 에디터 플레이에서 지난 플레이의 기록이 남지 않게
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetPendingTutorials()
+        {
+            foreach (var p in s_PendingTutorials) CameraLogUploader.Discard(p.Csv);
+            s_PendingTutorials.Clear();
+        }
+
+        public static CameraMotionSource CreateTutorialObserver(Transform parent, ModelAsset detector, ModelAsset landmarks, TextAsset anchors, TextAsset rowing)
+        {
+            var go = new GameObject("Tutorial rowing log");
+            go.SetActive(false);
+            go.transform.SetParent(parent, false);
+            var source = go.AddComponent<CameraMotionSource>();
+            source.m_TutorialOnly = true;
+            source.poseDetector = detector;
+            source.poseLandmarker = landmarks;
+            source.anchorsCsv = anchors;
+            source.rowingModel = rowing;
+            go.SetActive(true);
+            return source;
+        }
+
+        // 화면이 노 젓기 지시를 보여 주기 시작함: 자리마다 RREQ(앞 지시가 열려 있으면 cancel로 닫고)
+        public void BeginTutorialCue(bool backward, int windowMs = RowingCueTracker.DefaultWindowMs, int strokes = RowingCueTracker.DefaultStrokes)
+        {
+            if (m_Cue == null) return;
+            m_Cue.Begin(backward ? RowState.Backward : RowState.Forward, Now(), Core.GetRow, windowMs, strokes);
+            m_Log?.Flush();
+        }
+
+        // 화면이 지시를 끝냄: 남은 자리를 그 까닭(CameraLogFormat.CueTimeout · CueSkip · CueCancel)으로 닫는다
+        public void EndTutorialCue(string reason)
+        {
+            if (m_Cue == null || !m_Cue.Active) return;
+            m_Cue.Tick(Now()); // 마지막 장면까지 센 횟수를 먼저 반영
+            m_Cue.End(reason);
+            m_Log?.Flush();
+        }
+
+        // 보이는 자리가 모두 횟수를 채움(한 자리 이상): 화면을 먼저 넘겨도 된다
+        public bool TutorialCueSettled => m_Cue != null && m_Cue.Settled(slot => Core.GetTracking(slot) == TrackingState.Tracked);
+        public int TutorialCueCount(int slot) => m_Cue?.Count(slot) ?? 0;
+        // 지시가 열려 있는지 · 시작한 지 몇 초(화면 진행 막대를 이 시계에 맞춘다 — 첫 인식 장면이 길어도 화면과 로그 창이 같게)
+        public bool TutorialCueAvailable => m_Cue != null; // 관찰기를 못 열었으면(모델 · 웹캠 없음) false — 화면은 자기 시계로 간다
+        public bool TutorialCueActive => m_Cue != null && m_Cue.Active;
+        public float TutorialCueSeconds
+        {
+            get
+            {
+                if (m_Cue == null) return 0;
+                m_Cue.Tick(Now()); // 카메라 장면이 없어도 창 끝(timeout)을 낸다
+                return (float)(m_Cue.ElapsedMs(Now()) / 1000);
+            }
+        }
+        // 관찰기를 닫기 전에 정함: 튜토리얼을 마치고 카메라 확인으로 갔으면 true(요약 endReason completed), 준비를 떠났으면 false(aborted)
+        public bool TutorialCompleted { get; set; }
+
+        // 잡아 둔 튜토리얼 로그를 보낸다. raceEventId: 이어진 경기 ID(경기를 안 했으면 null). 메인 스레드에서.
+        public static void LinkTutorialLogs(Guid? raceEventId)
+        {
+            foreach (var p in s_PendingTutorials)
+            {
+                p.Stats.RaceEventId = raceEventId;
+                var summary = p.Stats.End(p.Completed, p.Camera, null, p.Meta);
+                var head = "#meta " + p.Stats.MetaJson(p.Camera, p.Meta) + "\n" + CameraMotionLog.Header + "\n";
+                if (p.User != null) CameraLogUploader.Enqueue(p.User, p.Stats.EventId, summary, p.Csv, head);
+                else CameraLogUploader.Discard(p.Csv);
+                // 개발용: 보낼 #meta · 요약을 로컬 튜토리얼 기록 옆에 남긴다(서버로 보내지 않아도)
+                if (p.DevPath != null && summary != null)
+                    try { File.WriteAllText(System.IO.Path.ChangeExtension(p.DevPath, ".json"), head.Substring(0, head.IndexOf('\n') + 1) + summary + "\n"); }
+                    catch (Exception) { }
+            }
+            s_PendingTutorials.Clear();
+        }
+
+        void StartTutorial()
+        {
+            if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
+                throw new InvalidOperationException("튜토리얼 모델 · anchors.csv · rowing-model.json 참조가 비었어요");
+            _ = Core;
+            Core.SetRound(RoundState.Start); // 노 젓기 판정은 판 Start에서만 돈다(경기와 같은 판정)
+            m_Log = CameraMotionLog.OpenTutorial();
+            m_Cue = new RowingCueTracker((kind, rest) => m_Log?.Event(kind, rest));
+            Core.RowStateChanged += LogRow;
+            Core.RowStateChanged += CueRow;
+            Core.TrackingChanged += LogTracking;
+            m_TutorialClock = new TutorialClock();
+            m_Stats = new CameraRaceStats(m_TutorialClock.Now) { LinksRace = true };
+            var id = Guid.NewGuid();
+            m_Stats.Begin(id, DateTimeOffset.Now, Core.GetTracking, Core.GetRow);
+            if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, null)) m_RaceUser = null;
+            m_Log.Event("TUTORIAL", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+            m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+            m_Level = 0;
+            OpenCameraWhenAllowed();
+        }
+
+        void CueRow(RowStateEvent e) => m_Cue?.Row(e.playerSlot, e.state, Now());
+
+        // 관찰기가 꺼짐: 열린 지시를 닫고 기록을 잡아 둔다(카메라를 닫기 전에 — 웹캠 이름 · 크기를 남기려고)
+        void FinishTutorial()
+        {
+            if (m_Cue != null && m_Cue.Active)
+            {
+                m_Cue.Tick(Now());
+                m_Cue.End(TutorialCompleted ? CameraLogFormat.CueSkip : CameraLogFormat.CueCancel);
+            }
+            m_Cue = null;
+            if (!m_Stats.Active) return;
+            m_TutorialClock?.Freeze();
+            m_Log?.Event("TUTORIAL", "end," + (TutorialCompleted ? "completed" : "aborted"));
+            s_PendingTutorials.Add(new PendingTutorial
+            {
+                User = m_RaceUser,
+                Csv = m_Log?.EndRace(),
+                DevPath = m_Log?.Path,
+                Stats = m_Stats,
+                Completed = TutorialCompleted,
+                Camera = new CameraInfo
+                {
+                    Name = RaceMeta.Clean(m_Cam != null ? m_Cam.deviceName : null, "unknown"),
+                    Width = m_Cam != null && m_Cam.width > 16 ? m_Cam.width : requestWidth,
+                    Height = m_Cam != null && m_Cam.height > 16 ? m_Cam.height : requestHeight,
+                },
+                Meta = new RaceMeta
+                {
+                    ClientVersion = RaceMeta.Clean(Application.version, "0"),
+                    MapId = TutorialMapId, MapVersion = "local", RulesVersion = "local",
+                },
+            });
+            m_RaceUser = null;
+            m_Stats = new CameraRaceStats();
+            if (m_Core != null) m_Core.RowStateChanged -= CueRow;
+        }
+
         public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
 
         // ---- IMotionPreviewSource: 인식에 쓰는 같은 웹캠 그림(원본, 거울 아님) ----
@@ -411,6 +579,11 @@ namespace Noddsay.Motion
             m_Error = null;
             try
             {
+                if (m_TutorialOnly)
+                {
+                    StartTutorial();
+                    return;
+                }
                 if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
                     throw new InvalidOperationException("모델 · anchors.csv · rowing-model.json 참조가 비었어요");
                 _ = Core;
@@ -440,7 +613,8 @@ namespace Noddsay.Motion
             catch (Exception e)
             {
                 m_Error = e.Message;
-                UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message);
+                if (m_TutorialOnly) UnityEngine.Debug.LogWarning("튜토리얼 관절 입력 없음: " + e.Message);
+                else UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message);
             }
         }
 
@@ -577,6 +751,19 @@ namespace Noddsay.Motion
             m_PerfMaxMs = Math.Max(m_PerfMaxMs, sw.Elapsed.TotalMilliseconds);
             var ar = m_Cam.height / (double)m_Cam.width;
             if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
+            if (m_TutorialOnly) // 튜토리얼: 노 젓기 판정과 지시 횟수만(게임 입력 · 웃음 · 하이라이트 · 그림자 없음)
+            {
+                Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
+                m_Stats.Frame(m_GetTracking ??= Core.GetTracking, null, sw.Elapsed.TotalMilliseconds);
+                m_Cue?.Tick(Now());
+                if (m_Log != null && m_Log.Writing)
+                {
+                    m_Log.Frame(Core, m_Tracker.Seats, ar);
+                    if (Time.unscaledTime > m_LogFlushAt) { m_Log.Flush(); m_LogFlushAt = Time.unscaledTime + 2f; }
+                }
+                Redetect(t);
+                return;
+            }
             if (m_Shadows.Count > 0) // 그림자 먼저: 실제 판정에 대한 게임 반응(다음 요청 등)이 그림자의 이번 장면에 섞이지 않게
             {
                 var nowMs = Now();
@@ -610,6 +797,11 @@ namespace Noddsay.Motion
                 m_Log.Frame(Core, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, m_Smile?.Happy);
                 if (Time.unscaledTime > m_LogFlushAt) { m_Log.Flush(); m_LogFlushAt = Time.unscaledTime + 2f; }
             }
+            Redetect(t);
+        }
+
+        void Redetect(double t)
+        {
             for (var tile = 0; tile < 4; tile++)
             {
                 // 뒷사람으로 걸러지면 1초마다 놓고 다시 찾는다. 자리 주인을 지키는 칸은 하지 않는다(주인 검사가 다른 사람을 처음부터 받지 않음)
@@ -694,6 +886,7 @@ namespace Noddsay.Motion
 
         void OnDisable()
         {
+            if (m_TutorialOnly) FinishTutorial();
             // 캡처 · 인식 자원을 정리하고, 모든 자리를 놓친 것으로 알린다(유지 입력 해제)
             if (m_Core != null)
             {

@@ -110,7 +110,7 @@ namespace Noddsay.Nodleihi
             flow.Find<Button>(NodleihiPage.Map, "Begin").onClick.Invoke();
             yield return Until(() => flow.Current == NodleihiPage.Tutorial, "tutorial is shown before camera preparation");
             Check(!flow.StageReady && !flow.river.IsLoaded && !flow.river.IsLoading, "tutorial does not activate a stage or camera");
-            for (int step = 0; step < 4; step++) flow.NextTutorial();
+            for (int step = 0; step < NodleihiFlow.MotionCodes.Length; step++) flow.NextTutorial();
             yield return Until(() => flow.StageReady, "selected stage loads for camera recognition");
             Check(flow.raceIntroSettings && flow.RaceIntro, "serialized intro profile connected");
             Check(flow.frontendSettings.launcher.gameObject.activeSelf, "shared settings available during recognition and intro");

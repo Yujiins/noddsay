@@ -74,6 +74,8 @@ namespace Noddsay.Nodleihi.Editor
                 {
                     case 0:
                         AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
+                        flow.tutorialPresentation.settings = Object.Instantiate(flow.tutorialPresentation.settings);
+                        flow.tutorialPresentation.settings.secondsPerStep = 60;
                         Assert(flow.Current == NodleihiPage.Title && flow.frontendSettings, "Bootstrap loads shared settings");
                         var titleSound = flow.TryFind<Button>(NodleihiPage.Title, "Sound");
                         Assert(!titleSound || !titleSound.gameObject.activeSelf, "title has no sound shortcut");
@@ -112,7 +114,6 @@ namespace Noddsay.Nodleihi.Editor
                             if (begin.interactable) begin.onClick.Invoke();
                             return;
                         }
-                        if (!flow.StageReady) return;
                         Assert(flow.Current == NodleihiPage.Tutorial && !flow.frontendSettings.launcher.gameObject.activeSelf,
                             "settings hidden during tutorial " + (tutorial + 1));
                         Assert(flow.tutorialPresentation.next.interactable, "tutorial needs no player validation");
@@ -121,10 +122,11 @@ namespace Noddsay.Nodleihi.Editor
                     case 5:
                         if (!flow.Find<Button>(NodleihiPage.Tutorial, "Next").interactable) return;
                         Click(NodleihiPage.Tutorial, "Next"); tutorial++;
-                        if (tutorial < 4) { step = 4; entered = EditorApplication.timeSinceStartup; }
+                        if (tutorial < NodleihiFlow.MotionCodes.Length) { step = 4; entered = EditorApplication.timeSinceStartup; }
                         else Next();
                         break;
                     case 6:
+                        if (!flow.StageReady) return;
                         if (!ReviewPreparation()) return;
                         Assert(flow.Current == NodleihiPage.Camera && flow.frontendSettings.launcher.gameObject.activeSelf,
                             "settings available during camera preparation");

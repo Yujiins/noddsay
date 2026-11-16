@@ -87,14 +87,15 @@ namespace Noddsay.Networking
         }
 
         // 경기 끝: 원본을 gzip으로 묶어 대기열에 넣고 보내기 시작한다(압축은 다른 스레드). 메인 스레드에서.
-        public static void Enqueue(string userId, Guid eventId, string summaryJson, string csvPath)
+        // head: 원본 앞에 붙일 줄(튜토리얼 로그의 #meta · 헤더 — 이어진 경기 ID를 안 뒤에 정해서, S15P31A206-284). 없으면 null.
+        public static void Enqueue(string userId, Guid eventId, string summaryJson, string csvPath, string head = null)
         {
             Load();
             if (string.IsNullOrEmpty(userId) || summaryJson == null) { Discard(csvPath); return; }
             var dir = UserDir(userId);
             var id = eventId.ToString("D");
             var main = TaskScheduler.FromCurrentSynchronizationContext();
-            Task.Run(() => Package(dir, id, summaryJson, csvPath))
+            Task.Run(() => Package(dir, id, summaryJson, csvPath, head))
                 .ContinueWith(t =>
                 {
                     if (t.Exception != null) Debug.LogWarning("CameraLogUploader: 대기열에 못 넣었어요 " + t.Exception.GetBaseException().Message);
@@ -108,7 +109,7 @@ namespace Noddsay.Networking
             try { if (csvPath != null && File.Exists(csvPath)) File.Delete(csvPath); } catch (Exception) { }
         }
 
-        static void Package(string dir, string id, string summaryJson, string csvPath)
+        static void Package(string dir, string id, string summaryJson, string csvPath, string head)
         {
             lock (s_Lock)
             {
@@ -120,8 +121,15 @@ namespace Noddsay.Networking
                     using (var input = File.OpenRead(csvPath))
                     using (var output = File.Create(tmp))
                     using (var zip = new GZipStream(output, System.IO.Compression.CompressionLevel.Optimal))
+                    {
+                        if (head != null)
+                        {
+                            var bytes = new System.Text.UTF8Encoding(false).GetBytes(head);
+                            zip.Write(bytes, 0, bytes.Length);
+                        }
                         input.CopyTo(zip);
-                    if (new FileInfo(tmp).Length > MaxGzipBytes) GzipWithoutJoints(csvPath, tmp); // 5MiB 넘음: 관절(J) 줄을 빼고 다시(S15P31A206-258)
+                    }
+                    if (new FileInfo(tmp).Length > MaxGzipBytes) GzipWithoutJoints(csvPath, tmp, head); // 5MiB 넘음: 관절(J) 줄을 빼고 다시(S15P31A206-258)
                     if (new FileInfo(tmp).Length > MaxGzipBytes) File.Delete(tmp); // 그래도 넘음: 요약만 보낸다
                     else Replace(tmp, gz);
                     File.Delete(csvPath);
@@ -134,12 +142,13 @@ namespace Noddsay.Networking
         }
 
         // 아주 긴 경기: 관절 좌표 줄(두 번째 칸 J)만 빼고 나머지(판정 결과 · 요청 · 근접 점수)는 그대로 압축한다
-        static void GzipWithoutJoints(string csvPath, string tmp)
+        static void GzipWithoutJoints(string csvPath, string tmp, string head)
         {
             using var reader = new StreamReader(csvPath, new System.Text.UTF8Encoding(false));
             using var output = File.Create(tmp);
             using var zip = new GZipStream(output, System.IO.Compression.CompressionLevel.Optimal);
             using var writer = new StreamWriter(zip, new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
+            if (head != null) writer.Write(head);
             string line;
             while ((line = reader.ReadLine()) != null)
             {
