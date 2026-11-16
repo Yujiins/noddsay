@@ -371,6 +371,10 @@ namespace Noddsay.Editor
                     Check(items.TryUse(0) && usedEvents == 3 && items.IsLightningStruck(1) && b.IsStunnedBy(KeyboardRowingBoat.StunSource.LightningArrow) && struckEvents == 2,
                         "A-5 lightning use: the other team is struck and stunned");
                     Check(b.IsStunned && !b.TryStroke(KeyboardRowingBoat.OarSide.Left), "A-5 the struck team is stopped during the defence time");
+                    Grant(1, RaceItemType.LightningArrow);
+                    Check(!items.CanUse(1) && !items.TryUse(1) && !items.IsLightningStruck(0)
+                        && Inventory(1).Count == 1 && items.NextItem(1) == RaceItemType.LightningArrow && struckEvents == 2,
+                        "A-5 the defending team's HUD/direct use cannot fire back or spend its item");
                     requestId = items.LightningRequest(1);
                     var code = items.LightningDefenceCode(1);
                     router.CopyPendingRequestsTo(pending);

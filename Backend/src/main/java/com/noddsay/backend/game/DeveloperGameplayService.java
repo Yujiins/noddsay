@@ -27,7 +27,7 @@ public class DeveloperGameplayService {
     private List<Map<String,Object>> filtered(Filter f,Instant now) {
         Instant since=time(f.since(),now.minusSeconds(7*86400)),until=time(f.until(),now.plusSeconds(300));
         if(!since.isBefore(until))throw error(400,"INVALID_DATE_FILTER");
-        var sql=new StringBuilder("SELECT coalesce(f.user_id,l.user_id) user_id,coalesce(f.event_id,l.event_id) event_id, f.body-'itemEvents'-'collisionEvents'-'rules' AS final_body,l.body AS live_body,greatest(l.received_at,f.received_at) received_at,CASE WHEN c.event_id IS NULL THEN NULL ELSE jsonb_build_object('clientVersion',c.client_version,'mapId',c.map_id,'durationMs',c.duration_ms,'camera',c.summary->'camera','perf',c.summary->'perf','seats',c.summary->'seats','requests',c.summary->'requests')::text END camera_body FROM noddsay.gameplay_logs f FULL JOIN noddsay.gameplay_live_sessions l USING(user_id,event_id) LEFT JOIN noddsay.camera_log_summaries c ON c.user_id=coalesce(f.user_id,l.user_id) AND c.event_id=coalesce(f.event_id,l.event_id) WHERE (coalesce(f.body,l.body)->>'startedAt')::timestamptz >= ? AND (coalesce(f.body,l.body)->>'startedAt')::timestamptz < ?");
+        var sql=new StringBuilder("SELECT coalesce(f.user_id,l.user_id) user_id,coalesce(f.event_id,l.event_id) event_id, f.body-'itemEvents'-'collisionEvents'-'rules' AS final_body,l.body AS live_body,greatest(l.received_at,f.received_at) received_at,CASE WHEN c.event_id IS NULL THEN NULL ELSE jsonb_build_object('clientVersion',c.client_version,'mapId',c.map_id,'durationMs',c.duration_ms,'camera',c.summary->'camera','perf',c.summary->'perf','seats',c.summary->'seats','requests',c.summary->'requests')::text END camera_body FROM noddsay.gameplay_logs f FULL JOIN noddsay.gameplay_live_sessions l USING(user_id,event_id) LEFT JOIN noddsay.camera_log_summaries c ON c.user_id=coalesce(f.user_id,l.user_id) AND c.event_id=coalesce(f.event_id,l.event_id) AND c.map_id <> 'Tutorial' WHERE coalesce(f.body,l.body)->>'mapId' IS DISTINCT FROM 'Tutorial' AND (coalesce(f.body,l.body)->>'startedAt')::timestamptz >= ? AND (coalesce(f.body,l.body)->>'startedAt')::timestamptz < ?");
         var args=new ArrayList<Object>(List.of(Timestamp.from(since),Timestamp.from(until)));
         String[] names={"mapId","clientVersion","inputMode"};String[] values={f.mapId(),f.version(),f.mode()};
         for(int i=0;i<names.length;i++)if(values[i]!=null && !values[i].isBlank()) { if(values[i].length()>128)throw error(400,"INVALID_FILTER");sql.append(" AND coalesce(f.body,l.body)->>'").append(names[i]).append("' = ?");args.add(values[i]); }
@@ -75,8 +75,9 @@ public class DeveloperGameplayService {
         var received=(Timestamp)(lives.isEmpty()?finals:lives).getFirst().get("received_at");
         if(!finals.isEmpty() && ((Timestamp)finals.getFirst().get("received_at")).after(received))received=(Timestamp)finals.getFirst().get("received_at");
         var game=game(user,id,finals.isEmpty()?null:(String)finals.getFirst().get("body"),lives.isEmpty()?null:(String)lives.getFirst().get("body"),received.toInstant(),g.now());
+        if("Tutorial".equals(game.get("mapId")))throw error(404,"GAME_NOT_FOUND");
         game.put("teams",g.db.queryForList("SELECT * FROM noddsay.gameplay_team_results WHERE user_id=? AND event_id=? ORDER BY team_id",user,id));
-        var camera=g.db.queryForList("SELECT summary::text FROM noddsay.camera_log_summaries WHERE user_id=? AND event_id=?",user,id);
+        var camera=g.db.queryForList("SELECT summary::text FROM noddsay.camera_log_summaries WHERE user_id=? AND event_id=? AND map_id <> 'Tutorial'",user,id);
         game.put("cameraCollected",!camera.isEmpty());game.put("camera",camera.isEmpty()?null:g.parse((String)camera.getFirst().get("summary")));
         return game;
     }

@@ -105,7 +105,7 @@ namespace Noddsay.Nodleihi.Editor
             SaveWidget(flow.Find<RectTransform>(NodleihiPage.Race, "RaceCamera0").gameObject, Prefabs + "/Widgets/TeamCamera.prefab");
             SaveWidget(flow.Find<RectTransform>(NodleihiPage.Race, "Gauge0").gameObject, Prefabs + "/Widgets/BoosterGauge.prefab");
             Directory.CreateDirectory(Prefabs + "/Tutorial");
-            for (int s = 0; s < 4; s++) SaveWidget(flow.Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + s).gameObject, Prefabs + "/Tutorial/0" + (s + 1) + "_" + NodleihiFlow.MotionCodes[s] + ".prefab");
+            for (int s = 0; s < NodleihiFlow.MotionCodes.Length; s++) SaveWidget(flow.Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + s).gameObject, Prefabs + "/Tutorial/0" + (s + 1) + "_" + NodleihiFlow.MotionCodes[s] + ".prefab");
             PrefabUtility.SaveAsPrefabAssetAndConnect(root, Prefabs + "/NodleihiUIRoot.prefab", InteractionMode.AutomatedAction);
             EditorSceneManager.SaveScene(root.scene, ScenePath);
             var scenes = EditorBuildSettings.scenes.ToList();

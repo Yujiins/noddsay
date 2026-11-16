@@ -27,7 +27,7 @@ class RankingPolicyMigrationIntegrationIT {
                     before = snapshot(s);
                 }
                 var flyway = Flyway.configure().dataSource(testUrl, user, password).defaultSchema("public")
-                        .locations("classpath:db/migration").load();
+                        .locations("classpath:db/migration").target("27").load();
                 assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
                 assertThat(flyway.migrate().migrationsExecuted).isZero();
                 try (var c = DriverManager.getConnection(testUrl, user, password); var s = c.createStatement()) {

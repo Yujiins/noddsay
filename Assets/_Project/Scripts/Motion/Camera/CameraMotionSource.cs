@@ -68,6 +68,7 @@ namespace Noddsay.Motion
         const double k_RedetectMs = 1000; // 뒷사람 · 앉은 사람으로 걸러진 칸은 1초마다 사람을 다시 찾는다(추적기는 한 번 잡은 사람을 놓칠 때까지 따라가서)
         float m_OpenedAt, m_LongestFrame;
         bool m_SpeedChecked;
+        bool m_Foldable, m_Unfolded; // 폴더블 폰: 연 카메라가 펼침/접힘 중 어느 상태 것인지(상태가 바뀌면 다시 연다)
         // 웃음 점수(웃음 하이라이트용, SmileScorer): 플레이어 자리만, 0.05초마다 한 명씩 돌아가며(4명이면 한 사람당 초당 약 5번).
         // 4명을 한 번에 매기면 약 7ms가 한 장면에 몰려서 나눴다. 모델(Resources/Models/SmileFerPlus)이 없으면 안 함.
         SmileScorer m_Smile;
@@ -77,7 +78,7 @@ namespace Noddsay.Motion
         double m_NextSmile;
         const double k_SmileMs = 50;
         // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
-        readonly CameraRaceStats m_Stats = new();
+        CameraRaceStats m_Stats = new(); // 튜토리얼 관찰기는 멈출 수 있는 시계로 새로 만든다(TutorialClock)
         readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
         readonly float[] m_StatSmile = new float[4];
         string m_RaceUser;     // 이 경기 기록을 보낼 계정(수집 안 하면 null)
@@ -183,6 +184,7 @@ namespace Noddsay.Motion
         // ---- 경기(RaceSession이 출발 · 끝 · 그만둠을 알려 줌): 웃음 하이라이트 + 인식 요약 · 진단 로그 ----
         public void BeginRace(Guid? eventId = null)
         {
+            if (s_PendingTutorials.Count > 0) LinkTutorialLogs(eventId); // 이 경기 앞 튜토리얼 로그를 이 경기 ID로 이어서 보낸다
             BeginHighlight();
             if (!isActiveAndEnabled || m_Tracker == null || m_Log == null) return;
             if (m_Stats.Active) FinishRace(false, null); // 끝 신호 없이 다시 출발: 앞 경기는 그만둔 것
@@ -354,10 +356,210 @@ namespace Noddsay.Motion
             Core.SetRound(state);
         }
         public string LogPath => m_Log?.Path; // 개발용 인식 기록 파일(에디터 · 개발 빌드), 없으면 null
+
+        // ---- 튜토리얼 노 젓기 지시 기록(S15P31A206-284, 모션 인식 자동 개선 파이프라인 S15P31A206-288) ----
+        // 튜토리얼 화면이 카메라 입력일 때만 만드는 관찰기: 게임 입력 · 경기 통계 · 하이라이트 없이 관절(P · J) · 판정(F · ROW · TRK)과
+        // 노 젓기 지시(RREQ · RREQEND, RowingCueTracker)를 남긴다. 판정은 경기와 같은 판정기(CameraMotionCore, 판 Start)로 돌린다.
+        // 서버로는 경기 로그와 따로 보낸다(서버가 계정 · eventId마다 로그 하나만 받아서): 새 eventId, mapId "Tutorial",
+        // 이어진 경기 eventId는 #meta · 요약의 raceEventId(경기를 안 하고 나가면 null). 경기 ID는 출발 때 정해지므로
+        // 관찰기가 닫히면 기록을 잡아 두고(s_PendingTutorials) 경기 출발(BeginRace) 또는 준비를 떠날 때(LinkTutorialLogs(null)) 보낸다.
+        public const string TutorialMapId = "Tutorial";
+        bool m_TutorialOnly;
+        RowingCueTracker m_Cue;
+        TutorialClock m_TutorialClock;
+
+        // 끝낼 때 멈추는 시계: 경기 출발까지 기다리는 시간이 튜토리얼 요약 길이에 들어가지 않게
+        sealed class TutorialClock
+        {
+            readonly Stopwatch m_Sw = Stopwatch.StartNew();
+            double? m_Frozen;
+            public double Now() => m_Frozen ?? m_Sw.Elapsed.TotalMilliseconds;
+            public void Freeze() => m_Frozen ??= m_Sw.Elapsed.TotalMilliseconds;
+        }
+
+        sealed class PendingTutorial
+        {
+            public string User, Csv, DevPath;
+            public CameraRaceStats Stats;
+            public CameraInfo Camera;
+            public RaceMeta Meta;
+            public bool Completed;
+        }
+        static readonly List<PendingTutorial> s_PendingTutorials = new();
+
+        // 도메인 다시 읽기를 끈 에디터 플레이에서 지난 플레이의 기록이 남지 않게
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetPendingTutorials()
+        {
+            foreach (var p in s_PendingTutorials) CameraLogUploader.Discard(p.Csv);
+            s_PendingTutorials.Clear();
+        }
+
+        public static CameraMotionSource CreateTutorialObserver(Transform parent, ModelAsset detector, ModelAsset landmarks, TextAsset anchors, TextAsset rowing)
+        {
+            var go = new GameObject("Tutorial rowing log");
+            go.SetActive(false);
+            go.transform.SetParent(parent, false);
+            var source = go.AddComponent<CameraMotionSource>();
+            source.m_TutorialOnly = true;
+            source.poseDetector = detector;
+            source.poseLandmarker = landmarks;
+            source.anchorsCsv = anchors;
+            source.rowingModel = rowing;
+            go.SetActive(true);
+            return source;
+        }
+
+        // 화면이 노 젓기 지시를 보여 주기 시작함: 자리마다 RREQ(앞 지시가 열려 있으면 cancel로 닫고)
+        public void BeginTutorialCue(bool backward, int windowMs = RowingCueTracker.DefaultWindowMs, int strokes = RowingCueTracker.DefaultStrokes)
+        {
+            if (m_Cue == null) return;
+            m_Cue.Begin(backward ? RowState.Backward : RowState.Forward, Now(), Core.GetRow, windowMs, strokes);
+            m_Log?.Flush();
+        }
+
+        // 화면이 지시를 끝냄: 남은 자리를 그 까닭(CameraLogFormat.CueTimeout · CueSkip · CueCancel)으로 닫는다
+        public void EndTutorialCue(string reason)
+        {
+            if (m_Cue == null || !m_Cue.Active) return;
+            m_Cue.Tick(Now()); // 마지막 장면까지 센 횟수를 먼저 반영
+            m_Cue.End(reason);
+            m_Log?.Flush();
+        }
+
+        // 보이는 자리가 모두 횟수를 채움(한 자리 이상): 화면을 먼저 넘겨도 된다
+        public bool TutorialCueSettled => m_Cue != null && m_Cue.Settled(slot => Core.GetTracking(slot) == TrackingState.Tracked);
+        public int TutorialCueCount(int slot) => m_Cue?.Count(slot) ?? 0;
+        // 지시가 열려 있는지 · 시작한 지 몇 초(화면 진행 막대를 이 시계에 맞춘다 — 첫 인식 장면이 길어도 화면과 로그 창이 같게)
+        public bool TutorialCueAvailable => m_Cue != null; // 관찰기를 못 열었으면(모델 · 웹캠 없음) false — 화면은 자기 시계로 간다
+        public bool TutorialCueActive => m_Cue != null && m_Cue.Active;
+        public float TutorialCueSeconds
+        {
+            get
+            {
+                if (m_Cue == null) return 0;
+                m_Cue.Tick(Now()); // 카메라 장면이 없어도 창 끝(timeout)을 낸다
+                return (float)(m_Cue.ElapsedMs(Now()) / 1000);
+            }
+        }
+        // 관찰기를 닫기 전에 정함: 튜토리얼을 마치고 카메라 확인으로 갔으면 true(요약 endReason completed), 준비를 떠났으면 false(aborted)
+        public bool TutorialCompleted { get; set; }
+
+        // 잡아 둔 튜토리얼 로그를 보낸다. raceEventId: 이어진 경기 ID(경기를 안 했으면 null). 메인 스레드에서.
+        public static void LinkTutorialLogs(Guid? raceEventId)
+        {
+            foreach (var p in s_PendingTutorials)
+            {
+                p.Stats.RaceEventId = raceEventId;
+                var summary = p.Stats.End(p.Completed, p.Camera, null, p.Meta);
+                var head = "#meta " + p.Stats.MetaJson(p.Camera, p.Meta) + "\n" + CameraMotionLog.Header + "\n";
+                if (p.User != null) CameraLogUploader.Enqueue(p.User, p.Stats.EventId, summary, p.Csv, head);
+                else CameraLogUploader.Discard(p.Csv);
+                // 개발용: 보낼 #meta · 요약을 로컬 튜토리얼 기록 옆에 남긴다(서버로 보내지 않아도)
+                if (p.DevPath != null && summary != null)
+                    try { File.WriteAllText(System.IO.Path.ChangeExtension(p.DevPath, ".json"), head.Substring(0, head.IndexOf('\n') + 1) + summary + "\n"); }
+                    catch (Exception) { }
+            }
+            s_PendingTutorials.Clear();
+        }
+
+        void StartTutorial()
+        {
+            if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
+                throw new InvalidOperationException("튜토리얼 모델 · anchors.csv · rowing-model.json 참조가 비었어요");
+            _ = Core;
+            Core.SetRound(RoundState.Start); // 노 젓기 판정은 판 Start에서만 돈다(경기와 같은 판정)
+            m_Log = CameraMotionLog.OpenTutorial();
+            m_Cue = new RowingCueTracker((kind, rest) => m_Log?.Event(kind, rest));
+            Core.RowStateChanged += LogRow;
+            Core.RowStateChanged += CueRow;
+            Core.TrackingChanged += LogTracking;
+            m_TutorialClock = new TutorialClock();
+            m_Stats = new CameraRaceStats(m_TutorialClock.Now) { LinksRace = true };
+            var id = Guid.NewGuid();
+            m_Stats.Begin(id, DateTimeOffset.Now, Core.GetTracking, Core.GetRow);
+            if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, null)) m_RaceUser = null;
+            m_Log.Event("TUTORIAL", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+            m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+            m_Level = 0;
+            OpenCameraWhenAllowed();
+        }
+
+        void CueRow(RowStateEvent e) => m_Cue?.Row(e.playerSlot, e.state, Now());
+
+        // 관찰기가 꺼짐: 열린 지시를 닫고 기록을 잡아 둔다(카메라를 닫기 전에 — 웹캠 이름 · 크기를 남기려고)
+        void FinishTutorial()
+        {
+            if (m_Cue != null && m_Cue.Active)
+            {
+                m_Cue.Tick(Now());
+                m_Cue.End(TutorialCompleted ? CameraLogFormat.CueSkip : CameraLogFormat.CueCancel);
+            }
+            m_Cue = null;
+            if (!m_Stats.Active) return;
+            m_TutorialClock?.Freeze();
+            m_Log?.Event("TUTORIAL", "end," + (TutorialCompleted ? "completed" : "aborted"));
+            s_PendingTutorials.Add(new PendingTutorial
+            {
+                User = m_RaceUser,
+                Csv = m_Log?.EndRace(),
+                DevPath = m_Log?.Path,
+                Stats = m_Stats,
+                Completed = TutorialCompleted,
+                Camera = new CameraInfo
+                {
+                    Name = RaceMeta.Clean(m_Cam != null ? m_Cam.deviceName : null, "unknown"),
+                    Width = m_Cam != null && m_Cam.width > 16 ? m_Cam.width : requestWidth,
+                    Height = m_Cam != null && m_Cam.height > 16 ? m_Cam.height : requestHeight,
+                },
+                Meta = new RaceMeta
+                {
+                    ClientVersion = RaceMeta.Clean(Application.version, "0"),
+                    MapId = TutorialMapId, MapVersion = "local", RulesVersion = "local",
+                },
+            });
+            m_RaceUser = null;
+            m_Stats = new CameraRaceStats();
+            if (m_Core != null) m_Core.RowStateChanged -= CueRow;
+        }
+
         public void Mark(string label) => m_Log?.Event("MARK", label); // 개발용 시험 표시(로그에만 남음)
 
         // ---- IMotionPreviewSource: 인식에 쓰는 같은 웹캠 그림(원본, 거울 아님) ----
-        public Texture PreviewTexture => m_Cam != null && m_Cam.isPlaying && m_Cam.width > 16 ? m_Cam : null;
+        public Texture PreviewTexture => m_Cam != null && m_Cam.isPlaying && m_Cam.width > 16 ? Frame : null;
+
+        // 인식 · 미리보기에 쓰는 그림. 폰 카메라가 180° 돌아서 오거나(가로 방향에 따라) Android에서 위아래로 뒤집혀 오면 바로 세운 사본,
+        // 아니면 웹캠 그대로(PC는 예전과 같음 — 미리보기 화면들은 위아래 뒤집힘을 보지 않아서 Android는 사본으로 맞춘다).
+        RenderTexture m_Upright;
+        Texture Frame => m_Upright != null ? m_Upright : m_Cam;
+        bool FrameFlipY => m_Upright == null && m_Cam.videoVerticallyMirrored;
+
+        void UpdateUpright()
+        {
+            var android = Application.platform == RuntimePlatform.Android;
+            if (m_Cam.videoRotationAngle != 180 && !(android && m_Cam.videoVerticallyMirrored))
+            {
+                ReleaseUpright();
+                return;
+            }
+            if (m_Upright == null || m_Upright.width != m_Cam.width || m_Upright.height != m_Cam.height)
+            {
+                ReleaseUpright();
+                m_Upright = new RenderTexture(m_Cam.width, m_Cam.height, 0);
+            }
+            // 180° = 가로 · 세로 모두 뒤집기. 위아래 뒤집힘은 세로를 한 번 더 뒤집는다.
+            var flipX = m_Cam.videoRotationAngle == 180;
+            var flipY = flipX != m_Cam.videoVerticallyMirrored;
+            Graphics.Blit(m_Cam, m_Upright, new Vector2(flipX ? -1f : 1f, flipY ? -1f : 1f), new Vector2(flipX ? 1f : 0f, flipY ? 1f : 0f));
+        }
+
+        void ReleaseUpright()
+        {
+            if (m_Upright == null) return;
+            m_Upright.Release();
+            Destroy(m_Upright);
+            m_Upright = null;
+        }
         public bool PreviewMirrored => false;
 
         // 자리 영역(거울 화면, 왼쪽 위 원점, 0~1): 가로는 화면 4등분 고정 자리(1P = 왼쪽 끝, 인식이 사람을 찾는 칸 몫과 같음),
@@ -377,6 +579,11 @@ namespace Noddsay.Motion
             m_Error = null;
             try
             {
+                if (m_TutorialOnly)
+                {
+                    StartTutorial();
+                    return;
+                }
                 if (poseDetector == null || poseLandmarker == null || anchorsCsv == null || rowingModel == null)
                     throw new InvalidOperationException("모델 · anchors.csv · rowing-model.json 참조가 비었어요");
                 _ = Core;
@@ -389,22 +596,50 @@ namespace Noddsay.Motion
                 Core.TeamEscapeDetected += LogTeamEscape;
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
+                // 폰: 웃음 점수는 끈다(장면당 약 14 ms, Android는 하이라이트 저장도 없음).
+                var android = Application.platform == RuntimePlatform.Android;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Tracker.Detected += LogDetect;
                 m_Tracker.Owners.Enabled = ownerLock;
                 m_Tracker.RoiKeep = roiKeep;
                 m_Tracker.TopCut = topCut;
                 m_Tracker.OwnerNote += LogOwner;
-                m_Smile = SmileScorer.TryCreate();
-                if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
+                m_Smile = android ? null : SmileScorer.TryCreate();
+                // Android에는 MP4 저장이 없어서(HighlightSaver) 녹화 비용(장면마다 GPU 읽기 + JPG)을 쓰지 않는다.
+                if (m_Smile != null && !android) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = 0;
-                OpenCamera();
+                OpenCameraWhenAllowed();
             }
             catch (Exception e)
             {
                 m_Error = e.Message;
-                UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message);
+                if (m_TutorialOnly) UnityEngine.Debug.LogWarning("튜토리얼 관절 입력 없음: " + e.Message);
+                else UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message);
             }
+        }
+
+        // Android: 카메라 권한이 있어야 장치 목록이 보인다. 권한 창은 비동기라 허용된 뒤에 연다.
+        void OpenCameraWhenAllowed()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            const string camera = UnityEngine.Android.Permission.Camera;
+            if (!UnityEngine.Android.Permission.HasUserAuthorizedPermission(camera))
+            {
+                m_Error = "카메라 권한을 기다리는 중이에요";
+                var callbacks = new UnityEngine.Android.PermissionCallbacks();
+                callbacks.PermissionGranted += _ =>
+                {
+                    if (!this || !isActiveAndEnabled || m_Tracker == null || m_Cam != null) return;
+                    m_Error = null;
+                    try { OpenCamera(); }
+                    catch (Exception e) { m_Error = e.Message; UnityEngine.Debug.LogError("CameraMotionSource: " + e.Message); }
+                };
+                callbacks.PermissionDenied += _ => m_Error = "카메라 권한이 필요해요. 휴대폰 설정 > 앱 > noddsay에서 카메라를 허용해 주세요";
+                UnityEngine.Android.Permission.RequestUserPermission(camera, callbacks);
+                return;
+            }
+#endif
+            OpenCamera();
         }
 
         // 쓸 웹캠: 설정 화면(CameraDevicePreference)에서 고른 장치 → Inspector의 webcamName → 첫 번째 장치
@@ -413,7 +648,12 @@ namespace Noddsay.Motion
             var devices = WebCamTexture.devices;
             if (devices.Length == 0) throw new InvalidOperationException("웹캠을 찾지 못했어요");
             var name = CameraDevicePreference.Resolve(devices, webcamName); // 설정 화면에서 고른 장치 → Inspector webcamName → 첫 번째
+            m_Foldable = CameraDevicePreference.Foldable;
+            m_Unfolded = CameraDevicePreference.Unfolded;
             var size = m_Level == 0 ? new Vector2Int(requestWidth, requestHeight) : k_Fallback[m_Level - 1];
+            if (Application.platform == RuntimePlatform.Android)
+                UnityEngine.Debug.Log($"[camera] open {name} foldable={m_Foldable} unfolded={m_Unfolded} screen={Screen.width}x{Screen.height} devices=" +
+                    string.Join(", ", Array.ConvertAll(devices, d => $"{d.name}({(d.isFrontFacing ? "front" : "back")})")));
             m_Cam = new WebCamTexture(name, size.x, size.y, requestFps);
             m_Cam.Play();
             m_OpenedAt = Time.unscaledTime;
@@ -446,15 +686,51 @@ namespace Noddsay.Motion
 
         void CloseCamera()
         {
+            ReleaseUpright();
             if (m_Cam == null) return;
             m_Cam.Stop();
             Destroy(m_Cam);
             m_Cam = null;
         }
 
+        // Android 성능 측정(docs/design/android-mobile-port.md 2단계): 2초마다 logcat에 한 줄(adb logcat -s Unity | grep "[perf]").
+        float m_PerfAt;
+        int m_PerfGame, m_PerfCam, m_PerfDetect;
+        double m_PerfMs, m_PerfMaxMs;
+
+        void PerfTick()
+        {
+            if (Application.platform != RuntimePlatform.Android) return;
+            m_PerfGame++;
+            var now = Time.unscaledTime;
+            if (m_PerfAt == 0) m_PerfAt = now;
+            var span = now - m_PerfAt;
+            if (span < 2f) return;
+            var tracked = 0;
+            foreach (var s in m_Tracker.Seats) if (s.present) tracked++;
+            UnityEngine.Debug.Log($"[perf] backend={MotionBackend.Current} gpu={SystemInfo.graphicsDeviceName} api={SystemInfo.graphicsDeviceType} " +
+                $"game={m_PerfGame / span:0.0}fps cam={m_PerfCam / span:0.0}fps {m_Cam.width}x{m_Cam.height} rot={m_Cam.videoRotationAngle} vflip={m_Cam.videoVerticallyMirrored} " +
+                $"pose={(m_PerfCam > 0 ? m_PerfMs / m_PerfCam : 0):0}ms max={m_PerfMaxMs:0}ms detect={(m_Tracker.DetectorCalls - m_PerfDetect) / span:0.0}/s tracked={tracked} smile={SmileMs:0.0}ms " +
+                $"queue={QualitySettings.maxQueuedFrames} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]}");
+            m_PerfAt = now;
+            m_PerfGame = m_PerfCam = 0;
+            m_PerfMs = m_PerfMaxMs = 0;
+            m_PerfDetect = m_Tracker.DetectorCalls;
+        }
+
         void Update()
         {
             if (m_Tracker == null || m_Cam == null) return;
+            // 폴더블을 접거나 펴면 플레이어 쪽 카메라가 바뀐다(펼침 = 안쪽 화면 카메라, 텐트 = 커버 화면 카메라)
+            if (m_Foldable && CameraDevicePreference.Unfolded != m_Unfolded)
+            {
+                UnityEngine.Debug.Log($"CameraMotionSource: 폴더블 {(m_Unfolded ? "펼침 → 접힘" : "접힘 → 펼침")}, 카메라를 다시 열어요");
+                CloseCamera();
+                m_Level = 0;
+                OpenCamera();
+                return;
+            }
+            PerfTick();
             m_Stats.GameFrame();
             if (m_CamFrames > 0)
             {
@@ -467,10 +743,27 @@ namespace Noddsay.Motion
             if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
             var t = Now(); // 이 장면을 받은 시각
             var sw = Stopwatch.StartNew();
-            m_Tracker.Process(m_Cam, t, m_Cam.videoVerticallyMirrored);
+            UpdateUpright();
+            m_Tracker.Process(Frame, t, FrameFlipY);
             sw.Stop();
+            m_PerfCam++;
+            m_PerfMs += sw.Elapsed.TotalMilliseconds;
+            m_PerfMaxMs = Math.Max(m_PerfMaxMs, sw.Elapsed.TotalMilliseconds);
             var ar = m_Cam.height / (double)m_Cam.width;
             if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
+            if (m_TutorialOnly) // 튜토리얼: 노 젓기 판정과 지시 횟수만(게임 입력 · 웃음 · 하이라이트 · 그림자 없음)
+            {
+                Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
+                m_Stats.Frame(m_GetTracking ??= Core.GetTracking, null, sw.Elapsed.TotalMilliseconds);
+                m_Cue?.Tick(Now());
+                if (m_Log != null && m_Log.Writing)
+                {
+                    m_Log.Frame(Core, m_Tracker.Seats, ar);
+                    if (Time.unscaledTime > m_LogFlushAt) { m_Log.Flush(); m_LogFlushAt = Time.unscaledTime + 2f; }
+                }
+                Redetect(t);
+                return;
+            }
             if (m_Shadows.Count > 0) // 그림자 먼저: 실제 판정에 대한 게임 반응(다음 요청 등)이 그림자의 이번 장면에 섞이지 않게
             {
                 var nowMs = Now();
@@ -480,12 +773,12 @@ namespace Noddsay.Motion
             if (m_Smile != null && t >= m_NextSmile)
             {
                 m_NextSmile = t + k_SmileMs;
-                m_Smile.ScoreNext(m_Cam, m_Tracker.Seats, m_Cam.videoVerticallyMirrored, Core.Gate.Verdict);
+                m_Smile.ScoreNext(Frame, m_Tracker.Seats, FrameFlipY, Core.Gate.Verdict);
             }
             if (m_Highlight != null && m_Highlight.Recording)
             {
                 for (var slot = 1; slot <= 4; slot++) m_SlotSmile[slot - 1] = Smile(slot);
-                m_Highlight.AddFrame(m_Cam, m_Cam.videoVerticallyMirrored, t, m_SlotSmile);
+                m_Highlight.AddFrame(Frame, FrameFlipY, t, m_SlotSmile);
             }
             if (m_Stats.Active)
             {
@@ -504,6 +797,11 @@ namespace Noddsay.Motion
                 m_Log.Frame(Core, m_Tracker.Seats, m_Cam.height / (double)m_Cam.width, m_Smile?.Happy);
                 if (Time.unscaledTime > m_LogFlushAt) { m_Log.Flush(); m_LogFlushAt = Time.unscaledTime + 2f; }
             }
+            Redetect(t);
+        }
+
+        void Redetect(double t)
+        {
             for (var tile = 0; tile < 4; tile++)
             {
                 // 뒷사람으로 걸러지면 1초마다 놓고 다시 찾는다. 자리 주인을 지키는 칸은 하지 않는다(주인 검사가 다른 사람을 처음부터 받지 않음)
@@ -588,6 +886,7 @@ namespace Noddsay.Motion
 
         void OnDisable()
         {
+            if (m_TutorialOnly) FinishTutorial();
             // 캡처 · 인식 자원을 정리하고, 모든 자리를 놓친 것으로 알린다(유지 입력 해제)
             if (m_Core != null)
             {

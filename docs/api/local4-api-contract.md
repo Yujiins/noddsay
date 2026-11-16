@@ -71,6 +71,20 @@
 | `POST /auth/desktop/launches/{id}/bind` | Unity가 생성한 PKCE challenge 연결 | 앱 PKCE + 원래 웹 세션 승인 |
 | `POST /auth/desktop/launches/{id}/exchange` | PKCE 및 웹 승인 후 일회용 앱 세션 발급 | 앱 PKCE + 원래 웹 세션 승인 |
 
+
+### 모션 개선 후보 (Story 288)
+
+[상태·동시성·PC 연동 계약](../development/motion-improve-api.md). 아래 경로는 공통 `/api/v1` 접두사를 사용한다.
+
+| 요청 | 목적 | 인증 |
+| --- | --- | --- |
+| `PUT /motion-improve/pc/candidates/{key}` | 개선 후보 업로드 | 전용 PC 기계 토큰 |
+| `GET /motion-improve/pc/candidates` | PC 후보 목록 | 전용 PC 기계 토큰 |
+| `POST /motion-improve/pc/candidates/{key}/mr-claim` | MR 생성 시작 예약 | 전용 PC 기계 토큰 |
+| `POST /motion-improve/pc/candidates/{key}/mr` | MR 링크 기록 | 전용 PC 기계 토큰 |
+| `GET /web/developer/motion-improve/candidates` | 개발자 후보 목록 | 개발자 쿠키·쓰기는 Origin/CSRF |
+| `POST /web/developer/motion-improve/candidates/{id}/decision` | 개선 후보 승인·거절 | 개발자 쿠키·쓰기는 Origin/CSRF |
+
 ## 인증 계약
 
 ```json

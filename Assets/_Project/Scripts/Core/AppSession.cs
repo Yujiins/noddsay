@@ -30,7 +30,11 @@ namespace Noddsay.Core
         {
             if (Api != null) return;
             Api = new ApiClient(string.IsNullOrWhiteSpace(apiUrl) ? DefaultApiUrl : apiUrl);
-            tokens = new OptionalRefreshTokenStore(new WindowsRefreshTokenStore(Path.Combine(Application.persistentDataPath, "refresh.dpapi")), KeepLogin);
+            // DPAPI exists only on Windows. Other platforms keep the token in memory until a platform secure store exists.
+            IRefreshTokenStore disk = Application.platform == RuntimePlatform.Android
+                ? new MemoryRefreshTokenStore()
+                : new WindowsRefreshTokenStore(Path.Combine(Application.persistentDataPath, "refresh.dpapi"));
+            tokens = new OptionalRefreshTokenStore(disk, KeepLogin);
             Auth = new AuthSessionManager(Api, tokens);
             Google = new GoogleLoginClient(Api, Auth);
             LocalGame = new LocalGameClient(Auth);

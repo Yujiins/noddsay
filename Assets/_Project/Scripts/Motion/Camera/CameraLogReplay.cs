@@ -5,6 +5,8 @@
 //     첫 3초는 비교하지 않는다.
 //   · 다른 기준(MoveThresholds)으로 돌리면 같은 경기에서 요청이 몇 번 더 잡히고, 요청이 없을 때 동작이 얼마나 더 켜지고(오인식 의심), 노 젓기가 얼마나 바뀌는지 본다.
 //     게임 반응(요청을 잡은 뒤 다음 요청 등)은 로그 그대로라 기준이 바뀌어도 게임 흐름은 다시 만들지 않는다.
+//   · 튜토리얼 노 젓기 지시(RREQ · RREQEND 줄, 모션 인식 자동 개선 파이프라인)가 있으면 지시 구간마다 판정기가 지시한 방향 · 반대 · 안 함 · 못 봄이었던
+//     시간을 잰다(노 젓기 모델 비교의 정답). 경기 노 젓기 지표(RaceForwardSec · RaceBackwardSec · RowFlips)는 지시 구간과 그 뒤 InstructionTailMs를 뺀다.
 // P · J 줄이 없는 예전 로그(S15P31A206-258 전)는 다시 돌릴 수 없다(HasJoints = false).
 using System;
 using System.Collections.Generic;
@@ -28,6 +30,20 @@ namespace Noddsay.Motion
             public bool Counted => !(LoggedCancelled && LoggedMs == null); // 성공률 분모(취소 제외)
         }
 
+        // 튜토리얼 노 젓기 지시 하나: RREQ,자리,방향,창ms … RREQEND,자리,방향,끝(done · timeout · skip · cancel). 끝 줄이 없으면 창이 끝날 때까지.
+        public sealed class RowInstruction
+        {
+            public int Slot;
+            public RowState Dir;
+            public double AtMs, WindowMs, EndMs = double.NaN;
+            public string End = "";            // RREQEND 끝 칸, 다음 지시로 바뀌면 "replaced", 로그가 먼저 끝나면 ""
+            public double Sec, CorrectSec, OppositeSec, NoneSec, LostSec; // 채점 구간(지시 + InstructionSettleMs ~ 끝)의 판정별 시간(초)
+            public double Until => double.IsNaN(EndMs) ? AtMs + WindowMs : Math.Min(EndMs, AtMs + WindowMs);
+        }
+
+        public const double InstructionSettleMs = 1000; // 지시 뒤 사람이 따라 하고 판정이 따라오는 시간(채점에서 뺌)
+        public const double InstructionTailMs = 2000;   // 지시가 끝난 뒤 이만큼은 경기 노 젓기 지표에서 뺌
+
         public sealed class Result
         {
             public string EventId = "", ClientVersion = "", MapId = "", Thresholds = "";
@@ -36,7 +52,12 @@ namespace Noddsay.Motion
             public int LoggedTeamX, ReplayTeamX, LoggedTeamEagle, ReplayTeamEagle;
             public double Seconds;
             public readonly List<Request> Requests = new();
-            public readonly double[] ForwardSec = new double[4];
+            public readonly double[] ForwardSec = new double[4], BackwardSec = new double[4];
+            public double RaceForwardSec, RaceBackwardSec; // 장면마다 센 전진 · 후진 시간(네 자리 합, 노 젓기 지시 구간 빼고)
+            public readonly List<RowInstruction> RowInstructions = new();
+            // 노 젓기 뒤집힘(자동 개선 파이프라인의 노 젓기 이상 신호): 앞 → 뒤 또는 뒤 → 앞으로 바뀌었는데 직전 방향이 시작된 지 FlipMs도 안 됨(사이 멈춤 포함).
+            // 노 젓기 지시 구간에서 바뀐 것은 세지 않는다.
+            public int RowFlips;
             // 요청이 걸리지 않은 자리에서 그 동작이 켜져 있던 시간(초) — 오인식 의심. [0..KindCount) = MoveKind, [KindCount] = 탈출 X
             public readonly double[] OffRequestOnSec = new double[MoveRules.KindCount + 1];
             public readonly List<string> Mismatches = new(); // 처음 몇 개만(디버깅)
@@ -54,7 +75,21 @@ namespace Noddsay.Motion
             var requests = new Dictionary<int, Request>();
             var active = new Dictionary<int, (Request req, double until)>(); // 요청이 걸린 자리(오인식 의심 시간에서 뺌)
             var rowSince = new double[4];
-            var rowFwd = new bool[4];
+            var rowState = new RowState[4];
+            var lastDir = new RowState[4];   // 마지막 앞 · 뒤 방향(멈춤은 건너뜀)과 그 방향이 시작된 때
+            var lastDirAt = new double[4];
+            double frameMs = 0, frameClock = 0, frameAr = 9.0 / 16, firstMs = double.NaN, lastFrameMs = double.NaN;
+            RowInstruction Latest(int slot)
+            {
+                for (var k = r.RowInstructions.Count - 1; k >= 0; k--)
+                    if (r.RowInstructions[k].Slot == slot) return r.RowInstructions[k];
+                return null;
+            }
+            bool Instructed(int slot, double at)
+            {
+                var q = Latest(slot);
+                return q != null && at >= q.AtMs && at <= q.Until + InstructionTailMs;
+            }
             core.GestureDetected += e =>
             {
                 if (requests.TryGetValue(e.requestId, out var q) && q.ReplayMs == null) q.ReplayMs = now - q.AtMs;
@@ -67,15 +102,19 @@ namespace Noddsay.Motion
             {
                 var i = e.playerSlot - 1;
                 if (i < 0 || i > 3) return;
-                if (rowFwd[i]) r.ForwardSec[i] += (now - rowSince[i]) / 1000;
-                rowFwd[i] = e.state == RowState.Forward;
+                AddRow(r, i, rowState[i], (now - rowSince[i]) / 1000);
+                if (e.state != RowState.None)
+                {
+                    if (lastDir[i] != RowState.None && lastDir[i] != e.state && now - lastDirAt[i] < FlipMs && !Instructed(e.playerSlot, frameMs)) r.RowFlips++;
+                    if (lastDir[i] != e.state) { lastDir[i] = e.state; lastDirAt[i] = now; }
+                }
+                rowState[i] = e.state;
                 rowSince[i] = now;
             };
 
             var seats = new SeatPose[MotionBrain.Seats];
             for (var i = 0; i < seats.Length; i++) seats[i] = new SeatPose();
             var open = false;
-            double frameMs = 0, frameClock = 0, frameAr = 9.0 / 16, firstMs = double.NaN, lastFrameMs = double.NaN;
 
             void Flush()
             {
@@ -95,6 +134,22 @@ namespace Noddsay.Motion
                     var j = core.Brain.Solo(slot);
                     for (var k = 0; k < MoveRules.KindCount; k++) if (j.On[k]) r.OffRequestOnSec[k] += dt;
                     if (j.Escape) r.OffRequestOnSec[MoveRules.KindCount] += dt;
+                }
+                for (var slot = 1; slot <= 4; slot++)
+                {
+                    var state = rowState[slot - 1];
+                    var q = Latest(slot);
+                    if (q != null && frameMs >= q.AtMs + InstructionSettleMs && frameMs <= q.Until)
+                    {
+                        q.Sec += dt;
+                        if (core.GetTracking(slot) != TrackingState.Tracked) q.LostSec += dt;
+                        else if (state == q.Dir) q.CorrectSec += dt;
+                        else if (state == RowState.None) q.NoneSec += dt;
+                        else q.OppositeSec += dt;
+                    }
+                    if (Instructed(slot, frameMs)) continue;
+                    if (state == RowState.Forward) r.RaceForwardSec += dt;
+                    else if (state == RowState.Backward) r.RaceBackwardSec += dt;
                 }
             }
 
@@ -159,6 +214,18 @@ namespace Noddsay.Motion
                         now = ms;
                         if (c.Length > 2 && Enum.TryParse<RoundState>(c[2], out var round)) core.SetRound(round);
                         break;
+                    case "RREQ":
+                        if (c.Length < 5 || !int.TryParse(c[2], out var rs) || rs < 1 || rs > 4 || !Enum.TryParse<RowState>(c[3], out var rdir) || rdir == RowState.None
+                            || !double.TryParse(c[4], NumberStyles.Float, k_Inv, out var rwin)) break;
+                        var prev = Latest(rs);
+                        if (prev != null && double.IsNaN(prev.EndMs) && ms <= prev.AtMs + prev.WindowMs) { prev.EndMs = ms; prev.End = "replaced"; }
+                        r.RowInstructions.Add(new RowInstruction { Slot = rs, Dir = rdir, AtMs = ms, WindowMs = rwin });
+                        break;
+                    case "RREQEND":
+                        if (c.Length < 5 || !int.TryParse(c[2], out var es)) break;
+                        var open1 = Latest(es);
+                        if (open1 != null && double.IsNaN(open1.EndMs) && open1.Dir.ToString() == c[3]) { open1.EndMs = ms; open1.End = c[4]; }
+                        break;
                     case "GES":
                         if (c.Length > 2 && int.TryParse(c[2], out var gid) && requests.TryGetValue(gid, out var gq) && gq.LoggedMs == null) gq.LoggedMs = ms - gq.AtMs;
                         break;
@@ -174,11 +241,21 @@ namespace Noddsay.Motion
             if (!double.IsNaN(lastFrameMs))
             {
                 now = lastFrameMs;
-                for (var i = 0; i < 4; i++) if (rowFwd[i]) r.ForwardSec[i] += (now - rowSince[i]) / 1000;
+                for (var i = 0; i < 4; i++) AddRow(r, i, rowState[i], (now - rowSince[i]) / 1000);
                 r.Seconds = (lastFrameMs - firstMs) / 1000;
             }
+            foreach (var q in r.RowInstructions)
+                if (double.IsNaN(q.EndMs)) q.EndMs = double.IsNaN(lastFrameMs) ? q.AtMs : Math.Min(q.AtMs + q.WindowMs, lastFrameMs);
             core.SetRound(RoundState.End); // 아직 걸린 요청의 근접 점수를 낸다
             return r;
+        }
+
+        public const double FlipMs = 1000;
+
+        static void AddRow(Result r, int i, RowState state, double sec)
+        {
+            if (state == RowState.Forward) r.ForwardSec[i] += sec;
+            else if (state == RowState.Backward) r.BackwardSec[i] += sec;
         }
 
         static bool Targeted(Dictionary<int, (Request req, double until)> active, int slot)

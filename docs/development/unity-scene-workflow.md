@@ -187,8 +187,8 @@ Unity에서 다시 열어 직렬화 참조를 확인한다.
 `Race | stage root`의 `crocodile` 참조로 연결되어 있다. 위치는 씬에 저장된 값이 기준이며
 `place-crocodile <코스 m>` 자동화 명령(또는 `StagePromotion.PlaceCrocodile`)이 강 중앙 수면에 놓고
 `promote-scenes`가 참조를 다시 맺는다. `hazard-report`는 통나무·아이템·체크포인트·부스터·악어의
-코스 거리를 나열하므로 다른 요소와 겹치지 않게 둔다. 현재 배치는 코스 100 m(통나무 2 80.6 m와
-통나무 3 116.3 m 사이, 등장 거리 18 m·포획 4 m가 모두 그 사이에 든다)다. 패키지가 권장한 180 m는
+코스 거리를 나열하므로 다른 요소와 겹치지 않게 둔다. 현재 배치는 코스 100 m(통나무 1 43 m와
+통나무 2 116.3 m 사이, 등장 거리 18 m·포획 4 m가 모두 그 사이에 든다. S15P31A206-277에서 악어 직전 80.6 m 통나무와 동굴 출구 직후 440 m 통나무를 뺐다)다. 패키지가 권장한 180 m는
 부스트 패드 172 m·194.7 m 사이라 쓰지 않았다. 책임 구조와 요청 규칙은 Nodleihi README에 있다.
 146 악어 `.unitypackage`(`Art/Characters/CrocodileObstacle`)에는 이전 공통 보트 코드가 들어 있으므로
 전체 Import로 최신 코드를 덮어쓰지 않는다. 필요한 에셋은 이미 `Art/Obstacles/Crocodile`에 있다.

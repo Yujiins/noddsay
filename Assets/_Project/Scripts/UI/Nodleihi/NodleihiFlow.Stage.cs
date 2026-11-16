@@ -251,11 +251,23 @@ namespace Noddsay.Nodleihi
         }
 
         // ---------------------------------------------------------------- tutorial
+        // Camera input only: the observer records joints and the rowing cue (RREQ · RREQEND per seat) for the motion
+        // auto-improve pipeline (S15P31A206-284 · 288). completed = the tutorial was finished toward the camera check.
+        private CameraMotionSource tutorialObserver;
+        private void CloseTutorialObserver(bool completed = false)
+        {
+            if (!tutorialObserver) return;
+            tutorialObserver.TutorialCompleted = completed;
+            tutorialObserver.gameObject.SetActive(false); // Ends the cue and releases the camera before the stage opens it.
+            Destroy(tutorialObserver.gameObject);
+            tutorialObserver = null;
+        }
+
         private void EnterTutorial()
         {
             Array.Clear(ready, 0, ready.Length); CancelPageRequests();
             int s = Session.tutorialStep;
-            bool sphinx = s == MotionNames.Length - 1 && SelectedStage && SelectedStage.sphinxQuiz;
+            bool sphinx = s == EncounterTutorialStep && SelectedStage && SelectedStage.sphinxQuiz;
             Set(NodleihiPage.Tutorial, "StepBadge/Step", (s + 1) + " / " + MotionNames.Length);
             Set(NodleihiPage.Tutorial, "VideoBoard/TutorialHint", sphinx ? SphinxMotionHint : MotionHints[s]);
             Set(NodleihiPage.Tutorial, "VideoBoard/DemoLabel", (s + 1).ToString("00") + " · " + (sphinx ? SphinxMotionName : MotionNames[s]));
@@ -263,6 +275,22 @@ namespace Noddsay.Nodleihi
             for (int step = 0; step < MotionNames.Length; step++)
                 Find<RectTransform>(NodleihiPage.Tutorial, "TutorialStep" + step).gameObject.SetActive(step == s && !sphinx);
             Find<RectTransform>(NodleihiPage.Tutorial, SphinxStepName).gameObject.SetActive(sphinx);
+            var rowing = TryFind<TutorialRowingSequence>(NodleihiPage.Tutorial, "TutorialStep" + s);
+            if (rowing)
+            {
+                float window = 0;
+                if (DesiredInputMode == MotionInputMode.Camera)
+                {
+                    var config = tutorialPresentation.settings;
+                    if (!tutorialObserver) tutorialObserver = CameraMotionSource.CreateTutorialObserver(transform,
+                        config.poseDetector, config.poseLandmarker, config.anchorsCsv, config.rowingModel);
+                    window = config.rowingWindowSeconds;
+                    tutorialObserver.BeginTutorialCue(rowing.backward, Mathf.RoundToInt(window * 1000), config.rowingStrokes);
+                }
+                tutorialPresentation.ShowStep(s, rowing, window);
+                return;
+            }
+            CloseTutorialObserver(true);
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
             bool animated = demo.transform.parent.GetComponentInChildren<TutorialMotionGuidePlayer>(true);
@@ -287,22 +315,45 @@ namespace Noddsay.Nodleihi
             }
             if (videoTexture) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
         }
+        // Rowing cue end reasons: the step clock ran out → timeout, next/skip buttons → skip, previous → cancel
+        // (leaving the page closes an open cue with cancel). Every RREQ gets exactly one RREQEND.
+        private void EndTutorialCue(string reason) { if (tutorialObserver) tutorialObserver.EndTutorialCue(reason); }
         public void PreviousTutorial()
         {
             if (Current != NodleihiPage.Tutorial || Session.tutorialStep <= 0) return;
+            EndTutorialCue(CameraLogFormat.CueCancel);
             Session.tutorialStep--; EnterTutorial();
         }
         public void NextTutorial()
         {
             if (Current != NodleihiPage.Tutorial) return;
+            EndTutorialCue(tutorialPresentation.TimedOut ? CameraLogFormat.CueTimeout : CameraLogFormat.CueSkip);
             if (Session.tutorialStep >= MotionNames.Length - 1) SkipTutorial();
             else { Session.tutorialStep++; EnterTutorial(); }
         }
         public void SkipTutorial()
         {
-            if (Current == NodleihiPage.Tutorial) Navigate(NodleihiPage.Camera);
+            if (Current != NodleihiPage.Tutorial) return;
+            EndTutorialCue(CameraLogFormat.CueSkip);
+            Navigate(NodleihiPage.Camera);
         }
-        private void UpdateTutorial() => tutorialPresentation.Tick(Time.unscaledDeltaTime);
+        private void UpdateTutorial()
+        {
+            if (tutorialObserver && tutorialObserver.TutorialCueAvailable && Current == NodleihiPage.Tutorial)
+            {
+                // The cue clock is the authority: the screen and the logged window end together (timeout already written).
+                tutorialPresentation.SyncElapsed(tutorialObserver.TutorialCueSeconds);
+                if (!tutorialObserver.TutorialCueActive) { NextTutorial(); return; }
+                // Every visible player reached the stroke count: move on early. Seats nobody stood in close as skip.
+                if (tutorialObserver.TutorialCueSettled)
+                {
+                    EndTutorialCue(CameraLogFormat.CueSkip);
+                    NextTutorial();
+                }
+                return;
+            }
+            tutorialPresentation.Tick(Time.unscaledDeltaTime);
+        }
 
         // ---------------------------------------------------------------- camera check
         private void EnterCamera()

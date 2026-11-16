@@ -138,7 +138,7 @@ namespace Noddsay.Editor
         }
 
         /// <summary>
-        /// Batch: <c>-executeMethod Noddsay.Editor.RiverBoostSetup.ApplyLanePatternsBatch -boostPatterns BoostArea_01=RYYR;BoostArea_05=YRY</c>.
+        /// Batch: <c>-executeMethod Noddsay.Editor.RiverBoostSetup.ApplyLanePatternsBatch -boostPatterns BoostArea_01=RYYY;BoostArea_05=YRY</c>.
         /// Opens the stage, rebuilds the tile prefabs from the settings asset, sets the named areas' lane directions (name prefix match),
         /// normalises every area (size, spacing and water fit from the settings) and verifies, then saves. Exit code 0 on success.
         /// </summary>

@@ -45,7 +45,7 @@ internal static class Program
     }
     private static int Main()
     {
-        try { RequestTelemetry(); Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); CameraEagleChecks.Run(Check); CameraReplayChecks.Run(Check); CameraShadowChecks.Run(Check); DetectionPickerChecks.Run(Check); SeatOwnerChecks.Run(Check); MoveRulesChecks.Run(Check); }
+        try { RequestTelemetry(); Router(); Requests(); Fake(); ReleaseSeat(); SimulatedGestures(); Outcome(); Crocodile(); DevGestureRouting(); Stuns(); Lightning(); CameraCrocodileChecks.Run(Check); CameraEagleChecks.Run(Check); CameraReplayChecks.Run(Check); CameraShadowChecks.Run(Check); DetectionPickerChecks.Run(Check); SeatOwnerChecks.Run(Check); MoveRulesChecks.Run(Check); CameraTrackingChecks.Run(Check); RowingCueChecks.Run(Check); }
         catch (Exception e) { failures++; Console.WriteLine("FAIL unhandled " + e); }
         Console.WriteLine($"COMPLETE: {checks} checks, {failures} failures");
         return failures == 0 ? 0 : 1;

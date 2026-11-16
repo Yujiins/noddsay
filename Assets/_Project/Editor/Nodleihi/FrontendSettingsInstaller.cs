@@ -167,7 +167,9 @@ namespace Noddsay.Nodleihi.Editor
             var rank = race.Find("Rank1") as RectTransform;
             if (!rank) return;
             rank.anchorMin = rank.anchorMax = rank.pivot = Vector2.one;
-            rank.anchoredPosition = new Vector2(-20, rank.anchoredPosition.y);
+            var launcher = (RectTransform)view.launcher.transform;
+            float inset = view.layoutSettings ? view.layoutSettings.menuInset.x + launcher.rect.width + view.layoutSettings.raceProgressGap : 90;
+            rank.anchoredPosition = new Vector2(-inset, rank.anchoredPosition.y);
             EditorUtility.SetDirty(view);
         }
     }

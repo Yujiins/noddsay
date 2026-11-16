@@ -94,6 +94,14 @@ namespace Noddsay.Motion
             return sb.Length > 0 ? sb.ToString() : "-";
         }
 
+        // 튜토리얼 노 젓기 지시(모션 인식 자동 개선 파이프라인, S15P31A206-284 · 288). 읽는 곳: CameraLogReplay.
+        //   RREQ,자리,방향,창ms    지시 시작(방향 = Forward · Backward 그대로, 창 = 지시 최대 시간)
+        //   RREQEND,자리,방향,끝   지시 끝(끝 = done · timeout · skip · cancel)
+        public const string RowCueKind = "RREQ", RowCueEndKind = "RREQEND";
+        public const string CueDone = "done", CueTimeout = "timeout", CueSkip = "skip", CueCancel = "cancel";
+        public static string RowCue(int slot, RowState direction, int windowMs) => slot + "," + direction + "," + windowMs.ToString(k_Inv);
+        public static string RowCueEnd(int slot, RowState direction, string end) => slot + "," + direction + "," + end;
+
         // NEAR 줄 중 "NEAR," 뒤
         public static string Near(int requestId, int slot, CameraMotionCore.SeatNear n)
         {

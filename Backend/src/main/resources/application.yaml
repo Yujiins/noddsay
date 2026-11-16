@@ -42,11 +42,17 @@ spring:
       allow-coercion-of-scalars: false
 
 app:
+  motion-improve:
+    pc-token: ${MOTION_IMPROVE_PC_TOKEN:}
+    gitlab-project-url: ${MOTION_IMPROVE_GITLAB_PROJECT_URL:https://gitlab.example.com/team/noddsay}
   camera-logs:
     directory: ${CAMERA_LOG_DIRECTORY:./var/camera-logs}
     quota-bytes: ${CAMERA_LOG_QUOTA_BYTES:10737418240}
     min-free-bytes: ${CAMERA_LOG_MIN_FREE_BYTES:5368709120}
     requests-per-minute: ${CAMERA_LOG_REQUESTS_PER_MINUTE:10}
+    concurrent-uploads: ${CAMERA_LOG_CONCURRENT_UPLOADS:4}
+    queued-uploads: ${CAMERA_LOG_QUEUED_UPLOADS:128}
+    admission-wait-ms: ${CAMERA_LOG_ADMISSION_WAIT_MS:10000}
     cleanup-enabled: ${CAMERA_LOG_CLEANUP_ENABLED:true}
   rankings:
     requests-per-minute: ${RANKING_REQUESTS_PER_MINUTE:600}

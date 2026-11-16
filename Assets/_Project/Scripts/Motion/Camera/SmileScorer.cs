@@ -31,7 +31,7 @@ namespace Noddsay.Motion
         public float LastMs { get; private set; } // 마지막 Score(4명) · ScoreNext(1명)에 걸린 시간
         int m_Next;
 
-        public SmileScorer(ModelAsset model) => m_Worker = new Worker(ModelLoader.Load(model), BackendType.GPUCompute);
+        public SmileScorer(ModelAsset model) => m_Worker = new Worker(ModelLoader.Load(model), MotionBackend.Current);
 
         // Resources에서 모델을 찾아 만든다. 모델이 없으면 null(웃음 점수 없이 나머지는 그대로).
         public static SmileScorer TryCreate()

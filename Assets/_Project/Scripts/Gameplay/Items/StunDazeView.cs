@@ -5,8 +5,8 @@ namespace Noddsay.Gameplay
 {
     /// <summary>
     /// Cartoon daze over each rower of a stunned raft: gold stars and small blue birds orbit a white ring above the head bone.
-    /// It presents <see cref="KeyboardRowingBoat.IsDazed"/> (an upright low-log hit, siren and lightning stuns). A wall, bank or rock hit
-    /// only bounces the boat and shows no daze (S15P31A206-255); the escape and crocodile holds are separate states and never show it, and no timer here decides game state. One rig per seat is built once and
+    /// It presents <see cref="KeyboardRowingBoat.IsDazed"/> (siren and lightning stuns). A wall, bank or rock hit (S15P31A206-255)
+    /// and an upright low-log hit (S15P31A206-283) only bounce the boat and show no daze; the escape and crocodile holds are separate states and never show it, and no timer here decides game state. One rig per seat is built once and
     /// toggled, so repeated hits cannot stack effects. Runs after <see cref="RaftRider"/> so the head bone is already posed.
     /// </summary>
     [DisallowMultipleComponent, DefaultExecutionOrder(20)]
