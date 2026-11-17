@@ -11,6 +11,17 @@ namespace Noddsay.Motion
         public static string Selected => PlayerPrefs.GetString(PostureKey, "");
         public static void Select(string name) { PlayerPrefs.SetString(PostureKey, name ?? ""); PlayerPrefs.Save(); }
 
+        // Resolution step each webcam fell back to (CameraResolutionMemory): open at that step next time instead of stalling on a re-open.
+        private static string LevelKey(string device) => "Noddsay.CameraLevel." + device;
+        public static int SavedLevel(string device, int maxLevel) =>
+            CameraResolutionMemory.Parse(PlayerPrefs.GetString(LevelKey(device), ""), System.DateTime.Now, maxLevel);
+        public static void SaveLevel(string device, int level)
+        {
+            if (level <= 0) PlayerPrefs.DeleteKey(LevelKey(device));
+            else PlayerPrefs.SetString(LevelKey(device), CameraResolutionMemory.Format(level, System.DateTime.Now));
+            PlayerPrefs.Save();
+        }
+
         // Galaxy Z Fold: one front camera beside the cover screen, one beside the inner screen. Plain phones have one.
         public static bool Foldable => Application.platform == RuntimePlatform.Android && FrontCount(WebCamTexture.devices) >= 2;
         // The inner screen is close to square (Fold8 landscape 1.32:1); the cover screen and plain phones are longer (≥ 1.58:1).
