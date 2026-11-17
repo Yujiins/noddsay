@@ -54,7 +54,27 @@ namespace Noddsay.Nodleihi
             // Drop the video and pose fallbacks: only the balloon animation plays here, and the camera page's own pose lookups stay unaffected.
             foreach (var video in copy.GetComponentsInChildren<UnityEngine.Video.VideoPlayer>(true)) Destroy(video.gameObject);
             foreach (var pose in copy.GetComponentsInChildren<UI.NodleihiPoseGraphic>(true)) Destroy(pose.gameObject);
-            var group = copy.AddComponent<CanvasGroup>(); group.blocksRaycasts = false; group.interactable = false;
+            var group = copy.AddComponent<CanvasGroup>(); group.blocksRaycasts = true; group.interactable = true;
+            foreach (var graphic in copy.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false; // only the skip button takes input
+            // Skip button (same look as the tutorial's skip), top-right of the card; Space does the same (UpdateRowingCheck).
+            var tutorialSkip = TryFind<Button>(NodleihiPage.Tutorial, "Skip");
+            if (tutorialSkip)
+            {
+                var skip = Instantiate(tutorialSkip.gameObject, rowingCard, false).GetComponent<Button>();
+                skip.name = "RowingSkip";
+                skip.onClick = new Button.ButtonClickedEvent();
+                skip.onClick.AddListener(SkipRowingCheck);
+                foreach (var graphic in skip.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
+                // One clear hit area over the whole button.
+                if (!skip.TryGetComponent<Graphic>(out var hit)) { hit = skip.gameObject.AddComponent<Image>(); hit.color = Color.clear; }
+                hit.raycastTarget = true;
+                var rect = (RectTransform)skip.transform;
+                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1, 1);
+                rect.anchoredPosition = new Vector2(-26, -20);
+                rect.sizeDelta = new Vector2(190, 52);
+                var label = skip.GetComponentInChildren<TMP_Text>(true);
+                if (label) label.text = "스킵 (Space)";
+            }
             rowingCardSteps = new[]
             {
                 rowingCard.Find("TutorialStep0").GetComponent<UI.TutorialRowingSequence>(),

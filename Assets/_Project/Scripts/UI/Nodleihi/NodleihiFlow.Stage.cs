@@ -10,6 +10,7 @@ using Noddsay.Nodleihi.UI;
 using Noddsay.UI.Flow;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Video;
 
@@ -364,6 +365,7 @@ namespace Noddsay.Nodleihi
         private float RowingWindowSeconds => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingWindowSeconds : 30;
         private int RowingStrokes => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingStrokes : 3;
         private bool RowingCheckRunning => rowingCheckStep >= 0 && rowingCheckStep < RowingCheckDone;
+        private bool RowingCheckEnabled => tutorialPresentation && tutorialPresentation.settings && tutorialPresentation.settings.rowingCheckEnabled;
 
         private void UpdateRowingCheck()
         {
@@ -372,6 +374,9 @@ namespace Noddsay.Nodleihi
             if (rowingCheckStep == RowingCheckDone) return;
             if (rowingCheckStep == RowingCheckIdle)
             {
+                // Switched off for now (planning, 2026-11-17): no card, no RREQ log, straight to the countdown. The whole
+                // feature stays in code; turn TutorialPresentation.asset › rowingCheckEnabled back on to bring it back.
+                if (!RowingCheckEnabled) { rowingCheckStep = RowingCheckDone; return; }
                 if (!CameraDocked) return; // wait until the intro has split the screen
                 var source = Stage && !KeyboardInput && DesiredInputMode == MotionInputMode.Camera ? Stage.CameraSource : null;
                 if (!source || !source.BeginRowingCheck()) { rowingCheckStep = RowingCheckDone; return; }
@@ -381,6 +386,8 @@ namespace Noddsay.Nodleihi
             }
             // The camera module went away mid-check (input switched, stage released): it already closed the log as aborted.
             if (!rowingCheckSource || !rowingCheckSource.RowingCheckOpen) { rowingCheckSource = null; rowingCheckStep = RowingCheckDone; return; }
+            var kb = Keyboard.current;
+            if (kb != null && kb.spaceKey.wasPressedThisFrame) { SkipRowingCheck(); return; }
             _ = rowingCheckSource.RowingCueSeconds; // ticks the cue clock so the window ends (timeout) even without camera frames
             if (!rowingCheckSource.RowingCueActive) { NextRowingStep(); return; }
             if (rowingCheckSource.RowingCueSettled)
@@ -393,6 +400,18 @@ namespace Noddsay.Nodleihi
         {
             rowingCheckStep = step;
             rowingCheckSource.BeginRowingCue(step == 1, Mathf.RoundToInt(RowingWindowSeconds * 1000), RowingStrokes);
+        }
+        /// <summary>
+        /// Skip button / Space on the centre card: ends the whole rowing check now (open seats close as skip, which the PC pipeline
+        /// leaves out of training) and goes on to the countdown, so an unrecognised stroke never holds the race.
+        /// </summary>
+        public void SkipRowingCheck()
+        {
+            if (rowingPreviewStep >= 0 && !RowingCheckRunning) { rowingPreviewStep = -1; return; }
+            if (!RowingCheckRunning) return;
+            if (rowingCheckSource) rowingCheckSource.EndRowingCue(CameraLogFormat.CueSkip);
+            CloseRowingCheck(true);
+            rowingCheckStep = RowingCheckDone;
         }
         private void NextRowingStep()
         {
