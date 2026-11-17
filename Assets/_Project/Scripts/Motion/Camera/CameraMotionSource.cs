@@ -55,6 +55,7 @@ namespace Noddsay.Motion
         // 끝까지 못 낮췄다(2026-11-05 4인 경기). 그때 카메라 장면은 게임 장면의 57%, 0.25초 넘는 틈이 있었던 3초 구간은 14%.
         static readonly Vector2Int[] k_Fallback = { new(800, 448), new(640, 360) };
         const float k_MinCameraFps = 15f, k_FpsCheckSeconds = 3f, k_MaxStallSeconds = 0.25f, k_MaxCamShare = 0.8f;
+        const int k_UseSavedLevel = -1; // OpenCamera: 이 웹캠이 전에 내린 해상도 단계로(CameraDevicePreference.SavedLevel)
 
         CameraMotionCore m_Core;
         PoseTracker4 m_Tracker;
@@ -108,7 +109,7 @@ namespace Noddsay.Motion
             if (isActiveAndEnabled && m_Tracker != null)
             {
                 CloseCamera();
-                m_Level = 0;
+                m_Level = k_UseSavedLevel;
                 OpenCamera();
             }
             return true;
@@ -602,7 +603,7 @@ namespace Noddsay.Motion
                 m_Smile = android ? null : SmileScorer.TryCreate();
                 // Android에는 MP4 저장이 없어서(HighlightSaver) 녹화 비용(장면마다 GPU 읽기 + JPG)을 쓰지 않는다.
                 if (m_Smile != null && !android) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
-                m_Level = 0;
+                m_Level = k_UseSavedLevel;
                 OpenCameraWhenAllowed();
             }
             catch (Exception e)
@@ -644,7 +645,11 @@ namespace Noddsay.Motion
             var name = CameraDevicePreference.Resolve(devices, webcamName); // 설정 화면에서 고른 장치 → Inspector webcamName → 첫 번째
             m_Foldable = CameraDevicePreference.Foldable;
             m_Unfolded = CameraDevicePreference.Unfolded;
+            var saved = m_Level == k_UseSavedLevel;
+            if (saved) m_Level = CameraDevicePreference.SavedLevel(name, k_Fallback.Length); // 전에 느려서 내린 단계(CameraResolutionMemory)
             var size = m_Level == 0 ? new Vector2Int(requestWidth, requestHeight) : k_Fallback[m_Level - 1];
+            if (saved && m_Level > 0)
+                UnityEngine.Debug.Log($"CameraMotionSource: {name}은 전에 기본 해상도가 느려서 바로 {size.x}×{size.y}로 열어요(다시 열며 멈추지 않게, {CameraResolutionMemory.RecheckDays}일마다 기본 해상도를 다시 재 봄)");
             if (Application.platform == RuntimePlatform.Android)
                 UnityEngine.Debug.Log($"[camera] open {name} foldable={m_Foldable} unfolded={m_Unfolded} screen={Screen.width}x{Screen.height} devices=" +
                     string.Join(", ", Array.ConvertAll(devices, d => $"{d.name}({(d.isFrontFacing ? "front" : "back")})")));
@@ -671,9 +676,15 @@ namespace Noddsay.Motion
                 return;
             }
             m_SpeedChecked = true;
-            if (fps >= k_MinCameraFps || m_Level >= k_Fallback.Length) return;
-            UnityEngine.Debug.Log($"CameraMotionSource: {m_Cam.deviceName} {m_Cam.width}×{m_Cam.height} {fps:0} fps라 {k_Fallback[m_Level].x}×{k_Fallback[m_Level].y}로 다시 열어요");
+            if (fps >= k_MinCameraFps)
+            {
+                if (m_Level == 0) CameraDevicePreference.SaveLevel(m_Cam.deviceName, 0); // 기본 해상도가 충분히 빠름: 기억한 단계를 지움
+                return;
+            }
+            if (m_Level >= k_Fallback.Length) return;
+            UnityEngine.Debug.Log($"CameraMotionSource: {m_Cam.deviceName} {m_Cam.width}×{m_Cam.height} {fps:0} fps라 {k_Fallback[m_Level].x}×{k_Fallback[m_Level].y}로 다시 열어요(다음부터는 바로 이 해상도로)");
             m_Level++;
+            CameraDevicePreference.SaveLevel(m_Cam.deviceName, m_Level);
             CloseCamera();
             OpenCamera();
         }
@@ -720,7 +731,7 @@ namespace Noddsay.Motion
             {
                 UnityEngine.Debug.Log($"CameraMotionSource: 폴더블 {(m_Unfolded ? "펼침 → 접힘" : "접힘 → 펼침")}, 카메라를 다시 열어요");
                 CloseCamera();
-                m_Level = 0;
+                m_Level = k_UseSavedLevel;
                 OpenCamera();
                 return;
             }
