@@ -18,6 +18,8 @@ namespace Noddsay.Nodleihi.UI
         public GameObject modal;
         public RectTransform raceProgress;
         public TMP_Text cameraName, cameraHint;
+        public Slider volume;
+        public TMP_Text volumeValue;
         public Color selectedColor = new Color(1, .83f, .25f), unselectedColor = new Color(1, .96f, .86f);
         private WebCamDevice[] devices = Array.Empty<WebCamDevice>();
         private int selected;
@@ -25,9 +27,14 @@ namespace Noddsay.Nodleihi.UI
         private bool hudPage;
         private bool racePage;
         private const string SoundKey = "Noddsay.SoundEnabled";
+        // Master volume 0..1 (S15P31A206-292). ON plays at this level, OFF plays nothing; the level is kept while OFF.
+        private const string VolumeKey = "Noddsay.SoundVolume";
+        private float volumeLevel = 1;
         private void Awake()
         {
-            AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) != 0 ? 1 : 0;
+            volumeLevel = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 1));
+            AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) != 0 ? volumeLevel : 0;
+            if (volume) volume.onValueChanged.AddListener(SetVolume);
             launcher.onClick.AddListener(Open);
             close.onClick.AddListener(Close);
             soundOn.onClick.AddListener(EnableSound);
@@ -79,7 +86,7 @@ namespace Noddsay.Nodleihi.UI
             modal.SetActive(true); modal.transform.SetAsLastSibling();
             close.Select();
         }
-        public void Close() { if (modal) modal.SetActive(false); }
+        public void Close() { if (modal) modal.SetActive(false); PlayerPrefs.Save(); }
         private void OpenTutorial()
         {
             if (!tutorial || !tutorial.gameObject.activeInHierarchy) return;
@@ -96,14 +103,27 @@ namespace Noddsay.Nodleihi.UI
         private void DisableSound() => SetSound(false);
         private void SetSound(bool enabled)
         {
-            AudioListener.volume = enabled ? 1 : 0;
+            // ON with the level at 0 would stay silent, so it brings the level back to full.
+            if (enabled && volumeLevel <= 0) { volumeLevel = 1; PlayerPrefs.SetFloat(VolumeKey, volumeLevel); }
+            AudioListener.volume = enabled ? volumeLevel : 0;
             PlayerPrefs.SetInt(SoundKey, enabled ? 1 : 0); PlayerPrefs.Save(); RefreshSound();
+        }
+        // Dragging fires every frame, so prefs are saved when the dialog closes (and by Unity on quit).
+        private void SetVolume(float value)
+        {
+            volumeLevel = Mathf.Round(Mathf.Clamp01(value) * 100) / 100; // whole percents, so "0%" really is silent
+            PlayerPrefs.SetFloat(VolumeKey, volumeLevel);
+            if (volumeLevel > 0) PlayerPrefs.SetInt(SoundKey, 1); // raising the level also turns sound on
+            AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) != 0 ? volumeLevel : 0;
+            RefreshSound();
         }
         private void RefreshSound()
         {
             bool enabled = AudioListener.volume > 0;
             soundOn.interactable = !enabled; soundOff.interactable = enabled;
             TintSound(soundOn, enabled); TintSound(soundOff, !enabled);
+            if (volume) volume.SetValueWithoutNotify(volumeLevel);
+            if (volumeValue) volumeValue.text = Mathf.RoundToInt(volumeLevel * 100) + "%";
         }
         private void TintSound(Button button, bool selectedState)
         {
