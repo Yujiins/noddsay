@@ -8,6 +8,8 @@
 //   · 튜토리얼 노 젓기 지시(RREQ · RREQEND 줄, 모션 인식 자동 개선 파이프라인)가 있으면 지시 구간마다 판정기가 지시한 방향 · 반대 · 안 함 · 못 봄이었던
 //     시간을 잰다(노 젓기 모델 비교의 정답). 경기 노 젓기 지표(RaceForwardSec · RaceBackwardSec · RowFlips)는 지시 구간과 그 뒤 InstructionTailMs를 뺀다.
 // P · J 줄이 없는 예전 로그(S15P31A206-258 전)는 다시 돌릴 수 없다(HasJoints = false).
+// RACE,begin 줄이 있으면 RACE,begin ~ RACE,end 사이만 읽는다: 로컬 사본(Logs/camera/camera-*.csv)은 카메라 모듈이 켜진 때부터 한 파일이라
+// 출발 전(자리 O 확인 요청 · 노 젓기 지시 화면)과 끝난 뒤 장면이 같이 있는데, 서버 사본은 출발부터라 로컬 숫자를 서버와 같게 맞춘다.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -79,6 +81,15 @@ namespace Noddsay.Motion
             var lastDir = new RowState[4];   // 마지막 앞 · 뒤 방향(멈춤은 건너뜀)과 그 방향이 시작된 때
             var lastDirAt = new double[4];
             double frameMs = 0, frameClock = 0, frameAr = 9.0 / 16, firstMs = double.NaN, lastFrameMs = double.NaN;
+            var inRace = text.IndexOf(",RACE,begin", StringComparison.Ordinal) < 0; // RACE 줄이 없으면 전부 경기
+            double spanFirstMs = double.NaN, raceMs = 0;
+            var afterGap = false;
+            void EndSpan()
+            {
+                if (!double.IsNaN(spanFirstMs) && !double.IsNaN(lastFrameMs)) raceMs += lastFrameMs - spanFirstMs;
+                spanFirstMs = double.NaN;
+                afterGap = true;
+            }
             RowInstruction Latest(int slot)
             {
                 for (var k = r.RowInstructions.Count - 1; k >= 0; k--)
@@ -124,7 +135,9 @@ namespace Noddsay.Motion
                 core.Process(frameMs, seats, frameAr, 0);
                 r.Frames++;
                 if (double.IsNaN(firstMs)) firstMs = frameMs;
-                var dt = double.IsNaN(lastFrameMs) ? 0 : Math.Min(frameMs - lastFrameMs, 500) / 1000;
+                if (double.IsNaN(spanFirstMs)) spanFirstMs = frameMs;
+                var dt = double.IsNaN(lastFrameMs) || afterGap ? 0 : Math.Min(frameMs - lastFrameMs, 500) / 1000;
+                afterGap = false;
                 lastFrameMs = frameMs;
                 foreach (var kv in new List<KeyValuePair<int, (Request req, double until)>>(active))
                     if (frameMs > kv.Value.until) active.Remove(kv.Key);
@@ -163,6 +176,14 @@ namespace Noddsay.Motion
                 if (c.Length < 2 || !double.TryParse(c[0], NumberStyles.Float, k_Inv, out var t)) continue;
                 var ms = t * 1000;
                 var kind = c[1];
+                if (kind == "RACE")
+                {
+                    Flush();
+                    if (c.Length > 2 && c[2] == "begin") inRace = true;
+                    else if (c.Length > 2 && c[2] == "end" && inRace) { EndSpan(); inRace = false; }
+                    continue;
+                }
+                if (!inRace) continue;
                 if (kind == "J")
                 {
                     if (open && c.Length > 2 && int.TryParse(c[2], out var js) && js >= 1 && js <= 4)
@@ -242,7 +263,8 @@ namespace Noddsay.Motion
             {
                 now = lastFrameMs;
                 for (var i = 0; i < 4; i++) AddRow(r, i, rowState[i], (now - rowSince[i]) / 1000);
-                r.Seconds = (lastFrameMs - firstMs) / 1000;
+                EndSpan();
+                r.Seconds = raceMs / 1000;
             }
             foreach (var q in r.RowInstructions)
                 if (double.IsNaN(q.EndMs)) q.EndMs = double.IsNaN(lastFrameMs) ? q.AtMs : Math.Min(q.AtMs + q.WindowMs, lastFrameMs);

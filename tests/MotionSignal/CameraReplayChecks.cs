@@ -210,5 +210,27 @@ internal static class CameraReplayChecks
             $"replay: tutorial rowing instructions are read with their direction, end time and end reason ({ti.RowInstructions.Count})");
         check(Math.Abs(f1.Sec - 2.0) < 0.15 && Math.Abs(f1.LostSec - f1.Sec) < 1e-9 && f1.CorrectSec == 0 && ti.RaceForwardSec == 0 && ti.RaceBackwardSec == 0,
             $"replay: an instruction is scored from {CameraLogReplay.InstructionSettleMs / 1000:0.#} s after it starts, an empty seat as not seen ({f1.Sec:0.00}s, lost {f1.LostSec:0.00}s)");
+
+        // local copies hold the camera session (seat O check before RACE,begin, scenes after RACE,end); only the race is read, like the server copy
+        string Local(bool raceLines)
+        {
+            var s = new System.Text.StringBuilder("#meta {\"schema\":1,\"eventId\":\"local\"}\nt,kind\n");
+            for (var ms = 0; ms <= 8000; ms += 100)
+            {
+                var t = (ms / 1000.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+                if (raceLines && ms == 2000) s.Append("2.000,RACE,begin,local,local\n");
+                s.Append(t).Append(",P,0.56250,0.0\n");
+                if (ms == 1000) s.Append("1.000,REQ,1,1,A,CircleO,15000\n");   // seat O check before the race
+                if (ms == 3000) s.Append("3.000,REQ,2,2,A,Eagle,4000\n");      // in the race
+                if (ms == 7000) s.Append("7.000,REQ,3,1,A,CircleO,4000\n");    // after the race
+                if (raceLines && ms == 5900) s.Append("5.950,RACE,end,completed\n");
+            }
+            return s.ToString();
+        }
+        var whole = CameraLogReplay.Run(Local(false), model);
+        var race = CameraLogReplay.Run(Local(true), model);
+        check(whole.Requests.Count == 3 && Math.Abs(whole.Seconds - 8.0) < 1e-6 && race.Requests.Count == 1 && race.Requests[0].Id == 2
+              && race.Frames == 40 && Math.Abs(race.Seconds - 3.9) < 1e-6,
+            $"replay: with RACE lines only RACE,begin..RACE,end is read (requests {race.Requests.Count}/{whole.Requests.Count}, {race.Seconds:0.0}s of {whole.Seconds:0.0}s)");
     }
 }

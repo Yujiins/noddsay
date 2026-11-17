@@ -112,6 +112,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/motion-improve/regis
 - **절전**: 작업은 '절전 중이면 깨워서 실행'(`-WakeToRun`)이고, 도는 동안은 `motion_improve.py`가 절전 · 대기 모드를 막는다(`keep_awake`).
   Windows 전원 설정상 깨우기는 **충전기를 꽂았을 때만** 된다. 2026-11-16에는 PC가 잠든 사이 멈춰 실제 1~2분 작업이 101분 걸렸다 —
   배치 시간이 Unity 안 계산보다 5분 넘게 길면 기록에 '절전 · 대기 모드였던 것 같아요'가 남는다.
+- **최신 대기(Modern Standby) 노트북**은 깨우기 타이머로 잠깐 깨어도 곧바로 다시 대기로 들어가, 작업이 멈췄다가 아침에 PC를 켤 때 이어서 돈다(2026-11-17: 03:30 시작 → 08:58 이어짐).
+  시간 제한은 20시간(멈춰 있던 시간까지 세서 3시간이면 아침에 끊겼다). 정말 새벽에 돌리려면 Windows 설정에서 '전원 연결 시 절전 안 함'으로 둔다.
+- 운영 로그 받기는 Windows 기본 ssh라 **키 파일을 내 계정만 읽을 수 있어야 한다**(`icacls <키> /inheritance:r /grant:r "%USERNAME%:R"`). 아니면 'bad permissions'로 받기를 건너뛴다.
 - MR까지 자동으로 만들려면 `-CreateMr`를 붙이고 `GITLAB_TOKEN` · `jiraKey`를 준비한다. 없으면 MR 미리 보기만 만든다.
 - 운영 로그를 받으려면 사용자 환경 변수 `NODDSAY_SSH_KEY`(키 파일 경로). 없으면 받아 둔 로그로 돈다.
 - **Unity 에디터가 이 프로젝트를 열고 있으면 배치 벤치가 못 돈다**(밤 작업이 멈추고 기록에 남김). 퇴근할 때 에디터를 닫거나, 벤치 전용 worktree를 두고 `config.json`에 `"project": "C:/…/S15P31A206-bench", "updateProject": true`.
