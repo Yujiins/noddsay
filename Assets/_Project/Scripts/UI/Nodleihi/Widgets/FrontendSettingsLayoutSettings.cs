@@ -18,6 +18,8 @@ namespace Noddsay.Nodleihi.UI
         public float buttonGap = 12;
         public float textInset = 8;
         public float soundButtonWidth = 120;
+        public float volumeLabelWidth = 150;
+        public float volumeValueWidth = 72;
         public float cameraArrowWidth = 54;
         public float gameButtonWidth = 176;
         public float tutorialButtonWidth = 240;

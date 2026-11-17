@@ -57,6 +57,17 @@ namespace Noddsay.Nodleihi.Editor
             Reparent(view.soundOn.transform, sound); Fixed(view.soundOn.transform, settings.soundButtonWidth, settings.rowHeight);
             Reparent(view.soundOff.transform, sound); Fixed(view.soundOff.transform, settings.soundButtonWidth, settings.rowHeight);
 
+            // Master volume row under ON/OFF (S15P31A206-292): label, slider, percentage.
+            var volumeRow = Row(board, "VolumeSection", settings);
+            var volumeLabel = Label(board, volumeRow, "VolumeLabel", "소리 크기", soundLabel.GetComponent<TMP_Text>());
+            Fixed(volumeLabel.transform, settings.volumeLabelWidth, settings.rowHeight);
+            if (!view.volume) view.volume = VolumeSlider(volumeRow);
+            SizeVolumeHandle(view.volume);
+            Reparent(view.volume.transform, volumeRow); Flexible(view.volume.transform, settings.rowHeight);
+            view.volumeValue = Label(board, volumeRow, "VolumeValue", "100%", soundLabel.GetComponent<TMP_Text>());
+            view.volumeValue.alignment = TextAlignmentOptions.MidlineRight;
+            Fixed(view.volumeValue.transform, settings.volumeValueWidth, settings.rowHeight);
+
             var camera = Section(board, "CameraSection", settings.cameraSpacing);
             Reparent(cameraLabel, camera); Fixed(cameraLabel, -1, settings.cameraHeadingHeight);
             var devices = Row(camera, "DeviceRow", settings);
@@ -84,7 +95,7 @@ namespace Noddsay.Nodleihi.Editor
             Reparent(view.quit.transform, game); Fixed(view.quit.transform, settings.gameButtonWidth, settings.rowHeight);
             if (!view.home) view.home = NodleihiUi.Button(game, "ReturnHome", "시작화면으로", 0, 0, settings.gameButtonWidth, settings.rowHeight);
             Reparent(view.home.transform, game); Fixed(view.home.transform, settings.gameButtonWidth, settings.rowHeight);
-            header.SetAsLastSibling(); sound.SetAsLastSibling(); camera.SetAsLastSibling(); help.SetAsLastSibling(); game.SetAsLastSibling();
+            header.SetAsLastSibling(); sound.SetAsLastSibling(); volumeRow.SetAsLastSibling(); camera.SetAsLastSibling(); help.SetAsLastSibling(); game.SetAsLastSibling();
             help.gameObject.SetActive(false);
 
             var close = (RectTransform)view.close.transform;
@@ -96,6 +107,51 @@ namespace Noddsay.Nodleihi.Editor
             flow.pages[(int)NodleihiPage.Camera].transform.Find("Back").gameObject.SetActive(false);
             LayoutRebuilder.ForceRebuildLayoutImmediate(board);
             EditorUtility.SetDirty(view);
+        }
+
+        // Standard uGUI slider: track, gold fill and a round handle in the settings palette.
+        private static Slider VolumeSlider(Transform parent)
+        {
+            var root = Node(parent, "VolumeSlider");
+            var track = NodleihiUi.Panel(root, "Track", 0, 0, 0, 0, NodleihiUi.Hex("EBD6AE"), 7);
+            Band(track.rectTransform, 14, 0);
+            var fillArea = Node(root, "Fill Area");
+            Band(fillArea, 14, 0);
+            var fill = NodleihiUi.Panel(fillArea, "Fill", 0, 0, 0, 0, new Color(1, .83f, .25f), 7);
+            var fillRect = fill.rectTransform;
+            fillRect.anchorMin = Vector2.zero; fillRect.anchorMax = new Vector2(1, 1); fillRect.pivot = new Vector2(.5f, .5f);
+            fillRect.offsetMin = fillRect.offsetMax = Vector2.zero;
+            var handleArea = Node(root, "Handle Slide Area");
+            var handle = NodleihiUi.Panel(handleArea, "Handle", 0, 0, 0, 0, Color.white, 16);
+            handle.bottomColor = NodleihiUi.Hex("E1ECEB"); handle.raycastTarget = true;
+            var handleRect = handle.rectTransform;
+            track.raycastTarget = true; // clicking the track jumps the handle there
+            var slider = root.gameObject.AddComponent<Slider>();
+            slider.fillRect = fillRect; slider.handleRect = handleRect; slider.targetGraphic = handle;
+            slider.direction = Slider.Direction.LeftToRight; slider.minValue = 0; slider.maxValue = 1; slider.wholeNumbers = false;
+            slider.SetValueWithoutNotify(1);
+            var colors = slider.colors;
+            colors.highlightedColor = NodleihiUi.Hex("FFF4C2"); colors.pressedColor = NodleihiUi.Hex("F1DEBA"); colors.selectedColor = NodleihiUi.Hex("FFF4C2");
+            slider.colors = colors;
+            return slider;
+        }
+        // Slider owns the handle anchors and stretches them over the slide area's height, so the area itself is a
+        // 32 px band (inset by the handle radius) and the handle only adds width. Applied on every run so re-Apply fixes it.
+        private static void SizeVolumeHandle(Slider slider)
+        {
+            var handle = slider.handleRect;
+            Band((RectTransform)handle.parent, 32, 16);
+            handle.pivot = new Vector2(.5f, .5f);
+            handle.sizeDelta = new Vector2(32, 0);
+            handle.anchoredPosition = Vector2.zero;
+        }
+        // Stretches horizontally (inset on both sides) and centres a band of the given height (0 = full height).
+        private static void Band(RectTransform rect, float height, float inset)
+        {
+            rect.anchorMin = new Vector2(0, height > 0 ? .5f : 0); rect.anchorMax = new Vector2(1, height > 0 ? .5f : 1);
+            rect.pivot = new Vector2(.5f, .5f);
+            rect.offsetMin = new Vector2(inset, height > 0 ? -height / 2 : 0);
+            rect.offsetMax = new Vector2(-inset, height > 0 ? height / 2 : 0);
         }
 
         private static RectTransform Section(Transform parent, string name, float spacing)
