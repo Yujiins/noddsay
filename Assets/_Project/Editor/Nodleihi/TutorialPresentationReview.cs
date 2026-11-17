@@ -118,8 +118,8 @@ namespace Noddsay.Nodleihi.Editor
                         AppBootstrap.Instance.InputMode = MotionInputMode.Keyboard;
                         view = flow.tutorialPresentation;
                         CheckRowingTrace();
-                        Assert(view.settings.rowingWindowSeconds == 8 && view.settings.rowingStrokes == 3,
-                            "camera-check rowing cue defaults: 8 second window, 3 strokes per seat (pending planning review)");
+                        Assert(view.settings.rowingWindowSeconds == 30 && view.settings.rowingStrokes == 3,
+                            "camera-check rowing cue: moves on by count (3 strokes per seat), 30 second safety cap only");
                         Assert(view && view.settings && view.previous && view.next && view.skip && view.progress, "serialized presentation references are connected");
                         var forward = flow.Find<TutorialRowingSequence>(NodleihiPage.Tutorial, "TutorialStep0");
                         Assert(view.settings.secondsPerStep == forward.Duration && forward.Duration == 6,

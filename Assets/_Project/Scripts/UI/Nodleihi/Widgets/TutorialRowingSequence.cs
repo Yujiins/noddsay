@@ -14,18 +14,26 @@ namespace Noddsay.Nodleihi.UI
         private int shownStroke = -1;
         public float Duration => StrokesPerDirection * stroke.Duration;
 
-        public void Sample(float elapsed)
+        /// <summary>
+        /// Shows the demo at this time and returns true once all three strokes have been shown. The demo never starts a
+        /// fourth stroke: after the third it holds the rest pose at "3 / 3" (the camera check waits for the players' own count).
+        /// </summary>
+        public bool Sample(float elapsed)
         {
             int frames = stroke.frameCount;
             int total = StrokesPerDirection * frames;
             int tick = Mathf.Max(0, Mathf.FloorToInt(elapsed * stroke.framesPerSecond));
-            tick = elapsed < Duration ? Mathf.Min(tick, total - 1) : tick % total; // a longer camera cue window repeats the demo
+            bool finished = tick >= total;
+            tick = Mathf.Min(tick, total - 1);
             int repetition = tick / frames;
-            int frame = tick % frames;
+            int frame = finished ? 0 : tick % frames;
             player.ShowFrame(stroke, backward ? (frames - frame) % frames : frame);
-            if (repetition == shownStroke) return;
-            shownStroke = repetition;
-            count.text = (repetition + 1) + " / " + StrokesPerDirection;
+            if (repetition != shownStroke)
+            {
+                shownStroke = repetition;
+                count.text = (repetition + 1) + " / " + StrokesPerDirection;
+            }
+            return finished;
         }
 
         private void OnDisable() => shownStroke = -1;
