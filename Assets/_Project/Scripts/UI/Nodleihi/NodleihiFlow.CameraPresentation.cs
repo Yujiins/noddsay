@@ -27,13 +27,19 @@ namespace Noddsay.Nodleihi
 
         private void UpdateCameraDock()
         {
-            if (raceIntro) raceIntro.Tick(CameraCheckReady, Time.unscaledDeltaTime);
+            if (raceIntro) raceIntro.Tick(PreparationReady, Time.unscaledDeltaTime);
             CameraDocked = raceIntro && raceIntro.IsReady;
             SetCameraDockLayout(raceIntro ? raceIntro.DockProgress : 0);
             if (!CameraCheckReady)
             {
                 Set(NodleihiPage.Camera, "Header/Heading", "머리 위로 큰 원을 그려주세요");
                 Set(NodleihiPage.Camera, "Instruction/Hint", "손·팔꿈치·어깨가 화면 안에 들어오게 해주세요");
+                return;
+            }
+            if (RowingCheckRunning)
+            {
+                Set(NodleihiPage.Camera, "Header/Heading", (rowingCheckStep == 1 ? "뒤로 " : "앞으로 ") + RowingStrokes + "번 저어 보세요");
+                Set(NodleihiPage.Camera, "Instruction/Hint", RowingCheckHint());
                 return;
             }
             Set(NodleihiPage.Camera, "Header/Heading", "모두 확인 완료!");
