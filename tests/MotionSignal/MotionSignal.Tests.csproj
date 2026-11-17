@@ -42,6 +42,8 @@
     <Compile Include="MoveRulesChecks.cs" />
     <Compile Include="CameraTrackingChecks.cs" />
     <Compile Include="RowingCueChecks.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraResolutionMemory.cs" />
+    <Compile Include="CameraResolutionChecks.cs" />
     <Compile Include="Program.cs" />
     <None Include="../../Assets/_Project/Models/Motion/rowing-model.json" Link="rowing-model.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

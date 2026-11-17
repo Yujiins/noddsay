@@ -87,12 +87,6 @@ namespace Noddsay.Nodleihi.Editor
                 settings = ScriptableObject.CreateInstance<TutorialPresentationSettings>();
                 AssetDatabase.CreateAsset(settings, SettingsPath);
             }
-            const string models = "Assets/_Project/Models/Motion/";
-            settings.poseDetector = AssetDatabase.LoadAssetAtPath<Unity.InferenceEngine.ModelAsset>(models + "pose_detection.onnx");
-            settings.poseLandmarker = AssetDatabase.LoadAssetAtPath<Unity.InferenceEngine.ModelAsset>(models + "pose_landmarks_detector_full.onnx");
-            settings.anchorsCsv = AssetDatabase.LoadAssetAtPath<TextAsset>(models + "anchors.csv");
-            settings.rowingModel = AssetDatabase.LoadAssetAtPath<TextAsset>(models + "rowing-model.json");
-            EditorUtility.SetDirty(settings);
             var root = page.transform;
             var sample = root.GetComponentInChildren<TMP_Text>(true);
             NodleihiUi.Font = sample.font; NodleihiUi.Heading = sample.font;

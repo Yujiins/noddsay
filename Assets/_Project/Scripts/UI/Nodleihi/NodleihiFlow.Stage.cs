@@ -251,18 +251,7 @@ namespace Noddsay.Nodleihi
         }
 
         // ---------------------------------------------------------------- tutorial
-        // Camera input only: the observer records joints and the rowing cue (RREQ · RREQEND per seat) for the motion
-        // auto-improve pipeline (S15P31A206-284 · 288). completed = the tutorial was finished toward the camera check.
-        private CameraMotionSource tutorialObserver;
-        private void CloseTutorialObserver(bool completed = false)
-        {
-            if (!tutorialObserver) return;
-            tutorialObserver.TutorialCompleted = completed;
-            tutorialObserver.gameObject.SetActive(false); // Ends the cue and releases the camera before the stage opens it.
-            Destroy(tutorialObserver.gameObject);
-            tutorialObserver = null;
-        }
-
+        // Demo only: no camera here. The rowing cue log (RREQ · RREQEND) is recorded on the camera-check page (see rowing check).
         private void EnterTutorial()
         {
             Array.Clear(ready, 0, ready.Length); CancelPageRequests();
@@ -278,19 +267,9 @@ namespace Noddsay.Nodleihi
             var rowing = TryFind<TutorialRowingSequence>(NodleihiPage.Tutorial, "TutorialStep" + s);
             if (rowing)
             {
-                float window = 0;
-                if (DesiredInputMode == MotionInputMode.Camera)
-                {
-                    var config = tutorialPresentation.settings;
-                    if (!tutorialObserver) tutorialObserver = CameraMotionSource.CreateTutorialObserver(transform,
-                        config.poseDetector, config.poseLandmarker, config.anchorsCsv, config.rowingModel);
-                    window = config.rowingWindowSeconds;
-                    tutorialObserver.BeginTutorialCue(rowing.backward, Mathf.RoundToInt(window * 1000), config.rowingStrokes);
-                }
-                tutorialPresentation.ShowStep(s, rowing, window);
+                tutorialPresentation.ShowStep(s, rowing);
                 return;
             }
-            CloseTutorialObserver(true);
             var demo = Find<UI.NodleihiPoseGraphic>(NodleihiPage.Tutorial, "DemoPose" + s);
             var player = Find<VideoPlayer>(NodleihiPage.Tutorial, "Video" + s);
             bool animated = demo.transform.parent.GetComponentInChildren<TutorialMotionGuidePlayer>(true);
@@ -315,50 +294,29 @@ namespace Noddsay.Nodleihi
             }
             if (videoTexture) { videoTexture.Release(); Destroy(videoTexture); videoTexture = null; }
         }
-        // Rowing cue end reasons: the step clock ran out → timeout, next/skip buttons → skip, previous → cancel
-        // (leaving the page closes an open cue with cancel). Every RREQ gets exactly one RREQEND.
-        private void EndTutorialCue(string reason) { if (tutorialObserver) tutorialObserver.EndTutorialCue(reason); }
         public void PreviousTutorial()
         {
             if (Current != NodleihiPage.Tutorial || Session.tutorialStep <= 0) return;
-            EndTutorialCue(CameraLogFormat.CueCancel);
             Session.tutorialStep--; EnterTutorial();
         }
         public void NextTutorial()
         {
             if (Current != NodleihiPage.Tutorial) return;
-            EndTutorialCue(tutorialPresentation.TimedOut ? CameraLogFormat.CueTimeout : CameraLogFormat.CueSkip);
             if (Session.tutorialStep >= MotionNames.Length - 1) SkipTutorial();
             else { Session.tutorialStep++; EnterTutorial(); }
         }
         public void SkipTutorial()
         {
-            if (Current != NodleihiPage.Tutorial) return;
-            EndTutorialCue(CameraLogFormat.CueSkip);
-            Navigate(NodleihiPage.Camera);
+            if (Current == NodleihiPage.Tutorial) Navigate(NodleihiPage.Camera);
         }
-        private void UpdateTutorial()
-        {
-            if (tutorialObserver && tutorialObserver.TutorialCueAvailable && Current == NodleihiPage.Tutorial)
-            {
-                // The cue clock is the authority: the screen and the logged window end together (timeout already written).
-                tutorialPresentation.SyncElapsed(tutorialObserver.TutorialCueSeconds);
-                if (!tutorialObserver.TutorialCueActive) { NextTutorial(); return; }
-                // Every visible player reached the stroke count: move on early. Seats nobody stood in close as skip.
-                if (tutorialObserver.TutorialCueSettled)
-                {
-                    EndTutorialCue(CameraLogFormat.CueSkip);
-                    NextTutorial();
-                }
-                return;
-            }
-            tutorialPresentation.Tick(Time.unscaledDeltaTime);
-        }
+        private void UpdateTutorial() => tutorialPresentation.Tick(Time.unscaledDeltaTime);
 
         // ---------------------------------------------------------------- camera check
         private void EnterCamera()
         {
             autoStartAttempted = false; CameraDocked = false; SetCameraDockLayout(0);
+            rowingCheckStep = RowingCheckIdle; rowingPreviewStep = -1;
+            if (rowingCard) rowingCard.gameObject.SetActive(false);
             Array.Clear(ready, 0, 4); CancelPageRequests();
             Set(NodleihiPage.Camera, "Countdown", ""); RefreshReady();
             foreach (var pose in pages[(int)NodleihiPage.Camera].GetComponentsInChildren<UI.NodleihiPoseGraphic>(true)) { pose.motion = 4; pose.animate = true; pose.SetVerticesDirty(); }
@@ -387,7 +345,82 @@ namespace Noddsay.Nodleihi
         // Live tracking still gates gameplay input in the router, but never revokes a completed check.
         // EnterCamera and input-source changes clear ready[] before requesting a new verification.
         private bool CameraCheckReady => Current == NodleihiPage.Camera && stageReady && Race != null && ready.All(v => v);
-        private bool CanStartRace => CameraCheckReady && CameraDocked && raceIntro && raceIntro.IsReady;
+        private bool CanStartRace => PreparationReady && CameraDocked && raceIntro && raceIntro.IsReady;
+        /// <summary>Circle check done, then the camera rowing check (forward → backward) done or not needed. The countdown waits for this.</summary>
+        private bool PreparationReady => CameraCheckReady && rowingCheckStep == RowingCheckDone && rowingPreviewStep < 0; // a development preview holds the countdown
+
+        // ---------------------------------------------------------------- rowing check (S15P31A206-284 · 288)
+        // After every player confirmed with the circle and the intro split the screen (CameraDocked), the centre card
+        // (NodleihiFlow.RowingCheckCard) shows the tutorial's "row forward 3 times" then "row backward 3 times" demo for the players to
+        // follow, and the open stage camera logs RREQ · RREQEND per seat with the P · J rows in between (CameraMotionSource.BeginRowingCheck,
+        // separate "Tutorial" upload). The countdown starts only after the check.
+        // The race is still holding (strokes disabled), so rowing here never moves the boats. Keyboard input or no camera: skipped.
+        // Moves on by count, not time: as soon as every visible player has rowed 3 times (seats nobody stands in close as skip).
+        // rowingWindowSeconds (30 s) is only a hidden safety cap so an unrecognised stroke never blocks the race → timeout.
+        // Leaving the page → cancel.
+        private const int RowingCheckIdle = -1, RowingCheckDone = 2;
+        private int rowingCheckStep = RowingCheckIdle; // 0 forward, 1 backward
+        private CameraMotionSource rowingCheckSource;
+        private float RowingWindowSeconds => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingWindowSeconds : 30;
+        private int RowingStrokes => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingStrokes : 3;
+        private bool RowingCheckRunning => rowingCheckStep >= 0 && rowingCheckStep < RowingCheckDone;
+
+        private void UpdateRowingCheck()
+        {
+            // ready[] is cleared on re-entry and input changes: the next circle check asks for a fresh rowing check.
+            if (!CameraCheckReady) { CloseRowingCheck(false); return; }
+            if (rowingCheckStep == RowingCheckDone) return;
+            if (rowingCheckStep == RowingCheckIdle)
+            {
+                if (!CameraDocked) return; // wait until the intro has split the screen
+                var source = Stage && !KeyboardInput && DesiredInputMode == MotionInputMode.Camera ? Stage.CameraSource : null;
+                if (!source || !source.BeginRowingCheck()) { rowingCheckStep = RowingCheckDone; return; }
+                rowingCheckSource = source;
+                BeginRowingStep(0);
+                return;
+            }
+            // The camera module went away mid-check (input switched, stage released): it already closed the log as aborted.
+            if (!rowingCheckSource || !rowingCheckSource.RowingCheckOpen) { rowingCheckSource = null; rowingCheckStep = RowingCheckDone; return; }
+            _ = rowingCheckSource.RowingCueSeconds; // ticks the cue clock so the window ends (timeout) even without camera frames
+            if (!rowingCheckSource.RowingCueActive) { NextRowingStep(); return; }
+            if (rowingCheckSource.RowingCueSettled)
+            {
+                rowingCheckSource.EndRowingCue(CameraLogFormat.CueSkip);
+                NextRowingStep();
+            }
+        }
+        private void BeginRowingStep(int step)
+        {
+            rowingCheckStep = step;
+            rowingCheckSource.BeginRowingCue(step == 1, Mathf.RoundToInt(RowingWindowSeconds * 1000), RowingStrokes);
+        }
+        private void NextRowingStep()
+        {
+            if (rowingCheckStep == 0) { BeginRowingStep(1); return; }
+            CloseRowingCheck(true);
+            rowingCheckStep = RowingCheckDone;
+        }
+        /// <summary>completed: the check finished toward the race; false: the page or the circle check went away (open cue → cancel).</summary>
+        private void CloseRowingCheck(bool completed)
+        {
+            if (rowingCheckSource) rowingCheckSource.FinishRowingCheck(completed);
+            rowingCheckSource = null;
+            if (!completed) rowingCheckStep = RowingCheckIdle;
+        }
+        /// <summary>Per seat: strokes as dots (1P ●●○ = 2 of 3), "완료" once the seat is done, "안 보임" while the camera does not see the player.</summary>
+        private string RowingSeatLine(Func<int, int> count, Func<int, bool> done, Func<int, bool> recognized)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int slot = 1; slot <= 4; slot++)
+            {
+                if (slot == 3) sb.Append("    |    "); else if (slot > 1) sb.Append("   ");
+                int n = Mathf.Clamp(count(slot), 0, RowingStrokes);
+                sb.Append(slot).Append("P ").Append('●', n).Append('○', RowingStrokes - n);
+                if (done(slot)) sb.Append(" 완료");
+                else if (!recognized(slot)) sb.Append(" 안 보임");
+            }
+            return sb.ToString();
+        }
         private void BeginCameraIntro()
         {
             if (!Stage || !raceIntroSettings || !cameraUiSettings || cameraUiSettings.dockedPositions == null
@@ -398,8 +431,10 @@ namespace Noddsay.Nodleihi
         }
         private void UpdateCameraCheck()
         {
+            UpdateRowingCheck();
             UpdateCameraDock();
-            if (!CameraCheckReady)
+            UpdateRowingCheckCard();
+            if (!PreparationReady)
             {
                 CancelCountdown(); autoStartAttempted = false;
             }

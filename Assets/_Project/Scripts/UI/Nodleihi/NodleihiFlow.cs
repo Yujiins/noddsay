@@ -234,8 +234,9 @@ namespace Noddsay.Nodleihi
             if (raceIntro) raceIntro.Release();
             pageVersion++; NewPageToken();
             CancelPageRequests();
-            if (Current == NodleihiPage.Tutorial) { CloseTutorialObserver(target == NodleihiPage.Camera); StopTutorialVideo(); }
-            // Leaving match preparation without a race: tutorial rowing logs go up with raceEventId null.
+            if (Current == NodleihiPage.Tutorial) StopTutorialVideo();
+            if (Current == NodleihiPage.Camera) CloseRowingCheck(target == NodleihiPage.Race); // left mid-check: open cue → cancel, log aborted
+            // Leaving match preparation without a race: rowing check logs go up with raceEventId null.
             if (target != NodleihiPage.Tutorial && target != NodleihiPage.Camera && target != NodleihiPage.Race && target != NodleihiPage.Result)
                 CameraMotionSource.LinkTutorialLogs(null);
             if (Current == NodleihiPage.Result && target != Current) ClearPhotos();
@@ -462,7 +463,7 @@ namespace Noddsay.Nodleihi
         }
         private void OnDisable()
         {
-            CloseTutorialObserver();
+            CloseRowingCheck(false);
             CancelCharacterMapTransition();
             ClearTeamMemories();
             CancelCountdown();

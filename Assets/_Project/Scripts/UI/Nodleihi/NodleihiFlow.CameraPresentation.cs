@@ -72,10 +72,12 @@ namespace Noddsay.Nodleihi
                 count.outlineColor = cameraUiSettings.countdownOutlineColor; count.outlineWidth = cameraUiSettings.countdownOutlineWidth;
             }
             // Show the completed, team-coloured full frame briefly, then hide it during the existing intro.
-            // The race page reveals its own fixed corner previews when play begins; no moving/resizing video.
+            // Once the intro has split the screen, the team cameras return in the same bottom corners the race page uses,
+            // so the players see themselves during the rowing check and the countdown (no moving/resizing video).
             float aspect = PreviewAspect;
             completedPreviewTime = recognizing ? 0 : completedPreviewTime + Time.unscaledDeltaTime;
             bool showPreview = recognizing || completedPreviewTime < cameraUiSettings.completedPreviewHold;
+            bool corner = raceIntro && raceIntro.IsReady;
             foreach (var group in cameraCheckChrome)
             {
                 bool visible = group.name == "CheckPractice" ? recognizing : showPreview;
@@ -84,8 +86,8 @@ namespace Noddsay.Nodleihi
             for (int team = 0; team < 2; team++)
             {
                 var panel = Find<RectTransform>(NodleihiPage.Camera, "TeamCamera" + team);
-                UI.CameraPreviewLayout.Place(panel, page.rect.size, cameraUiSettings, aspect, team, false);
-                if (panel.TryGetComponent<CanvasGroup>(out var panelGroup)) panelGroup.alpha = showPreview ? 1 : 0;
+                UI.CameraPreviewLayout.Place(panel, page.rect.size, cameraUiSettings, aspect, team, corner);
+                if (panel.TryGetComponent<CanvasGroup>(out var panelGroup)) panelGroup.alpha = showPreview || corner ? 1 : 0;
                 var border = panel.Find("Team border");
                 if (border && border.TryGetComponent<CanvasGroup>(out var borderGroup)) borderGroup.alpha = recognizing ? 0 : 1;
                 for (int side = 0; side < 2; side++)
@@ -93,7 +95,7 @@ namespace Noddsay.Nodleihi
                     int player = team * 2 + side;
                     var badge = Find<RectTransform>(NodleihiPage.Camera, "Ready" + player);
                     var group = badge.GetComponent<CanvasGroup>();
-                    if (group) { group.alpha = showPreview ? 1 : 0; group.blocksRaycasts = false; }
+                    if (group) { group.alpha = showPreview && !corner ? 1 : 0; group.blocksRaycasts = false; }
                     var token = badge.Find("Token");
                     if (token) token.gameObject.SetActive(ready[player]);
                     float x = side == 0 ? .25f : .75f;
@@ -150,8 +152,9 @@ namespace Noddsay.Nodleihi
             Texture source = stageReady && feed != null ? feed.Current : null;
             bool live = source != null && router != null;
             raw.gameObject.SetActive(live); raw.texture = live ? source : null;
+            // No stick-figure placeholder while the webcam is not live yet: the card stays an empty dark panel until video arrives.
             foreach (var pose in raw.transform.parent.GetComponentsInChildren<UI.NodleihiPoseGraphic>(true))
-                pose.gameObject.SetActive(!live);
+                pose.gameObject.SetActive(false);
             if (!dividerCache.TryGetValue(raw, out var divider))
                 dividerCache[raw] = divider = raw.transform.parent.GetComponentInChildren<UI.CameraPlayerDivider>(true);
             if (divider)
