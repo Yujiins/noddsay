@@ -138,6 +138,13 @@ namespace Noddsay.Motion
             return path;
         }
 
+        // 사본(경기용 · 지시 기록 파일)에만 쓰고 개발용 파일에는 안 쓴다: 노 젓기 지시 줄(RREQ · RREQEND · TUTORIAL)은
+        // 따로 남기는 지시 기록(Logs/camera/camera-tutorial-*.csv)에만 있게 — 개발용 camera-*.csv와 겹쳐 두 번 세지 않게
+        public void CopyEvent(string kind, string rest)
+        {
+            if (m_Race != null) m_Race.WriteLine(F3(Seconds - m_RaceStart) + "," + kind + "," + rest);
+        }
+
         public void Event(string kind, string rest)
         {
             var now = Seconds;
