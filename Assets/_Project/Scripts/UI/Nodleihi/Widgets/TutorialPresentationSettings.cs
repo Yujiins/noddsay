@@ -10,6 +10,8 @@ namespace Noddsay.Nodleihi.UI
         public Vector2Int videoResolution = new Vector2Int(1280, 720);
 
         [Header("Rowing check (camera-check page, after the circle)")]
+        [Tooltip("출발 준비 화면에서 화면 분할 뒤 \"앞으로 3번 · 뒤로 3번\" 노 젓기 지시(가운데 카드 · RREQ 로그)를 할지. 2026-11-17 기획 결정으로 꺼 둠 — 코드는 그대로이며 이 값만 켜면 다시 동작한다(S15P31A206-284)")]
+        public bool rowingCheckEnabled = false;
         [Tooltip("출발 준비 화면의 노 젓기 지시는 횟수로 넘어간다(보이는 플레이어가 모두 횟수를 채우면 바로 다음). 이 값은 끝까지 인식이 안 될 때 멈추지 않게 하는 안전 상한(초)일 뿐이며 화면에 시간으로 보이지 않는다(S15P31A206-284)")]
         [Range(10, 120)] public float rowingWindowSeconds = 30;
         [Tooltip("앞으로 · 뒤로 각각 자리마다 채우면 그 자리 지시가 끝나는 노 젓기 횟수. 기본 3번")]
