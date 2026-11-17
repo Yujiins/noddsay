@@ -315,7 +315,8 @@ namespace Noddsay.Nodleihi
         private void EnterCamera()
         {
             autoStartAttempted = false; CameraDocked = false; SetCameraDockLayout(0);
-            rowingCheckStep = RowingCheckIdle;
+            rowingCheckStep = RowingCheckIdle; rowingPreviewStep = -1;
+            if (rowingCard) rowingCard.gameObject.SetActive(false);
             Array.Clear(ready, 0, 4); CancelPageRequests();
             Set(NodleihiPage.Camera, "Countdown", ""); RefreshReady();
             foreach (var pose in pages[(int)NodleihiPage.Camera].GetComponentsInChildren<UI.NodleihiPoseGraphic>(true)) { pose.motion = 4; pose.animate = true; pose.SetVerticesDirty(); }
@@ -345,18 +346,22 @@ namespace Noddsay.Nodleihi
         // EnterCamera and input-source changes clear ready[] before requesting a new verification.
         private bool CameraCheckReady => Current == NodleihiPage.Camera && stageReady && Race != null && ready.All(v => v);
         private bool CanStartRace => PreparationReady && CameraDocked && raceIntro && raceIntro.IsReady;
-        /// <summary>Circle check done, then the camera rowing check (forward → backward) done or not needed. The dock and countdown wait for this.</summary>
-        private bool PreparationReady => CameraCheckReady && rowingCheckStep == RowingCheckDone;
+        /// <summary>Circle check done, then the camera rowing check (forward → backward) done or not needed. The countdown waits for this.</summary>
+        private bool PreparationReady => CameraCheckReady && rowingCheckStep == RowingCheckDone && rowingPreviewStep < 0; // a development preview holds the countdown
 
         // ---------------------------------------------------------------- rowing check (S15P31A206-284 · 288)
-        // After every player confirmed with the circle, the open stage camera asks "row forward 3 times" then "row backward 3 times"
-        // and logs RREQ · RREQEND per seat with the P · J rows in between (CameraMotionSource.BeginRowingCheck, separate "Tutorial" upload).
+        // After every player confirmed with the circle and the intro split the screen (CameraDocked), the centre card
+        // (NodleihiFlow.RowingCheckCard) shows the tutorial's "row forward 3 times" then "row backward 3 times" demo for the players to
+        // follow, and the open stage camera logs RREQ · RREQEND per seat with the P · J rows in between (CameraMotionSource.BeginRowingCheck,
+        // separate "Tutorial" upload). The countdown starts only after the check.
         // The race is still holding (strokes disabled), so rowing here never moves the boats. Keyboard input or no camera: skipped.
-        // End reasons: every visible seat reached the count → remaining seats skip; the window ran out → timeout; leaving the page → cancel.
+        // Moves on by count, not time: as soon as every visible player has rowed 3 times (seats nobody stands in close as skip).
+        // rowingWindowSeconds (30 s) is only a hidden safety cap so an unrecognised stroke never blocks the race → timeout.
+        // Leaving the page → cancel.
         private const int RowingCheckIdle = -1, RowingCheckDone = 2;
         private int rowingCheckStep = RowingCheckIdle; // 0 forward, 1 backward
         private CameraMotionSource rowingCheckSource;
-        private float RowingWindowSeconds => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingWindowSeconds : 8;
+        private float RowingWindowSeconds => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingWindowSeconds : 30;
         private int RowingStrokes => tutorialPresentation && tutorialPresentation.settings ? tutorialPresentation.settings.rowingStrokes : 3;
         private bool RowingCheckRunning => rowingCheckStep >= 0 && rowingCheckStep < RowingCheckDone;
 
@@ -367,6 +372,7 @@ namespace Noddsay.Nodleihi
             if (rowingCheckStep == RowingCheckDone) return;
             if (rowingCheckStep == RowingCheckIdle)
             {
+                if (!CameraDocked) return; // wait until the intro has split the screen
                 var source = Stage && !KeyboardInput && DesiredInputMode == MotionInputMode.Camera ? Stage.CameraSource : null;
                 if (!source || !source.BeginRowingCheck()) { rowingCheckStep = RowingCheckDone; return; }
                 rowingCheckSource = source;
@@ -401,23 +407,19 @@ namespace Noddsay.Nodleihi
             rowingCheckSource = null;
             if (!completed) rowingCheckStep = RowingCheckIdle;
         }
-        private string RowingCheckHint()
+        /// <summary>Per seat: strokes as dots (1P ●●○ = 2 of 3), "완료" once the seat is done, "안 보임" while the camera does not see the player.</summary>
+        private string RowingSeatLine(Func<int, int> count, Func<int, bool> done, Func<int, bool> recognized)
         {
-            var source = rowingCheckSource;
-            if (!source) return "";
-            int remaining = Mathf.Max(0, Mathf.CeilToInt(RowingWindowSeconds - source.RowingCueSeconds));
-            // Per seat: strokes as dots (1P ●●○ = 2 of 3), "완료" once the seat is done, "안 보임" while the camera does not recognize the player.
-            var router = Router;
             var sb = new System.Text.StringBuilder();
-            for (int p = 0; p < 4; p++)
+            for (int slot = 1; slot <= 4; slot++)
             {
-                if (p == 2) sb.Append("   |   "); else if (p > 0) sb.Append("   ");
-                int count = Mathf.Min(source.RowingCueCount(p + 1), RowingStrokes);
-                sb.Append(p + 1).Append("P ").Append('●', count).Append('○', RowingStrokes - count);
-                if (source.RowingCueDone(p + 1)) sb.Append(" 완료");
-                else if (router != null && !router.IsRecognized(router.Player(p))) sb.Append(" 안 보임");
+                if (slot == 3) sb.Append("    |    "); else if (slot > 1) sb.Append("   ");
+                int n = Mathf.Clamp(count(slot), 0, RowingStrokes);
+                sb.Append(slot).Append("P ").Append('●', n).Append('○', RowingStrokes - n);
+                if (done(slot)) sb.Append(" 완료");
+                else if (!recognized(slot)) sb.Append(" 안 보임");
             }
-            return sb.Append("\n남은 시간 ").Append(remaining).Append("초").ToString();
+            return sb.ToString();
         }
         private void BeginCameraIntro()
         {
@@ -431,6 +433,7 @@ namespace Noddsay.Nodleihi
         {
             UpdateRowingCheck();
             UpdateCameraDock();
+            UpdateRowingCheckCard();
             if (!PreparationReady)
             {
                 CancelCountdown(); autoStartAttempted = false;
