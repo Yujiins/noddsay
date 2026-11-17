@@ -152,8 +152,9 @@ namespace Noddsay.Nodleihi
             Texture source = stageReady && feed != null ? feed.Current : null;
             bool live = source != null && router != null;
             raw.gameObject.SetActive(live); raw.texture = live ? source : null;
+            // No stick-figure placeholder while the webcam is not live yet: the card stays an empty dark panel until video arrives.
             foreach (var pose in raw.transform.parent.GetComponentsInChildren<UI.NodleihiPoseGraphic>(true))
-                pose.gameObject.SetActive(!live);
+                pose.gameObject.SetActive(false);
             if (!dividerCache.TryGetValue(raw, out var divider))
                 dividerCache[raw] = divider = raw.transform.parent.GetComponentInChildren<UI.CameraPlayerDivider>(true);
             if (divider)
