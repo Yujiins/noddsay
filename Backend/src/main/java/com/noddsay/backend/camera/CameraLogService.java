@@ -117,6 +117,30 @@ public class CameraLogService {
         }, null);
     }
 
+    /** Developer authorization belongs to the web controller; never keep a DB transaction during file I/O. */
+    public byte[] download(UUID user, UUID event) {
+        CameraStorageAdmission.outsideTransaction();
+        downloadableKey(user, event);
+        try (var permit = admit()) {
+            return storage.withEventLock(user, event, true, () -> {
+                String key = downloadableKey(user, event);
+                byte[] bytes = storage.readOriginal(key);
+                downloadableKey(user, event); // Do not deliver a log that expired while reading.
+                return bytes;
+            }, null);
+        }
+    }
+    private String downloadableKey(UUID user, UUID event) {
+        var rows = g.db.queryForList("SELECT log_key,raw_expires_at FROM noddsay.camera_log_summaries WHERE user_id=? AND event_id=? AND map_id <> 'Tutorial'", user, event);
+        if (rows.isEmpty()) throw error(404, "CAMERA_LOG_NOT_FOUND");
+        var row = rows.getFirst();
+        String key = (String) row.get("log_key");
+        if (expired(row) || key == null || key.isBlank()) throw error(410, "CAMERA_LOG_EXPIRED");
+        // Stored keys must still belong to the exact requested owner and event.
+        if (!key.startsWith(user + "/" + event + "/")) throw error(503, "CAMERA_STORAGE_UNAVAILABLE");
+        return key;
+    }
+
     private Receipt reserve(Principal p, UUID eventId, String summarySha, String rawSha, int bytes) {
         return g.write(p, () -> {
             lockStorage();

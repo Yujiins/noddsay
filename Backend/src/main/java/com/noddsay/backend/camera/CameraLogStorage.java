@@ -100,6 +100,23 @@ public class CameraLogStorage {
         finally { if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignored) { } }
     }
 
+    /** Read at most the upload limit, under the same event lock used by cleanup. */
+    public byte[] readOriginal(String key) {
+        CameraStorageAdmission.outsideTransaction();
+        Path path = resolve(key);
+        rejectSymlinksForRead(path);
+        try (var in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = in.readNBytes(MAX_BYTES + 1);
+            if (bytes.length == 0 || bytes.length > MAX_BYTES) throw error(503, "CAMERA_STORAGE_UNAVAILABLE");
+            return bytes;
+        } catch (NoSuchFileException e) { throw error(404, "CAMERA_LOG_NOT_FOUND"); }
+        catch (IOException e) { throw error(503, "CAMERA_STORAGE_UNAVAILABLE"); }
+    }
+    private static void rejectSymlinksForRead(Path path) {
+        try { rejectSymlinks(path); }
+        catch (IOException e) { throw error(503, "CAMERA_STORAGE_UNAVAILABLE"); }
+    }
+
     long usableSpace() throws IOException { return Files.getFileStore(root).getUsableSpace(); }
 
     public boolean delete(String key) throws IOException {

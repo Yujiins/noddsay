@@ -77,8 +77,12 @@ public class DeveloperGameplayService {
         var game=game(user,id,finals.isEmpty()?null:(String)finals.getFirst().get("body"),lives.isEmpty()?null:(String)lives.getFirst().get("body"),received.toInstant(),g.now());
         if("Tutorial".equals(game.get("mapId")))throw error(404,"GAME_NOT_FOUND");
         game.put("teams",g.db.queryForList("SELECT * FROM noddsay.gameplay_team_results WHERE user_id=? AND event_id=? ORDER BY team_id",user,id));
-        var camera=g.db.queryForList("SELECT summary::text FROM noddsay.camera_log_summaries WHERE user_id=? AND event_id=? AND map_id <> 'Tutorial'",user,id);
+        var camera=g.db.queryForList("SELECT summary::text,log_key,raw_expires_at FROM noddsay.camera_log_summaries WHERE user_id=? AND event_id=? AND map_id <> 'Tutorial'",user,id);
         game.put("cameraCollected",!camera.isEmpty());game.put("camera",camera.isEmpty()?null:g.parse((String)camera.getFirst().get("summary")));
+        var rawExpiresAt=camera.isEmpty()?null:((Timestamp)camera.getFirst().get("raw_expires_at")).toInstant();
+        String logKey=camera.isEmpty()?null:(String)camera.getFirst().get("log_key");
+        game.put("rawExpiresAt",rawExpiresAt);
+        game.put("cameraLogAvailable",rawExpiresAt!=null && rawExpiresAt.isAfter(g.now()) && logKey!=null && !logKey.isBlank());
         return game;
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)

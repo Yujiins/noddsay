@@ -35,6 +35,7 @@
 | `PUT /users/me/gameplay-live/{eventId}` | 누적 실시간 경기 스냅샷 | Bearer |
 | `GET /web/developer/games` | 필터·페이지·맵/버전 집계 | 개발자 쿠키 |
 | `GET /web/developer/games/{userId}/{eventId}` | 자리별 젓기·동작·최종 결과 상세 | 개발자 쿠키 |
+| `GET /web/developer/games/{userId}/{eventId}/camera-log` | 개발자 전용 경기 카메라 원본 gzip 다운로드. no-store, 기록/파일 없음 404, 만료/원본 없음 410 | 개발자 쿠키 |
 | `GET /web/developer/games.csv.zip` | 동일 조회 조건 전체 CSV ZIP | 개발자 쿠키 |
 | `PUT /users/me/camera-logs/{eventId}` | 사용자 선택 카메라 진단 요약·gzip 원본 수집 | 필요 |
 | `GET /client-releases/latest` | 공개된 활성 설치 파일 정보 | 공개 |
