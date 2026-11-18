@@ -143,6 +143,11 @@ namespace Noddsay.Motion
         public bool RecheckOnReject = true;
         public int Rechecks, RecheckHits; // 진단: 재확인 횟수 · 그중 숙인 주인을 찾은 횟수
         public readonly int[] ReleasesByTile = new int[4], TimeoutsByTile = new int[4], ProtectsByTile = new int[4]; // 진단(칸별)
+        /// <summary>숙이기 보호 시작 · 끝(칸, 줄). 시작 "start,까닭(turn · reject · recheck)", 끝 "끝난 방식,보호한 ms,해제 검사 수,못 푼 까닭=수|…"
+        /// (끝난 방식 release · timeout · stand · refind · fails). 진단 로그 PROT 줄용 — 보호가 시간 끝으로만 풀리면 해제 검사의 어느 조건이 막았는지 본다.</summary>
+        public event Action<int, string> ProtectNote;
+        readonly int[] m_ReleaseChecks = new int[4];
+        readonly Dictionary<string, int>[] m_ReleaseMiss = { new(), new(), new(), new() };
         const double k_ProtectMaxMs = 6000, k_TrustMaxSec = 4.0;
         const int k_ProtectMaxFails = 15, k_LowConfirm = 2, k_LowFailsToStand = 2;
         const float k_ContHip = 0.2f, k_ContShoulder = 0.35f, k_ContSizeMin = 0.7f, k_ContSizeMax = 1.4f;
@@ -360,7 +365,7 @@ namespace Noddsay.Motion
                 st.kp1 = a;
                 st.kp2 = b;
                 tried = 1;
-                EndProtect(i); // 새로 찾았으면 보호는 끝(믿을 영역은 남겨 둔다)
+                EndProtect(i, timeSec, "refind"); // 새로 찾았으면 보호는 끝(믿을 영역은 남겨 둔다)
             }
 
             var guarding = Owners.Enabled && Owners.Guarding(i);
@@ -368,7 +373,7 @@ namespace Noddsay.Motion
             if (protect && timeSec * 1000 - m_ProtectSince[i] > k_ProtectMaxMs)
             {
                 // 너무 오래 보호(옷 색이 경계선인 사람은 해제 검사를 못 넘긴다): 놓지 않고 서 있던 영역에서 가림 없이 이어 본다 — 주인 검사는 그대로 돈다
-                EndProtect(i);
+                EndProtect(i, timeSec, "timeout");
                 TimeoutsByTile[i]++;
                 if (m_TrustStand[i].valid) { st.kp1 = m_TrustStand[i].kp1; st.kp2 = m_TrustStand[i].kp2; }
                 protect = false;
@@ -402,15 +407,19 @@ namespace Noddsay.Motion
                 m_ForceColor = true; // 해제는 옷 색을 실제로 재서 정한다
                 var fail2 = Evaluate(i, img, x0, W, H, tile, fresh, pts2, world2, presence2, timeSec, out var obs2);
                 m_ForceColor = false;
-                // 해제: 가리지 않은 결과가 주인 검사를 통과하고, 똑바로 서 있고, 옷 색이 주인과 어긋나지 않고(못 재면 통과), 서 있던 영역 가까이 있을 때
-                if (fail2 == null && Owners.IsStable(i, obs2) && Owners.ColorMatch(i, obs2) != false && NearTrusted(i, pts2))
+                // 해제: 가리지 않은 결과가 주인 검사를 통과하고, 똑바로 서 있고, 옷 색이 주인과 어긋나지 않고(못 재면 통과), 서 있던 영역 가까이 있을 때.
+                // 못 풀면 처음 걸린 조건을 센다(PROT 줄: 주인 검사 실패 까닭 그대로 · unstable · color · far)
+                var why2 = fail2 ?? (!Owners.IsStable(i, obs2) ? "unstable" : Owners.ColorMatch(i, obs2) == false ? "color" : !NearTrusted(i, pts2) ? "far" : null);
+                m_ReleaseChecks[i]++;
+                if (why2 == null)
                 {
                     pts = pts2; vis = vis2; world = world2; presence = presence2; obs = obs2; fail = null;
                     Releases++;
                     ReleasesByTile[i]++;
-                    EndProtect(i);
+                    EndProtect(i, timeSec, "release");
                     protect = false;
                 }
+                else m_ReleaseMiss[i][why2] = m_ReleaseMiss[i].TryGetValue(why2, out var n) ? n + 1 : 1;
             }
             var cx = (x0 + 0.5f * (pts[2 * 11] + pts[2 * 12])) / W;
             // 3) 고른 결과로 주인 상태를 한 번 갱신
@@ -450,7 +459,7 @@ namespace Noddsay.Motion
                         cx = (x0 + 0.5f * (pts[2 * 11] + pts[2 * 12])) / W;
                         st.kp1 = r.kp1;
                         st.kp2 = r.kp2;
-                        StartProtect(i, timeSec);
+                        StartProtect(i, timeSec, "recheck");
                         protect = true;
                         fail = null;
                     }
@@ -461,7 +470,7 @@ namespace Noddsay.Motion
                 if (guarding && RoiKeep && TryRestore(i, st, timeSec))
                 {
                     // A: 영역을 버리지 않고 믿을 수 있는 영역으로 되돌려 다음 장면을 본다(이 장면은 놓침)
-                    if (++m_ProtectFails[i] > k_ProtectMaxFails) { EndProtect(i); st.Lose(); }
+                    if (++m_ProtectFails[i] > k_ProtectMaxFails) { EndProtect(i, timeSec, "fails"); st.Lose(); }
                 }
                 else if (fail == "hold")
                 {
@@ -746,7 +755,7 @@ namespace Noddsay.Motion
                 m_LowRun[i] = 0;
                 m_TrustLow[i].valid = false;
                 m_LowFails[i] = 0;
-                if (m_Protect[i]) EndProtect(i); // 똑바로 선 주인으로 통과: 보호 끝
+                if (m_Protect[i]) EndProtect(i, t, "stand"); // 똑바로 선 주인으로 통과: 보호 끝
             }
             else
             {
@@ -756,7 +765,7 @@ namespace Noddsay.Motion
                     if (m_LowRun[i] >= k_LowConfirm) { m_TrustLow[i] = cur; m_LowFails[i] = 0; }
                 }
                 else m_LowRun[i] = 0;
-                if (!m_Protect[i] && m_LowRun[i] >= 1 && (TopCut > 0 || RoiKeep) && m_TrustStand[i].valid && t - m_TrustStand[i].t < k_TrustMaxSec) StartProtect(i, t);
+                if (!m_Protect[i] && m_LowRun[i] >= 1 && (TopCut > 0 || RoiKeep) && m_TrustStand[i].valid && t - m_TrustStand[i].t < k_TrustMaxSec) StartProtect(i, t, "turn");
             }
             m_LastAcc[i] = cur;
         }
@@ -772,7 +781,7 @@ namespace Noddsay.Motion
             st.kp1 = r.kp1;
             st.kp2 = r.kp2;
             Restores++;
-            if (!m_Protect[i] && m_LowRun[i] >= 1 && standOk) StartProtect(i, t); // 숙이기 전환이 관측된 뒤의 거절이면 보호(가림)도 시작 — 묶을 기준(서 있던 영역)이 있을 때만
+            if (!m_Protect[i] && m_LowRun[i] >= 1 && standOk) StartProtect(i, t, "reject"); // 숙이기 전환이 관측된 뒤의 거절이면 보호(가림)도 시작 — 묶을 기준(서 있던 영역)이 있을 때만
             return true;
         }
 
@@ -800,8 +809,28 @@ namespace Noddsay.Motion
             return math.distance(hip, r.hip) < 0.6f * r.size;
         }
 
-        void StartProtect(int i, double t) { m_Protect[i] = true; m_ProtectSince[i] = t * 1000; m_ProtectFails[i] = 0; ProtectsByTile[i]++; }
-        void EndProtect(int i) { m_Protect[i] = false; m_LowRun[i] = 0; }
+        void StartProtect(int i, double t, string why)
+        {
+            m_Protect[i] = true; m_ProtectSince[i] = t * 1000; m_ProtectFails[i] = 0; ProtectsByTile[i]++;
+            m_ReleaseChecks[i] = 0;
+            m_ReleaseMiss[i].Clear();
+            ProtectNote?.Invoke(i, "start," + why);
+        }
+
+        // 보호 중이었으면 PROT 끝 줄: 끝난 방식, 보호한 ms, 해제 검사 수, 못 푼 까닭=수(많은 순, | 구분)
+        void EndProtect(int i, double t, string how)
+        {
+            if (m_Protect[i] && ProtectNote != null)
+            {
+                var miss = new List<KeyValuePair<string, int>>(m_ReleaseMiss[i]);
+                miss.Sort((a, b) => b.Value != a.Value ? b.Value.CompareTo(a.Value) : string.CompareOrdinal(a.Key, b.Key));
+                var parts = new string[miss.Count];
+                for (var k = 0; k < miss.Count; k++) parts[k] = miss[k].Key + "=" + miss[k].Value;
+                ProtectNote(i, how + "," + Math.Max(0, t * 1000 - m_ProtectSince[i]).ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                    + "," + m_ReleaseChecks[i] + "," + string.Join("|", parts));
+            }
+            m_Protect[i] = false; m_LowRun[i] = 0;
+        }
 
         // 보호 중 영역의 회전각을 숙이기 직전 서 있던 영역의 각도로(가운데 · 크기는 그대로)
         void LockRotation(int i, SeatState st)

@@ -33,6 +33,7 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/SeatOwner.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraRaceStats.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/RowingCueTracker.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraItemWatch.cs" />
     <Compile Include="CameraCrocodileChecks.cs" />
     <Compile Include="CameraEagleChecks.cs" />
     <Compile Include="CameraReplayChecks.cs" />
@@ -42,6 +43,7 @@
     <Compile Include="MoveRulesChecks.cs" />
     <Compile Include="CameraTrackingChecks.cs" />
     <Compile Include="RowingCueChecks.cs" />
+    <Compile Include="CameraLogLineChecks.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraResolutionMemory.cs" />
     <Compile Include="CameraResolutionChecks.cs" />
     <Compile Include="Program.cs" />

@@ -30,7 +30,20 @@ namespace Noddsay.Motion
             public int soloMask; // 한 사람 모션을 팀에 요청했을 때 두 사람 중 누가 했나(비트)
             public long[] crocAfter; // only cycles started after this request can answer it
             public readonly SeatNear[] near = new SeatNear[MotionBrain.Seats]; // 자리별 요청 동안 가장 가까웠던 때(근접 점수)
+            public readonly PairNear[] pair = new PairNear[PairKindCount]; // 두 사람 동작마다(근접 점수)
         }
+
+        // 두 사람 동작 요청 하나 동안의 근접 점수: 팀 비율 최댓값(기준 30%, 울라울라는 80%)과 사람마다 잡힌 장면 중 자기 몫이 맞은 장면 수.
+        // A · B = 두 사람 판정의 A · B 사람(MotionBrain.PairSlot). 누가 자기 몫을 못 했는지(아니면 둘 다 했는데 같이 맞지 않았는지) 본다.
+        public struct PairNear
+        {
+            public bool Seen;
+            public MotionCode Code;
+            public double Share;
+            public int SlotA, SlotB, TrackedA, TrackedB, PartA, PartB;
+        }
+
+        static readonly int PairKindCount = Enum.GetValues(typeof(PairKind)).Length;
 
         // 요청 하나 동안 한 자리가 요청 동작에 가장 가까웠던 정도(S15P31A206-258): 동작 장면 비율의 최댓값(기준 30%)과 가장 덜 모자란 장면.
         public struct SeatNear
@@ -77,6 +90,8 @@ namespace Noddsay.Motion
         // 요청이 끝날 때(감지 · 게임이 거둠 · 시간 지남 · 판 바뀜) 대상 자리마다 한 번: 요청 번호, 자리, 그 자리가 요청 동작에 가장 가까웠던 정도.
         // 혼자 하는 동작만(두 사람 동작은 장면별 조건이 없어 안 낸다). 진단 로그 NEAR 줄 · 재생 벤치용이고 게임은 쓰지 않는다.
         public event Action<int, int, SeatNear> RequestNear;
+        // 같은 때 두 사람 동작(울라울라 · 패트와매트 · 퓨전 · 짜란)마다 한 번: 요청 번호, 근접 점수. 진단 로그 PNEAR 줄용(게임은 쓰지 않음).
+        public event Action<int, PairNear> RequestPairNear;
 
         // thresholds: 한 사람 동작 기준값(null = 게임 기본값). 재생 벤치 · 그림자 판정만 다른 묶음을 준다(S15P31A206-258)
         public CameraMotionCore(RowingModel model, Func<double> clock, MoveThresholds thresholds = null)
@@ -400,13 +415,49 @@ namespace Noddsay.Motion
                     s.Seen = true;
                 }
             }
+            // 두 사람 동작: 팀 비율 최댓값과 사람마다 자기 몫(잡힌 장면만 센다)
+            var team = p.req.playerSlot > 0 ? MotionBrain.TeamOfSlot(p.req.playerSlot) : (int)p.req.team;
+            if (team < 0 || team > 1) return;
+            var judge = m_Brain.Pair(team);
+            foreach (var c in p.req.motionCodes)
+            {
+                if (!PairKindOf(c, out var kind)) continue;
+                ref var n = ref p.pair[(int)kind];
+                if (!n.Seen)
+                {
+                    n.Seen = true;
+                    n.Code = c;
+                    n.SlotA = MotionBrain.PairSlot(team, 0);
+                    n.SlotB = MotionBrain.PairSlot(team, 1);
+                }
+                n.Share = Math.Max(n.Share, judge.Share[(int)kind]);
+                if (m_Tracking[n.SlotA - 1] == TrackingState.Tracked) { n.TrackedA++; if (judge.PartA[(int)kind]) n.PartA++; }
+                if (m_Tracking[n.SlotB - 1] == TrackingState.Tracked) { n.TrackedB++; if (judge.PartB[(int)kind]) n.PartB++; }
+            }
         }
 
         void EmitNear(Pending p)
         {
-            if (RequestNear == null) return;
-            for (var slot = 1; slot <= 4; slot++)
-                if (Targets(p.req, slot) && p.near[slot - 1].Seen) RequestNear(p.req.requestId, slot, p.near[slot - 1]);
+            if (RequestNear != null)
+                for (var slot = 1; slot <= 4; slot++)
+                    if (Targets(p.req, slot) && p.near[slot - 1].Seen) RequestNear(p.req.requestId, slot, p.near[slot - 1]);
+            if (RequestPairNear != null)
+                foreach (var n in p.pair)
+                    if (n.Seen) RequestPairNear(p.req.requestId, n);
+        }
+
+        // 요청 동작 → 두 사람 동작 판정 칸(요청 답을 팀 두 사람으로 보는 것만 — 상상도 못한 정체는 혼자 판정이라 뺀다)
+        static bool PairKindOf(MotionCode c, out PairKind kind)
+        {
+            kind = default;
+            switch (c)
+            {
+                case MotionCode.Hula: kind = PairKind.Hula; return true;
+                case MotionCode.Patmat: kind = PairKind.Patmat; return true;
+                case MotionCode.Fusion: kind = PairKind.Fusion; return true;
+                case MotionCode.Tada: kind = PairKind.Tada; return true;
+                default: return false;
+            }
         }
 
         // 요청 동작 → 혼자 하는 동작 판정 칸(탈출 X는 따로 — kind는 쓰지 않음). 두 사람 동작은 false.

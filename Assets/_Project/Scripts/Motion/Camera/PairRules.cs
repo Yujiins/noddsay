@@ -66,7 +66,8 @@ namespace Noddsay.Motion
             return Math.Sqrt(dx * dx + dy * dy) / ((Tor(a) + Tor(b)) / 2);
         }
 
-        public struct Hit { public int hulaA, hulaB; public bool patmat, fusion, tada; }
+        // hlA · poseA · patA = A 사람 몫(높고 낮은 손 · 짜란 포즈 · 패트와매트 한쪽)만 맞음 — 요청 근접 점수(PNEAR 줄)에서 누가 자기 몫을 못 했는지 본다
+        public struct Hit { public int hulaA, hulaB; public bool patmat, fusion, tada, hlA, hlB, poseA, poseB, patA, patB; }
 
         // 두 사람 장면 하나. move = 최근 0.3초 두 손목 이동 중 큰 쪽, still = 작은 쪽.
         public static Hit Frame(PoseLandmark[] a, PoseLandmark[] b, double ar, double moveA, double moveB, double stillA, double stillB)
@@ -74,13 +75,14 @@ namespace Noddsay.Motion
             var h = new Hit();
             if (a == null || b == null) return h;
             Person A = Points(a, ar, 0), B = Points(b, ar, 1);
-            PersonFrame(A, moveA, out h.hulaA, out var hlA, out var poseA);
-            PersonFrame(B, moveB, out h.hulaB, out var hlB, out var poseB);
+            PersonFrame(A, moveA, out h.hulaA, out h.hlA, out h.poseA);
+            PersonFrame(B, moveB, out h.hulaB, out h.hlB, out h.poseB);
             bool Chest(Person p) => p.inner.px > PatToward && p.inner.y > PatY0 && p.inner.y < PatY1;
-            h.patmat = Chest(A) && Chest(B) && InnerGap(a, b, ar) < PatGap && A.outer.y > PatOutHigh && B.outer.y > PatOutHigh
-                && A.outer.px > PatOutAway && B.outer.px > PatOutAway && stillA < PatStill && stillB < PatStill;
-            h.fusion = hlA && hlB;
-            h.tada = (poseA && hlB) || (hlA && poseB);
+            h.patA = A != null && Chest(A) && A.outer.y > PatOutHigh && A.outer.px > PatOutAway && stillA < PatStill;
+            h.patB = B != null && Chest(B) && B.outer.y > PatOutHigh && B.outer.px > PatOutAway && stillB < PatStill;
+            h.patmat = h.patA && h.patB && InnerGap(a, b, ar) < PatGap;
+            h.fusion = h.hlA && h.hlB;
+            h.tada = (h.poseA && h.hlB) || (h.hlA && h.poseB);
             return h;
         }
     }
@@ -95,10 +97,15 @@ namespace Noddsay.Motion
         readonly double[] m_LastSurprise = { double.NegativeInfinity, double.NegativeInfinity };
         readonly double[] m_LastHulaT = { double.NegativeInfinity, double.NegativeInfinity };
         readonly int[] m_LastHulaSide = { 0, 0 };
+        readonly double[] m_HulaShare = new double[2]; // 이 장면 사람마다 한쪽 울라울라 비율(장면마다 새로 — 할당 없이 재사용)
         double? m_T0;
 
         public readonly bool[] On = new bool[Enum.GetValues(typeof(PairKind)).Length];
         public bool Any { get; private set; }
+        // 요청 근접 점수(PNEAR 줄, 게임은 쓰지 않음): 이 장면 사람마다 자기 몫이 맞았나(A = 원본 영상 왼쪽 사람), 동작마다 최근 1초 비율
+        // (패트와매트 · 퓨전 · 짜란 = 두 사람이 같이 맞은 장면 비율, 울라울라 = 두 사람 중 낮은 쪽의 한쪽 울라울라 비율, 상상도 못한 정체 = 0)
+        public readonly bool[] PartA = new bool[Enum.GetValues(typeof(PairKind)).Length], PartB = new bool[Enum.GetValues(typeof(PairKind)).Length];
+        public readonly double[] Share = new double[Enum.GetValues(typeof(PairKind)).Length];
 
         // 사람마다 최근 0.3초 손목마다 이동(몸통 단위) → (큰 쪽, 작은 쪽)
         (double move, double still) MoveOf(int i, PoseLandmark[] lm, double ar, double t)
@@ -135,11 +142,14 @@ namespace Noddsay.Motion
             // 사람마다 울라울라 쪽이 최근 1초 중 80% 이상이면 그 사람 울라울라
             m_HulaHist.Add((t, hit));
             while (m_HulaHist[0].t <= t - PairRules.HulaWinMs) m_HulaHist.RemoveAt(0);
+            var hulaShare = m_HulaShare;
+            hulaShare[0] = hulaShare[1] = 0;
             for (var i = 0; i < 2; i++)
                 foreach (var side in new[] { 1, -1 })
                 {
                     var c = 0;
                     foreach (var h in m_HulaHist) if ((i == 0 ? h.hit.hulaA : h.hit.hulaB) == side) c++;
+                    hulaShare[i] = Math.Max(hulaShare[i], c / (double)m_HulaHist.Count);
                     if (t - m_T0.Value >= PairRules.HulaWinMs * 0.8 && c / (double)m_HulaHist.Count >= PairRules.HulaShare) { m_LastHulaT[i] = t; m_LastHulaSide[i] = side; }
                 }
             bool Same(double x, double y) => t - x < PairRules.SameMs && t - y < PairRules.SameMs;
@@ -152,6 +162,15 @@ namespace Noddsay.Motion
             On[(int)PairKind.Tada] = ready && tada / n >= MoveRules.Share;
             Any = false;
             foreach (var o in On) Any |= o;
+            PartA[(int)PairKind.Hula] = hit.hulaA != 0; PartB[(int)PairKind.Hula] = hit.hulaB != 0;
+            PartA[(int)PairKind.Surprise] = surpriseA; PartB[(int)PairKind.Surprise] = surpriseB;
+            PartA[(int)PairKind.Patmat] = hit.patA; PartB[(int)PairKind.Patmat] = hit.patB;
+            PartA[(int)PairKind.Fusion] = hit.hlA; PartB[(int)PairKind.Fusion] = hit.hlB;
+            PartA[(int)PairKind.Tada] = hit.hlA || hit.poseA; PartB[(int)PairKind.Tada] = hit.hlB || hit.poseB;
+            Share[(int)PairKind.Hula] = Math.Min(hulaShare[0], hulaShare[1]);
+            Share[(int)PairKind.Patmat] = pat / n;
+            Share[(int)PairKind.Fusion] = fus / n;
+            Share[(int)PairKind.Tada] = tada / n;
         }
     }
 }
