@@ -2446,6 +2446,58 @@ paths:
           $ref: '#/components/responses/Error404'
         '429':
           $ref: '#/components/responses/Error429'
+  /web/developer/games/{userId}/{eventId}/camera-log:
+    get:
+      tags: [DeveloperGameplay]
+      operationId: downloadDeveloperCameraLog
+      summary: 개발자 경기 카메라 원본 gzip 다운로드
+      security:
+      - WebSessionCookie: []
+      description: >-
+        Uses the same explicit developer authorization as game detail. Any developer may inspect
+        the exact userId/eventId pair. GET requires the existing web session cookie, no CSRF token.
+        Returns the stored gzip bytes without decompression or Content-Encoding; maximum 5 MiB.
+        No summary, Tutorial summary, or missing file returns 404 CAMERA_LOG_NOT_FOUND.
+        raw_expires_at <= server time or null/blank log_key returns 410 CAMERA_LOG_EXPIRED,
+        including summary-only uploads. Busy/unreadable/invalid storage returns 503.
+        Cache-Control no-store applies to responses. Internal storage keys are never returned.
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: eventId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Original gzip CSV bytes (not a JSON envelope)
+          headers:
+            X-Request-Id:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+            Content-Disposition:
+              schema: {type: string}
+              description: 'attachment; filename="camera-log-{eventId}.csv.gz"'
+            Content-Length:
+              schema: {type: integer, minimum: 1, maximum: 5242880}
+          content:
+            application/gzip:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '410':
+          description: CAMERA_LOG_EXPIRED — expired or no raw file attached
+          headers: *dashboardPath001
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
   /web/developer/games.csv.zip:
     get:
       tags:
@@ -4134,6 +4186,14 @@ components:
       - live
       - result
       properties:
+        cameraLogAvailable:
+          type: boolean
+          description: Detail only. Metadata hint; true when a nonblank log_key exists and raw_expires_at is in the future. File loss or later expiry can still cause download 404/410. Omitted from list rows.
+        rawExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Detail only. Server raw log retention deadline (normally creation plus 90 days), including summary-only or expired records; null without a camera summary. Omitted from list rows.
         cameraCollected:
           type: boolean
           description: Camera summary exists for this exact userId/eventId pair. No time-based matching.

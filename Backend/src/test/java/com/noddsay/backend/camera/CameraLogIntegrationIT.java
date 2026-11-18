@@ -522,4 +522,128 @@ class CameraLogIntegrationIT {
             assertThat(accepted).isEqualTo(10);
         }
     }
+    String developerCookie(AuthDtos.AuthSession account, boolean developer) {
+        var p=auth.authenticate(account.accessToken());
+        String token="w_"+Base64.getUrlEncoder().withoutPadding().encodeToString(UUID.randomUUID().toString().substring(0,32).getBytes(StandardCharsets.US_ASCII));
+        g.db.update("INSERT INTO noddsay.web_sessions(token_hash,csrf_token,session_id,expires_at) VALUES(?,?,?,?)",
+            GameSupport.sha(token),"download-test",p.sessionId(),java.sql.Timestamp.from(g.now().plusSeconds(600)));
+        if(developer)g.db.update("INSERT INTO noddsay.developer_accounts(user_id) VALUES(?)",p.userId());
+        return token;
+    }
+    HttpResponse<byte[]> webGet(String suffix,String cookie) throws Exception {
+        var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/v1/web/developer/games/"+suffix)).GET();
+        if(cookie!=null)req.header("Cookie","__Host-noddsay-web="+cookie);
+        return http.send(req.build(),HttpResponse.BodyHandlers.ofByteArray());
+    }
+    String downloadPath(UUID user,UUID event) { return user+"/"+event+"/camera-log"; }
+    void seedGame(UUID event) {
+        var body=g.node(GameSupport.object("mapId","tropical-river","mapName","River","mapVersion","1","clientVersion","download-test","inputMode","CAMERA","startedAt",g.now(),"playDurationMs",420000,"teams",List.of()));
+        g.db.update("INSERT INTO noddsay.gameplay_logs(user_id,event_id,body_hash,body) VALUES(?,?,?,?::jsonb)",principal.userId(),event,g.hash(body),g.encode(body));
+    }
+    @Test void developerDownloadsExactGzipForAnotherAccountWithoutHttpContentEncoding() throws Exception {
+        UUID event=UUID.randomUUID();byte[] raw=gzip(event,"0,ROUND,Start\n");
+        service.store(principal,event,json(summary(event)),raw);seedGame(event);
+        String cookie=developerCookie(account(),true);
+        var response=webGet(downloadPath(principal.userId(),event),cookie);
+        assertThat(response.statusCode()).isEqualTo(200);assertThat(response.body()).isEqualTo(raw);
+        assertThat(response.headers().firstValue("Content-Type")).contains("application/gzip");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(response.headers().firstValue("Content-Encoding")).isEmpty();
+        assertThat(response.headers().firstValue("Content-Length")).contains(Integer.toString(raw.length));
+        assertThat(response.headers().firstValue("Content-Disposition")).contains("attachment; filename=\"camera-log-"+event+".csv.gz\"");
+        var detail=g.json.readTree(webGet(principal.userId()+"/"+event,cookie).body());
+        assertThat(detail.path("cameraLogAvailable").asBoolean()).isTrue();
+        assertThat(Instant.parse(detail.path("rawExpiresAt").asText())).isAfter(g.now());
+        assertThat(detail.has("log_key")).isFalse();assertThat(count()).isEqualTo(1);
+    }
+    @Test void cameraDownloadChecksWebRoleBeforeLookingUpIdentifiers() throws Exception {
+        String cookie=developerCookie(session,false);
+        for(String path:List.of(downloadPath(principal.userId(),UUID.randomUUID()),"invalid/invalid/camera-log")) {
+            assertThat(webGet(path,null).statusCode()).isEqualTo(401);
+            var forbidden=webGet(path,cookie);assertThat(forbidden.statusCode()).isEqualTo(403);
+            assertThat(forbidden.headers().firstValue("Cache-Control")).contains("no-store");
+        }
+        g.db.update("INSERT INTO noddsay.developer_accounts(user_id) VALUES(?)",principal.userId());
+        assertThat(webGet("invalid/invalid/camera-log",cookie).statusCode()).isEqualTo(400);
+        g.db.update("DELETE FROM noddsay.developer_accounts WHERE user_id=?",principal.userId());
+        assertThat(webGet(downloadPath(principal.userId(),UUID.randomUUID()),cookie).statusCode()).isEqualTo(403);
+    }
+    @Test void cameraDownloadDistinguishesMissingSummaryRawAndExpiredLogs() throws Exception {
+        UUID event=UUID.randomUUID();String cookie=developerCookie(session,true);seedGame(event);
+        assertThat(webGet(downloadPath(principal.userId(),event),cookie).statusCode()).isEqualTo(404);
+        var detail=g.node(dashboard.detail(principal.userId(),event));
+        assertThat(detail.path("cameraLogAvailable").asBoolean()).isFalse();assertThat(detail.path("rawExpiresAt").isNull()).isTrue();
+        service.store(principal,event,json(summary(event)),null);
+        assertThat(webGet(downloadPath(principal.userId(),event),cookie).statusCode()).isEqualTo(410);
+        detail=g.node(dashboard.detail(principal.userId(),event));
+        assertThat(detail.path("cameraLogAvailable").asBoolean()).isFalse();assertThat(detail.path("rawExpiresAt").isTextual()).isTrue();
+        service.store(principal,event,json(summary(event)),gzip(event,"0,ROUND,Start\n"));
+        g.db.update("UPDATE noddsay.camera_log_summaries SET raw_expires_at=? WHERE user_id=? AND event_id=?",java.sql.Timestamp.from(g.now().minusSeconds(1)),principal.userId(),event);
+        var expired=webGet(downloadPath(principal.userId(),event),cookie);
+        assertThat(expired.statusCode()).isEqualTo(410);assertThat(expired.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(g.node(dashboard.detail(principal.userId(),event)).path("cameraLogAvailable").asBoolean()).isFalse();
+        assertThat(Files.exists(storage.resolve(key(event)))).isTrue(); // Reads never delete original logs.
+        g.db.update("UPDATE noddsay.camera_log_summaries SET log_key='' WHERE user_id=? AND event_id=?",principal.userId(),event);
+        assertThat(webGet(downloadPath(principal.userId(),event),cookie).statusCode()).isEqualTo(410);
+    }
+    @Test void cameraDownloadMissingFileAndMismatchedOwnerNeverReturnOtherLogs() throws Exception {
+        UUID event=UUID.randomUUID();String cookie=developerCookie(session,true);
+        service.store(principal,event,json(summary(event)),gzip(event,"0,ROUND,Start\n"));
+        assertThat(webGet(downloadPath(UUID.randomUUID(),event),cookie).statusCode()).isEqualTo(404);
+        Files.delete(storage.resolve(key(event)));
+        var missing=webGet(downloadPath(principal.userId(),event),cookie);assertThat(missing.statusCode()).isEqualTo(404);
+        assertThat(missing.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(count()).isEqualTo(1);
+    }
+    @Test void cameraDownloadRejectsUnsafeStoredKeysAndOversizedFiles() throws Exception {
+        UUID event=UUID.randomUUID();String cookie=developerCookie(session,true);
+        service.store(principal,event,json(summary(event)),gzip(event,"0,ROUND,Start\n"));String original=key(event);
+        for(String unsafe:List.of("../outside.csv.gz",UUID.randomUUID()+original.substring(36))) {
+            g.db.update("UPDATE noddsay.camera_log_summaries SET log_key=? WHERE user_id=? AND event_id=?",unsafe,principal.userId(),event);
+            assertThat(webGet(downloadPath(principal.userId(),event),cookie).statusCode()).isEqualTo(503);
+        }
+        g.db.update("UPDATE noddsay.camera_log_summaries SET log_key=? WHERE user_id=? AND event_id=?",original,principal.userId(),event);
+        Files.write(storage.resolve(original),new byte[CameraLogStorage.MAX_BYTES+1]);
+        assertThat(webGet(downloadPath(principal.userId(),event),cookie).statusCode()).isEqualTo(503);
+        Files.write(storage.resolve(original),new byte[CameraLogStorage.MAX_BYTES]);
+        assertThat(webGet(downloadPath(principal.userId(),event),cookie).body()).hasSize(CameraLogStorage.MAX_BYTES);
+    }
+    @Test void cameraDownloadExpiresAtExactBoundaryAndRejectsTutorial() throws Exception {
+        UUID event=UUID.randomUUID();service.store(principal,event,json(summary(event)),gzip(event,"0,ROUND,Start\n"));
+        Instant boundary=Instant.parse("2030-01-01T00:00:00Z");
+        g.db.update("UPDATE noddsay.camera_log_summaries SET raw_expires_at=? WHERE user_id=? AND event_id=?",java.sql.Timestamp.from(boundary),principal.userId(),event);
+        var fixed=new GameSupport(g.db,g.json,null,java.time.Clock.fixed(boundary,java.time.ZoneOffset.UTC));
+        var exact=new CameraLogService(fixed,validator,storage,10,false);
+        assertThatThrownBy(()->exact.download(principal.userId(),event)).isInstanceOf(ApiException.class).hasMessage("CAMERA_LOG_EXPIRED");
+        g.db.update("UPDATE noddsay.camera_log_summaries SET map_id='Tutorial' WHERE user_id=? AND event_id=?",principal.userId(),event);
+        assertThat(webGet(downloadPath(principal.userId(),event),developerCookie(session,true)).statusCode()).isEqualTo(404);
+    }
+
+    @Test void cameraDownloadAndExpiryCleanupShareTheEventLock() throws Exception {
+        UUID event=UUID.randomUUID();byte[] raw=gzip(event,"0,ROUND,Start\n");
+        service.store(principal,event,json(summary(event)),raw);String original=key(event);
+        var entered=new CountDownLatch(1);var release=new CountDownLatch(1);
+        var slow=new CameraLogStorage(g,ROOT.toString(),10737418240L,0) {
+            @Override public byte[] readOriginal(String key) {
+                entered.countDown();
+                try { if(!release.await(5,TimeUnit.SECONDS))throw new AssertionError("Reader not released"); }
+                catch(InterruptedException e) {Thread.currentThread().interrupt();throw new AssertionError(e);}
+                return super.readOriginal(key);
+            }
+        };
+        var reader=new CameraLogService(g,validator,slow,10,false);
+        try(var pool=Executors.newSingleThreadExecutor()) {
+            var future=pool.submit(()->reader.download(principal.userId(),event));
+            try {
+                assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+                g.db.update("UPDATE noddsay.camera_log_summaries SET raw_expires_at=? WHERE user_id=? AND event_id=?",java.sql.Timestamp.from(g.now().minusSeconds(1)),principal.userId(),event);
+                service.cleanup();
+                assertThat(Files.readAllBytes(storage.resolve(original))).isEqualTo(raw);
+            } finally {release.countDown();}
+            assertThatThrownBy(()->future.get(5,TimeUnit.SECONDS)).hasCauseInstanceOf(ApiException.class).hasRootCauseMessage("CAMERA_LOG_EXPIRED");
+        }
+        service.cleanup();
+        assertThat(Files.exists(storage.resolve(original))).isFalse();assertThat(count()).isEqualTo(1);
+    }
+
 }
