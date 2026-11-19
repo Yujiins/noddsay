@@ -250,3 +250,27 @@ OpenAPI 37개 API·106개 예제·기존 거부 입력 17개·카메라 추가 �
 - **로컬 사본**(에디터 · 개발 빌드, 로그인 안 해도): 서버로 보내는 것과 같은 파일을 `Logs/camera/camera-tutorial-날짜-시각.csv`(빌드 `persistentDataPath/camera-logs/`)에 따로 남긴다. 첫 줄 `#meta`(`mapId` `"Tutorial"`), 둘째 줄 헤더, `t` = 지시 기록을 연 뒤 초. 같은 이름 `.json`에 `#meta` · 요약. 지시 기록은 경기 출발 또는 준비 화면을 떠날 때 파일로 쓴다.
   - 개발용 `camera-*.csv`(카메라 모듈이 켜진 동안 한 파일, `t` = 그 파일을 연 뒤 초)에는 `RREQ` · `RREQEND` · `TUTORIAL` 줄을 쓰지 않는다(지시가 두 번 세어지지 않게). 다만 O 확인 · 지시 구간의 `P` · `J` · `F` · `ROW` · `TRK` 줄은 원래처럼 `RACE,begin` 줄 앞에 들어 있다. 서버로 보내는 경기 로그는 출발(`t = 0`)부터만이다.
 - **거르기**: 재생 벤치는 `mapId`가 `Tutorial`인 로그를 지시 채점 · 학습 창에만 쓰고 경기 지표에서 뺀다. 대시보드 · 리포트도 이 값으로 거른다.
+
+
+## 개발자 웹 원본 다운로드 (S15P31A206-296)
+
+`GET /api/v1/web/developer/games/{userId}/{eventId}/camera-log`
+
+- 기존 경기 상세와 동일한 웹 세션 쿠키 및 개발자 권한을 사용한다. 개발자는 다른 계정의 경기도 조회할 수 있다. GET에는 CSRF 토큰이 필요하지 않다.
+- 성공: `200 application/gzip`, `Cache-Control: no-store`, `Content-Disposition: attachment; filename="camera-log-{eventId}.csv.gz"`, 정확한 Content-Length.
+- 저장된 gzip CSV를 압축 해제/재압축 없이 그대로 반환한다(최대 5 MiB). `Content-Encoding: gzip`을 붙이지 않으므로 브라우저가 자동으로 HTTP 압축을 해제하지 않는다. 웹에서 Blob/ArrayBuffer로 읽고 필요할 때 gzip을 해제한다.
+- `401`: 웹 로그인 필요. `403`: 개발자 권한 없음. 인증/권한 확인 후 UUID와 파일을 검사한다.
+- `404 CAMERA_LOG_NOT_FOUND`: 해당 userId/eventId의 카메라 요약이 없거나 Tutorial 로그이거나 실제 파일이 누락됨.
+- `410 CAMERA_LOG_EXPIRED`: raw_expires_at이 현재 서버 시각 이하이거나 log_key가 null/빈 문자열. 요약만 업로드된 경우도 포함한다.
+- `503`: 저장소 읽기 불가/잘못된 경로/크기 초과/처리 대기 초과. 원본 파일과 요약은 읽기로 변경하지 않는다.
+- 기존 저장·정리와 같은 이벤트 잠금 아래에서 읽고, 최대 크기로 메모리 사용을 제한한다. 파일 I/O 중 DB 트랜잭션을 유지하지 않는다.
+
+경기 상세 응답(`GET /api/v1/web/developer/games/{userId}/{eventId}`)에 다음 필드를 추가한다. 목록 응답은 변경하지 않는다.
+
+```json
+{"cameraLogAvailable": true, "rawExpiresAt": "2027-02-16T05:00:00Z"}
+```
+
+`cameraLogAvailable`은 **DB 메타데이터 기준 버튼 표시 힌트**다. 유효한 보관 기한과 비어 있지 않은 log_key가 있으면 true다. 요약이 없으면 false/null, 요약만 있거나 만료되면 false/기존 만료 시각이다. 상세 조회 후 파일 누락·만료가 발생할 수 있으므로 웹은 다운로드의 404/410도 처리해야 한다. 내부 저장 경로는 응답에 노출하지 않는다.
+
+이 API는 이미 수집된 좌표 로그를 전달한다. 뼈대 재생 화면·CSV 파서와 좌표가 없던 과거 로그의 재구성은 포함하지 않는다.
