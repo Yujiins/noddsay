@@ -102,6 +102,16 @@ namespace Noddsay.Motion
         public static string RowCue(int slot, RowState direction, int windowMs) => slot + "," + direction + "," + windowMs.ToString(k_Inv);
         public static string RowCueEnd(int slot, RowState direction, string end) => slot + "," + direction + "," + end;
 
+        // PNEAR 줄 중 "PNEAR," 뒤: 요청 번호, 동작, 팀 비율 최댓값, 앞 자리, 그 사람 자기 몫 비율, 뒤 자리, 그 사람 자기 몫 비율
+        // (자기 몫 비율 = 잡힌 장면 중 자기 몫이 맞은 장면, 한 번도 안 잡혔으면 빈칸). 자리는 작은 번호부터.
+        public static string PairNear(int requestId, CameraMotionCore.PairNear n)
+        {
+            string Part(int part, int tracked) => tracked > 0 ? (part / (double)tracked).ToString("0.00", k_Inv) : "";
+            var a = n.SlotA + "," + Part(n.PartA, n.TrackedA);
+            var b = n.SlotB + "," + Part(n.PartB, n.TrackedB);
+            return requestId + "," + n.Code + "," + n.Share.ToString("0.00", k_Inv) + "," + (n.SlotA < n.SlotB ? a + "," + b : b + "," + a);
+        }
+
         // NEAR 줄 중 "NEAR," 뒤
         public static string Near(int requestId, int slot, CameraMotionCore.SeatNear n)
         {

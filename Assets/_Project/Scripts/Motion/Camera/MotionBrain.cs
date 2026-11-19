@@ -31,6 +31,7 @@ namespace Noddsay.Motion
         public static int TileOfSlot(int slot) => Seats - slot;   // 1P = 칸 3 … 4P = 칸 0
         public static int SlotOfTile(int tile) => Seats - tile;
         public static int TeamOfSlot(int slot) => (slot - 1) / 2; // 0 = A, 1 = B
+        public static int PairSlot(int team, int person) => SlotOfTile(k_TeamTiles[team][person]); // 두 사람 판정(PairJudge)의 A(0) · B(1)가 몇 P인가
 
         public bool Present(int slot) => m_Lm[TileOfSlot(slot)] != null;
         public MoveJudge Solo(int slot) => m_Solo[TileOfSlot(slot)];

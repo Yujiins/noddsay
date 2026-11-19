@@ -81,6 +81,11 @@ namespace Noddsay.Motion
         // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
         CameraRaceStats m_Stats = new(); // 노 젓기 확인 동안은 멈출 수 있는 시계로 새로 만든다(TutorialClock)
         readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
+        // 팀 아이템 보유(ITEM 줄): 경기 중 이 카메라를 쓰는 경기 무대의 두 팀 보관함을 읽어 바뀐 때만 적는다(게임 코드는 그대로)
+        readonly CameraItemWatch m_Items = new();
+        readonly List<string> m_ItemNames = new(3);
+        Noddsay.Gameplay.RaceStageRoot m_ItemStage;
+        Action<string> m_LogItem;
         readonly float[] m_StatSmile = new float[4];
         string m_RaceUser;     // 이 경기 기록을 보낼 계정(수집 안 하면 null)
         RaceMeta m_RaceMeta;
@@ -202,6 +207,9 @@ namespace Noddsay.Motion
             if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, m_Stats.MetaJson(m_RaceCamera, m_RaceMeta)))
                 m_RaceUser = null;
             m_Log.Event("RACE", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+            m_ItemStage = FindItemStage();
+            m_Items.Reset();
+            PollItems(); // 출발 때 보유(ITEM start 줄)
             StartShadows();
         }
 
@@ -264,6 +272,8 @@ namespace Noddsay.Motion
                 m_Tracker.Owners.Clear();
                 m_Log.Event("OWN", "0,CLEAR," + (completed ? "completed" : "aborted"));
             }
+            PollItems(); // 끝나기 직전 변화까지
+            m_ItemStage = null;
             m_Log.Event("RACE", "end," + (completed ? "completed" : "aborted"));
             var clips = highlights == null ? null : new[] { highlights[0]?.Seconds ?? 0, highlights[1]?.Seconds ?? 0 };
             var id = m_Stats.EventId;
@@ -592,6 +602,7 @@ namespace Noddsay.Motion
                 Core.TeamEscapeDetected += LogTeamEscape;
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
+                Core.RequestPairNear += LogPairNear;
                 // 폰: 웃음 점수는 끈다(장면당 약 14 ms, Android는 하이라이트 저장도 없음).
                 var android = Application.platform == RuntimePlatform.Android;
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
@@ -600,6 +611,7 @@ namespace Noddsay.Motion
                 m_Tracker.RoiKeep = roiKeep;
                 m_Tracker.TopCut = topCut;
                 m_Tracker.OwnerNote += LogOwner;
+                m_Tracker.ProtectNote += LogProtect;
                 m_Smile = android ? null : SmileScorer.TryCreate();
                 // Android에는 MP4 저장이 없어서(HighlightSaver) 녹화 비용(장면마다 GPU 읽기 + JPG)을 쓰지 않는다.
                 if (m_Smile != null && !android) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
@@ -737,6 +749,7 @@ namespace Noddsay.Motion
             }
             PerfTick();
             m_Stats.GameFrame();
+            PollItems();
             if (m_CamFrames > 0)
             {
                 m_GameFrames++;
@@ -877,6 +890,42 @@ namespace Noddsay.Motion
             m_Stats.Near(requestId, slot, near);
         }
 
+        // 두 사람 동작 요청 근접 점수: 요청 번호, 동작, 팀 비율 최댓값, 자리마다 자기 몫 비율(CameraLogFormat.PairNear)
+        void LogPairNear(int requestId, CameraMotionCore.PairNear near) => m_Log?.Event("PNEAR", CameraLogFormat.PairNear(requestId, near));
+
+        // 숙이기 보호 시작 · 끝(PoseTracker4.ProtectNote): 자리, start,까닭 | 끝난 방식,보호한 ms,해제 검사 수,못 푼 까닭=수|…
+        void LogProtect(int tile, string note) => m_Log?.Event("PROT", MotionBrain.SlotOfTile(tile) + "," + note);
+
+        // 이 카메라를 쓰는 경기 무대(아이템 보관함을 읽으려고). 없으면(튜토리얼 · 시험 씬) ITEM 줄 없음
+        Noddsay.Gameplay.RaceStageRoot FindItemStage()
+        {
+            foreach (var stage in FindObjectsByType<Noddsay.Gameplay.RaceStageRoot>())
+                if (stage.CameraSource == this) return stage;
+            return null;
+        }
+
+        void PollItems()
+        {
+            if (m_ItemStage == null || m_Log == null || !m_Log.Writing) return;
+            m_LogItem ??= line => m_Log?.Event(CameraItemWatch.Kind, line);
+            for (var team = 0; team < 2; team++)
+            {
+                var inventory = m_ItemStage.Inventory(team);
+                if (inventory == null) continue;
+                m_ItemNames.Clear();
+                for (var k = 0; k < inventory.Count; k++) m_ItemNames.Add(ItemName(inventory.ItemAt(k)));
+                m_Items.Observe(team, m_ItemNames, inventory.IsRouletteRolling, m_LogItem);
+            }
+        }
+
+        static string ItemName(Noddsay.Gameplay.RaceItemType item) => item switch
+        {
+            Noddsay.Gameplay.RaceItemType.Wings => "Wings",
+            Noddsay.Gameplay.RaceItemType.Siren => "Siren",
+            Noddsay.Gameplay.RaceItemType.LightningArrow => "LightningArrow",
+            _ => "None",
+        };
+
         void OnDisable()
         {
             FinishRowingCheck(false); // 확인 중에 꺼짐(화면 나감 · 입력 바꿈): 열린 지시는 cancel, 기록은 aborted로 잡아 둔다
@@ -895,6 +944,7 @@ namespace Noddsay.Motion
                 CameraLogUploader.Discard(m_Log?.EndRace());
             }
             m_ReqAt.Clear();
+            m_ItemStage = null;
             if (m_Core != null)
             {
                 m_Core.RowStateChanged -= LogRow;
@@ -903,6 +953,7 @@ namespace Noddsay.Motion
                 m_Core.TeamEscapeDetected -= LogTeamEscape;
                 m_Core.TeamMotionDetected -= LogTeamMotion;
                 m_Core.RequestNear -= LogNear;
+                m_Core.RequestPairNear -= LogPairNear;
             }
             m_Log?.Dispose();
             m_Log = null;
