@@ -114,7 +114,7 @@ namespace Noddsay.Nodleihi.UI
                     path = Path.Combine(directory, "team" + (teamIndex + 1) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".png");
                     var bytes = item.photo.EncodeToPNG(); await Task.Run(() => File.WriteAllBytes(path, bytes));
                 }
-                if (this && version == generation) Saved?.Invoke((teamIndex + 1) + "팀 추억을 저장했어요: " + path);
+                if (this && version == generation) Saved?.Invoke((teamIndex + 1) + "팀 추억을 저장했어요.");
                 return path;
             }
             catch (Exception error)

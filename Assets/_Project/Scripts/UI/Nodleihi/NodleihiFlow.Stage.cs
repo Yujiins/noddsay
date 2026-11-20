@@ -672,27 +672,25 @@ namespace Noddsay.Nodleihi
             if (winner >= 0) GameAudio.Play("Victory");
             Set(NodleihiPage.Result, "Winner/Team", winner < 0 ? "기록 없음" : Match.GetTeamName(winner));
             Set(NodleihiPage.Result, "Winner/Time", winner < 0 ? "완주한 팀이 없어요" : "완주 " + NodleihiSession.TimeText(Match.finishTimes[winner]));
-            for (int row = 0; row < 2; row++) { int t = winner < 0 ? row : row == 0 ? winner : 1 - winner; Set(NodleihiPage.Result, "Ranks/Row" + row, $"{row + 1}   {Match.GetTeamName(t)}     {NodleihiSession.TimeText(Match.finishTimes[t])}"); }
+            ShowResultRecords(winner);
             string chemistry = winner < 0 ? "함께 노를 저어 기록을 만들어보세요"
                 : Match.GetTeamName(winner) + " 함께 젓기 " + Mathf.RoundToInt(Match.syncRates[winner] * 100) + "% · " + (Match.syncRates[winner] >= .8f ? "눈빛만 봐도 통하는 사이!" : Match.syncRates[winner] >= .55f ? "조금만 더 맞추면 완벽해요!" : "다음 판엔 박자를 더 맞춰봐요!");
             Set(NodleihiPage.Result, "Chemistry/Text", IsOffline ? chemistry : chemistry + "\n업적을 저장하는 중…");
-            Set(NodleihiPage.Result, "VictoryBadge/Label", winner < 0 ? "다음 도전을 기다려요" : Match.GetTeamName(winner) + " · 우승!");
-            foreach (string path in new[] { "Winner/Team", "Ranks/Row0", "Ranks/Row1", "VictoryBadge/Label", "Chemistry/Text" })
+            Set(NodleihiPage.Result, "VictoryBadge/Label", winner < 0 ? "다음 도전을 기다려요" : Match.GetTeamName(winner) + " 우승!");
+            ShowRematch(winner);
+            foreach (string path in new[] { "Winner/Team", "Ranks/Row0", "Ranks/Row1", "VictoryBadge/Label", "Chemistry/Text", "TeamPhoto0/TeamLabel", "TeamPhoto1/TeamLabel" })
             {
                 var text = Label(NodleihiPage.Result, path);
                 if (text && !text.enableAutoSizing)
                 {
-                    text.fontSizeMax = text.fontSize; text.fontSizeMin = path == "Winner/Team" ? 10 : 14; text.enableAutoSizing = true;
+                    text.fontSizeMax = text.fontSize; text.fontSizeMin = path == "Winner/Team" || path.EndsWith("TeamLabel") ? 10 : 14; text.enableAutoSizing = true;
                 }
             }
             Set(NodleihiPage.Result, "Home/Label", "선택으로");
             for (int team = 0; team < MatchSession.TeamCount; team++)
             {
                 var label = Label(NodleihiPage.Result, "TeamPhoto" + team + "/TeamLabel");
-                if (!label) continue;
-                label.text = Match.GetTeamName(team);
-                label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 134);
-                label.fontSizeMax = 24; label.fontSizeMin = 10; label.enableAutoSizing = true;
+                if (label) label.text = Match.GetTeamName(team);
             }
             var celebration = pages[(int)NodleihiPage.Result].GetComponent<NodleihiVictoryStage>();
             if (celebration)
@@ -701,9 +699,71 @@ namespace Noddsay.Nodleihi
                 if (!celebration.raftPrefab) celebration.raftPrefab = celebrationRaftPrefab;
                 celebration.Show(winner, Session.picks);
             }
+            // Podium full shot first, then the board fades in (ResultRevealDirector); the podium stops drawing once hidden.
+            var reveal = pages[(int)NodleihiPage.Result].GetComponent<ResultRevealDirector>();
+            if (reveal)
+            {
+                reveal.PodiumHidden -= OnResultPodiumHidden; reveal.PodiumHidden += OnResultPodiumHidden;
+                reveal.Begin();
+            }
             ShowTeamMemories();
             SaveProgress(chemistry);
             LoadResultRanking();
+        }
+        /// <summary>
+        /// This race's two lines, fastest first, each on a lane in its team's colour: "1위  TEAM 2   01:00.06" and the
+        /// runner-up's gap ("+3.29초"). Team names are typed by players, so they are shown as written, never as markup.
+        /// </summary>
+        private void ShowResultRecords(int winner)
+        {
+            for (int row = 0; row < MatchSession.TeamCount; row++)
+            {
+                int t = winner < 0 ? row : row == 0 ? winner : 1 - winner;
+                string name = Match.GetTeamName(t).Replace("</noparse>", "");
+                string line = (row + 1) + "위  <noparse>" + name + "</noparse><pos=50%>" + NodleihiSession.TimeText(Match.finishTimes[t]);
+                if (row > 0 && winner >= 0 && Match.finishTimes[t] >= 0 && Match.finishTimes[winner] >= 0)
+                    line += "  <size=78%>+" + (Match.finishTimes[t] - Match.finishTimes[winner]).ToString("0.00") + "초</size>";
+                Set(NodleihiPage.Result, "Ranks/Row" + row, line);
+                var lane = TryFind<Noddsay.StartScreen.RoundedPanel>(NodleihiPage.Result, "RecordLane" + row);
+                if (lane && resultPresentation)
+                {
+                    // A light chip in the team's colour, the winner's a little stronger (as authored by ResultScreenPalette).
+                    lane.color = resultPresentation.recordLane;
+                    lane.bottomColor = new Color(resultPresentation.recordLane.r, resultPresentation.recordLane.g, resultPresentation.recordLane.b, resultPresentation.recordLane.a * .78f);
+                }
+                var glassLane = TryFind<Noddsay.Nodleihi.UI.ResultGlassSurface>(NodleihiPage.Result, "RecordLane" + row);
+                if (glassLane && resultPresentation)
+                {
+                    glassLane.color = resultPresentation.recordLane;
+                    glassLane.bottomColor = new Color(resultPresentation.recordLane.r, resultPresentation.recordLane.g, resultPresentation.recordLane.b, resultPresentation.recordLane.a * .78f);
+                }
+            }
+        }
+        /// <summary>
+        /// The call to race again, aimed at the runner-up: "리벤지 한 판!" on the retry action and the time that turns the
+        /// result around above it ("TEAM 1, 3.29초만 줄이면 역전!"). Without a winner it stays a plain retry.
+        /// </summary>
+        private void ShowRematch(int winner)
+        {
+            int loser = winner < 0 ? -1 : 1 - winner;
+            string hint;
+            if (loser < 0) hint = "한 판 더 해서 첫 완주 기록을 남겨 봐요!";
+            else if (Match.finishTimes[loser] < 0) hint = Match.GetTeamName(loser) + ", 다음엔 끝까지 완주해서 역전!";
+            else hint = Match.GetTeamName(loser) + ", " + Mathf.Max(.01f, Match.finishTimes[loser] - Match.finishTimes[winner]).ToString("0.00") + "초만 줄이면 역전!";
+            var line = TryFind<Noddsay.StartScreen.RoundedPanel>(NodleihiPage.Result, "RematchHint");
+            if (line)
+            {
+                var text = line.GetComponentInChildren<TMP_Text>(true);
+                if (text) text.text = hint;
+            }
+            var retry = TryFind<Button>(NodleihiPage.Result, "Retry");
+            var label = retry ? retry.GetComponentInChildren<TMP_Text>(true) : null;
+            if (label) label.text = loser < 0 ? "다시하기" : "리벤지 한 판!";
+        }
+        private void OnResultPodiumHidden()
+        {
+            var celebration = pages[(int)NodleihiPage.Result].GetComponent<NodleihiVictoryStage>();
+            if (celebration) celebration.Rendering = false;
         }
         private async void SaveProgress(string chemistry)
         {

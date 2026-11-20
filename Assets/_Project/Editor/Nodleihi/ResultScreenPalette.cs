@@ -60,11 +60,16 @@ namespace Noddsay.Nodleihi.Editor
             var root = page.transform;
             NodleihiUi.Heading = root.Find("Retry").GetComponentInChildren<TMP_Text>(true).font;
             NodleihiUi.Font = root.Find("Chemistry/Text").GetComponent<TMP_Text>().font;
+            Backdrop(root, settings);
             Header(root, settings);
             RecordBoard(root, settings);
             for (int team = 0; team < MatchSession.TeamCount; team++) Album(root, team, settings);
             Celebration(root, settings);
             MapRanking(root, settings);
+            MemoriesAndHall(root, settings);
+            WarmGlassInk(root.Find("MapRanking")); WarmGlassInk(root.Find("HallOfFame")); WarmGlassInk(root.Find("RematchHint"));
+            PodiumLabelInk(root.Find("HallOfFame/Podium"));
+            Reveal(root, settings);
             Order(root);
             RegisterGlyphs(root);
         }
@@ -93,6 +98,8 @@ namespace Noddsay.Nodleihi.Editor
             if (!settings.headingFont) settings.headingFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(MapFonts + "MapTitle.asset");
             if (!settings.headingMaterial) settings.headingMaterial = AssetDatabase.LoadAssetAtPath<Material>(MapFonts + "MapHeadingOutline.mat");
             if (!settings.disabledControlMaterial) settings.disabledControlMaterial = CharacterSelectionLayout.MutedButtonMaterial();
+            if (!settings.celebrationBackground) settings.celebrationBackground = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Project/Art/UI/Nodleihi/Result/warm-studio-v1.png");
+            if (!settings.celebrationBackgroundMaterial) settings.celebrationBackgroundMaterial = StudioTone();
             if (!settings.headingFont) throw new InvalidOperationException("Map title font is missing: " + MapFonts + "MapTitle.asset");
             EditorUtility.SetDirty(settings);
         }
@@ -114,7 +121,29 @@ namespace Noddsay.Nodleihi.Editor
 
         // ------------------------------------------------------------------ sections
 
-        /// <summary>Overline and outlined white heading, as on the map and character pages.</summary>
+        private static void Backdrop(Transform root, ResultPresentationSettings s)
+        {
+            Remove(root, "Result background base");
+            var fill = NodleihiUi.Panel(root, "Result background base", 0, 0, 1280, 720, s.backgroundBase, 0);
+            fill.bottomColor = s.backgroundBase; fill.raycastTarget = false;
+            Remove(root, "Winner spotlights");
+            var lights = Face(root, "Celebration studio", new Rect(0, 0, 1280, 720), s.celebrationBackground, Color.white);
+            lights.type = Image.Type.Simple;
+            lights.material = s.celebrationBackgroundMaterial;
+            Ensure<CanvasGroup>(lights).blocksRaycasts = false;
+            var river = root.Find("Quiet riverbank");
+            if (river)
+            {
+                var group = Ensure<CanvasGroup>(river);
+                group.alpha = s.backgroundOpacity; group.blocksRaycasts = group.interactable = false;
+            }
+        }
+
+        /// <summary>
+        /// Overline, then the winner heading straight on the riverbank: crown and outlined white "TEAM 2 우승!", no backdrop.
+        /// The old WINNER title, team line, finish time and divider stay in the page, hidden, so the label paths NodleihiFlow
+        /// writes keep working. A banner left by an earlier layout is removed.
+        /// </summary>
         private static void Header(Transform root, ResultPresentationSettings s)
         {
             var overline = Caption(root, "Overline", "경기 결과", s.overline, s.overlineColor);
@@ -122,128 +151,343 @@ namespace Noddsay.Nodleihi.Editor
             overline.alignment = TextAlignmentOptions.MidlineLeft; overline.characterSpacing = s.overlineSpacing;
             var shadow = Ensure<Shadow>(overline);
             shadow.effectColor = s.overlineShadow; shadow.effectDistance = s.overlineShadowOffset;
+            Remove(root, "WinnerBanner");
 
             // NodleihiFlow keeps writing "VictoryBadge/Label" and re-arms auto sizing from this font size.
             var badge = (RectTransform)root.Find("VictoryBadge");
             SetRect(badge, s.heading.rect);
             var heading = Place(badge.Find("Label"), Fill(s.heading), Color.white);
-            heading.font = s.headingFont; heading.fontStyle = FontStyles.Normal;
+            Outlined(heading, s);
             heading.alignment = TextAlignmentOptions.MidlineLeft;
             heading.textWrappingMode = TextWrappingModes.NoWrap; heading.overflowMode = TextOverflowModes.Truncate;
-            if (s.headingMaterial) { heading.fontSharedMaterial = s.headingMaterial; heading.UpdateMeshPadding(); }
-            else MapSelectionBuilder.ConfigureHeadingOutline(heading);
-        }
 
-        /// <summary>Cream pack panel; the winner, records and chemistry sit inside its padded area.</summary>
-        private static void RecordBoard(Transform root, ResultPresentationSettings s)
-        {
-            Face(root, "RecordBoard", s.boardRect, s.boardSprite, Color.white);
-            var content = new Rect(s.boardRect.position + s.boardPadding, s.boardRect.size - 2 * s.boardPadding);
-
-            var winner = Section(root, "Winner", s.winnerRect, content);
+            var winner = Section(root, "Winner", s.winnerRect, s.headerRect);
             var crownRect = (RectTransform)winner.Find("Crown");
             Remove<ResultCrownGraphic>(crownRect);
             var crown = Ensure<Image>(crownRect);
             crown.sprite = s.crownIcon; crown.color = Color.white; crown.preserveAspect = true; crown.raycastTarget = false;
             SetRect(crownRect, s.crownRect);
-            Place(winner.Find("Title"), s.winnerTitle, s.inkColor);
-            Place(winner.Find("Team"), s.winnerTeam, s.inkColor);
-            Place(winner.Find("Time"), s.winnerTime, s.inkColor);
-            SetRect((RectTransform)winner.Find("Divider"), s.dividerRect);
-
-            var ranks = Section(root, "Ranks", s.ranksRect, content);
-            Place(ranks.Find("Title"), s.ranksTitle, s.inkColor);
-            for (int row = 0; row < MatchSession.TeamCount; row++)
-                Place(ranks.Find("Row" + row), Offset(s.rankRow, new Vector2(0, row * s.rankRowStride)), s.inkColor);
-
-            var chemistry = Section(root, "Chemistry", s.chemistry.rect, content);
-            Place(chemistry.Find("Text"), Fill(s.chemistry), s.inkColor);
+            foreach (var retired in new[] { "Title", "Team", "Time", "Divider" })
+            {
+                var node = winner.Find(retired);
+                if (node) node.gameObject.SetActive(false);
+            }
         }
 
-        /// <summary>One team's album: pack card with a padded photo well, labels and the common cream controls.</summary>
+        /// <summary>White map-title type with the navy outline, as on the map and character headings.</summary>
+        private static void Outlined(TMP_Text text, ResultPresentationSettings s)
+        {
+            text.font = s.headingFont; text.fontStyle = FontStyles.Normal;
+            if (s.headingMaterial) { text.fontSharedMaterial = s.headingMaterial; text.UpdateMeshPadding(); }
+            else MapSelectionBuilder.ConfigureHeadingOutline(text);
+        }
+
+        /// <summary>
+        /// This race under the heading: two chips side by side, each a lane in its team's colour (NodleihiFlow recolours them
+        /// fastest first) with its row text, then the chemistry and save-status lines in outlined white. The old record board
+        /// panel stays in the page, hidden.
+        /// </summary>
+        private static void RecordBoard(Transform root, ResultPresentationSettings s)
+        {
+            var board = root.Find("RecordBoard");
+            if (board) board.gameObject.SetActive(false);
+
+            var ranks = (RectTransform)root.Find("Ranks");
+            SetRect(ranks, s.ranksRect);
+            ranks.Find("Title").gameObject.SetActive(false);
+            for (int row = 0; row < MatchSession.TeamCount; row++)
+            {
+                var step = s.rankRowStep * row;
+                var box = Offset(s.rankRow, step);
+                Remove(ranks, "RecordLane" + row);
+                var lane = NodleihiUi.Panel(ranks, "RecordLane" + row, step.x, step.y, s.rankChipWidth, s.ranksRect.height, s.recordLane, s.rankChipRadius);
+                lane.bottomColor = new Color(s.recordLane.r, s.recordLane.g, s.recordLane.b, s.recordLane.a * .78f);
+                var laneNode = lane.transform;
+                Surface(laneNode, s, "Record", 12, 0, .62f, new Color(1,.86f,.42f), new Color(1,.94f,.65f), true);
+                var recordRim = NodleihiUi.Panel(laneNode, "Glass rim", 0, 0, 1, 1, new Color(1,1,1,.8f), 12);
+                Stretch(recordRim.rectTransform, Vector2.zero); recordRim.bottomColor = new Color(1,1,1,.8f);
+                Surface(recordRim.transform, s, "Record rim", 12, 1, 0, Color.white, Color.white, true);
+                var text = Place(ranks.Find("Row" + row), box, s.inkColor);
+                laneNode.SetSiblingIndex(text.transform.GetSiblingIndex());
+                text.richText = true; text.textWrappingMode = TextWrappingModes.NoWrap; text.alignment = TextAlignmentOptions.MidlineLeft;
+            }
+
+            var chemistry = (RectTransform)root.Find("Chemistry");
+            chemistry.gameObject.SetActive(false);
+            SetRect(chemistry, s.chemistry.rect);
+            var line = Place(chemistry.Find("Text"), Fill(s.chemistry), s.chemistryColor);
+            Outlined(line, s);
+            line.alignment = TextAlignmentOptions.TopLeft;
+        }
+
+        /// <summary>
+        /// One team's album: pack card in the team's light tint with a large padded photo well, the team name in its colour
+        /// and the controls. Save is the yellow primary face so it reads as this card's main action.
+        /// </summary>
         private static void Album(Transform root, int team, ResultPresentationSettings s)
         {
             Remove(root, "Photo shadow " + team);
             var paper = (RectTransform)root.Find("TeamPhoto" + team);
             var cardRect = new Rect(s.albumOrigin + new Vector2(team * s.albumStride, 0), s.albumSize);
-            Face(root, paper.name, cardRect, s.cardSprite, Color.white);
+            var face = Face(root, paper.name, cardRect, s.cardSprite, s.paperColor);
+            face.sprite = null; face.type = Image.Type.Simple;
+            face.enabled = false;
+            Remove(paper, "Paper finish");
+            var paperFinish = NodleihiUi.Panel(paper, "Paper finish", 0, 0, 1, 1, Color.white, 7);
+            Stretch(paperFinish.rectTransform, Vector2.zero);
+            paperFinish.transform.SetAsFirstSibling();
+            Surface(paperFinish.transform, s, "Paper", 7, 2, 1, new Color(1,.995f,.97f), new Color(1,.975f,.915f));
+            var shadow = Ensure<Shadow>(face); shadow.effectColor = new Color(.04f, .10f, .14f, .25f); shadow.effectDistance = new Vector2(2, -4);
+            paper.localRotation = Quaternion.Euler(0, 0, team == 0 ? 1.2f : -1.2f);
             var padding = Vector2.one * s.albumPadding;
             var content = new Rect(padding, s.albumSize - 2 * padding);
 
             var wellRect = new Rect(0, 0, content.width, s.photoWellHeight);
-            Face(paper, "Image area", Inside(wellRect, content, "Image area"), s.cardSprite, s.photoWellTint);
+            var well = Face(paper, "Image area", Inside(wellRect, content, "Image area"), s.cardSprite, s.photoWellTint);
+            well.sprite = null; well.type = Image.Type.Simple;
+            Ensure<RectMask2D>(well);
             Place(paper.Find("Image area/Empty"), s.emptyNotice, s.emptyNoticeColor);
             Place(paper.Find("TeamLabel"), Inside(s.teamLabel, content, "TeamLabel"), s.inkColor);
-            Place(paper.Find("Page"), Inside(s.pageLabel, content, "Page"), s.inkColor);
+            var page = Place(paper.Find("Page"), Inside(s.pageLabel, content, "Page"), s.inkColor);
+            page.alignment = TextAlignmentOptions.MidlineRight;
             var album = paper.GetComponent<ResultTeamMediaView>();
-            Control(album.previous, Inside(s.previousRect, content, "Previous"), s); Arrow(album.previous, true, s);
-            Control(album.save, Inside(s.saveRect, content, "Save"), s);
-            Control(album.next, Inside(s.nextRect, content, "Next"), s); Arrow(album.next, false, s);
+            Control(album.previous, Inside(s.previousRect, content, "Previous"), false, s); Arrow(album.previous, true, s);
+            Control(album.save, Inside(s.saveRect, content, "Save"), true, s);
+            Control(album.next, Inside(s.nextRect, content, "Next"), false, s); Arrow(album.next, false, s);
+            Remove(paper, "Paper tape");
+            var tape = NodleihiUi.Node(paper, "Paper tape", s.albumSize.x * .5f - 46, -3, 92, 27);
+            tape.localRotation = Quaternion.Euler(0, 0, team == 0 ? 11 : 8);
+            var graphic = tape.gameObject.AddComponent<ResultPaperTapeGraphic>(); graphic.color = s.tapeColor; graphic.raycastTarget = false;
         }
 
-        /// <summary>Winner viewport placement and the page actions with their pack icons.</summary>
+        private static void MemoriesAndHall(Transform root, ResultPresentationSettings s)
+        {
+            foreach (var name in new[] { "MemoriesHeading", "ResultCountdown", "RankingHeading", "MemoriesBack", "RankingContinue", "HallOfFame" }) Remove(root, name);
+            var heading = s.memoriesHeading;
+            var memoriesTitle = NodleihiUi.Text(root, "MemoriesHeading", "우리들의 추억", heading.rect.x, heading.rect.y, heading.rect.width, heading.rect.height, heading.fontSize, s.inkColor, true);
+            var titleShadow = Ensure<Shadow>(memoriesTitle); titleShadow.effectColor = new Color(1, 1, 1, .9f); titleShadow.effectDistance = new Vector2(1, -1);
+            var box = s.countdownRect;
+            var countdown = NodleihiUi.Node(root, "ResultCountdown", box.x, box.y, box.width, box.height);
+            NodleihiUi.Text(countdown, "Title", "명예의 전당까지", 0, 0, box.width, 24, 18, s.inkColor, true);
+            var number = NodleihiUi.Text(countdown, "Number", "5", 0, 24, box.width, 58, 48, Color.white, true);
+            Outlined(number, s);
+            var title = NodleihiUi.Text(root, "RankingHeading", "명예의 전당", 98, 22, 1100, 70, 48, Color.white, true, TextAlignmentOptions.MidlineLeft);
+            Outlined(title, s);
+            Remove(root, "Ranking crown");
+            var rankingCrown = Face(root, "Ranking crown", new Rect(28, 25, 62, 58), s.crownIcon, Color.white); rankingCrown.type = Image.Type.Simple; rankingCrown.preserveAspect = true;
+            var next = NodleihiUi.Button(root, "RankingContinue", "명예의 전당 보기", 0, 0, 1, 1);
+            Action(next.transform, s.rankingButtonRect, true, s.retryIcon, s);
+
+            var hall = Face(root, "HallOfFame", s.hallOfFameRect, s.cardSprite, Color.white).transform;
+            Glass(hall, s);
+            float width = s.hallOfFameRect.width;
+            var winnerBadge = NodleihiUi.Button(hall, "Winner badge", "우승팀", width / 2 - 58, -17, 116, 38);
+            FrontendSettingsSkin.Action(winnerBadge, true); winnerBadge.GetComponent<MapButtonFeedback>().enabled = false; winnerBadge.enabled = false;
+            winnerBadge.GetComponentInChildren<TMP_Text>().fontSize = 23;
+            var view = root.Find("MapRanking").GetComponent<ResultRankingView>();
+            view.championTeam = NodleihiUi.Text(hall, "ChampionTeam", "", 16, 28, width - 32, 48, 35, s.glassInk, true);
+            view.championTeam.richText = false;
+            view.championTeam.enableAutoSizing = true; view.championTeam.fontSizeMin = 18; view.championTeam.fontSizeMax = 35;
+            view.championTime = NodleihiUi.Text(hall, "ChampionTime", "", 16, 74, width - 32, 36, 28, s.glassInk, true);
+            var wreath = NodleihiUi.Node(hall, "Champion laurels", width / 2 - 114, 6, 228, 100).gameObject.AddComponent<ResultLaurelGraphic>(); wreath.color = new Color(1, .82f, .22f); wreath.raycastTarget = false;
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(RankingScreenInstaller.PagePath).GetComponentInChildren<RankingBoardView>(true);
+            var podium = Object.Instantiate(source.podium, hall).transform;
+            podium.name = "Podium";
+            SetRect((RectTransform)podium, new Rect(12, 148, 560, 279));
+            podium.localScale = Vector3.one * ((width - 24) / 560f);
+            var board = hall.gameObject.AddComponent<RankingBoardView>();
+            var moving = hall.gameObject.AddComponent<ResultHallOfFameStage>();
+            moving.crewViews = new RawImage[6]; moving.stillFigures = new Image[6];
+            board.podium = podium.gameObject; board.crown = podium.Find("Crown").gameObject;
+            ((RectTransform)board.crown.transform).anchoredPosition += Vector2.up * 20;
+            board.steps = new RankingBoardView.Step[3];
+            for (int i = 0; i < 3; i++)
+            {
+                var step = podium.Find("Step" + i);
+                board.steps[i] = new RankingBoardView.Step { team = step.Find("Team").GetComponent<TMP_Text>(), time = step.Find("Time").GetComponent<TMP_Text>(), first = step.Find("Crew0").GetComponent<Image>(), second = step.Find("Crew1").GetComponent<Image>() };
+                var plate = step.Find("Plate").GetComponent<RoundedPanel>();
+                plate.color = new Color(1, 1, 1, .20f); plate.bottomColor = new Color(1, 1, 1, .12f);
+                board.steps[i].team.color = s.glassInk; board.steps[i].time.color = s.glassMutedInk;
+                for (int side = 0; side < 2; side++)
+                {
+                    var still = side == 0 ? board.steps[i].first : board.steps[i].second;
+                    var figure = (RectTransform)still.transform;
+                    var growth = figure.sizeDelta * .65f;
+                    figure.sizeDelta += growth;
+                    figure.anchoredPosition += new Vector2((figure.pivot.x - .5f) * growth.x, figure.pivot.y * growth.y);
+                    var raw = NodleihiUi.Raw(still.transform, "Moving character", 0, 0, 1, 1);
+                    Stretch(raw.rectTransform, Vector2.zero); raw.raycastTarget = false;
+                    var aspect = raw.gameObject.AddComponent<AspectRatioFitter>(); aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent; aspect.aspectRatio = .8f;
+                    moving.crewViews[i * 2 + side] = raw; moving.stillFigures[i * 2 + side] = still;
+                }
+            }
+            board.rows = new RankingBoardView.Row[0];
+            board.notice = NodleihiUi.Text(hall, "Notice", "랭킹을 가져오는 중…", 24, 182, width - 48, 180, 22, s.glassMutedInk, true);
+            board.ShowNotice("랭킹을 가져오는 중…");
+            view.hallOfFame = board;
+            view.animatedHall = moving;
+        }
+
+        /// <summary>
+        /// Podium full shot (faded by the reveal), the rematch line above the actions (NodleihiFlow fills it with the
+        /// runner-up's gap) and the page actions with their pack icons.
+        /// </summary>
         private static void Celebration(Transform root, ResultPresentationSettings s)
         {
-            SetRect((RectTransform)root.Find("VictoryViewport"), s.viewportRect);
+            var viewport = (RectTransform)root.Find("VictoryViewport");
+            SetRect(viewport, s.viewportRect);
+            viewport.GetComponent<RawImage>().raycastTarget = false;
+            Ensure<CanvasGroup>(viewport).blocksRaycasts = false;
+
+            Remove(root, "RematchHint");
+            var r = s.rematchHint.rect;
+            var hint = NodleihiUi.Panel(root, "RematchHint", r.x, r.y, r.width, r.height, s.rematchHintColor, 14);
+            Glass(hint.transform, s);
+            var text = NodleihiUi.Text(hint.transform, "Text", "TEAM 1, 3.29초만 줄이면 역전!", 12, 0, r.width - 24, r.height, s.rematchHint.fontSize, s.glassInk, true);
+            // Team names are typed by players: show them as written and never as markup.
+            text.richText = false; text.textWrappingMode = TextWrappingModes.NoWrap;
+            Ensure<ResultSecondsEmphasis>(text);
+            text.enableAutoSizing = true; text.fontSizeMax = s.rematchHint.fontSize; text.fontSizeMin = 13;
+
             Action(root.Find("Retry"), s.retryRect, true, s.retryIcon, s);
             Action(root.Find("Home"), s.homeRect, false, s.homeIcon, s);
         }
 
         /// <summary>
-        /// Pack card above the home action: the map's leading teams, then the race just played where it stands.
-        /// Rebuilt on every run. The card stacks its lines and is as tall as the ones in view; its bottom edge
-        /// stays put, so a longer list reaches up over the celebration's sand rather than down over the action.
+        /// Hall of fame card, right column: the map's leading teams (the first three on gold, silver and bronze lanes with
+        /// larger type), then the race just played where it stands, and a line naming the next team to beat. Rebuilt on every
+        /// run. The card stacks its lines and grows downwards from its top edge.
         /// </summary>
         private static void MapRanking(Transform root, ResultPresentationSettings s)
         {
             Remove(root, "MapRanking");
-            var card = Face(root, "MapRanking", new Rect(s.rankingBottomLeft, new Vector2(s.rankingWidth, 1)), s.cardSprite, Color.white).rectTransform;
-            card.pivot = Vector2.zero;
-            card.SetSiblingIndex(root.Find("VictoryViewport").GetSiblingIndex() + 1);
+            var card = Face(root, "MapRanking", new Rect(s.rankingTopLeft, new Vector2(s.rankingWidth, 1)), s.cardSprite, Color.white).rectTransform;
+            Glass(card, s);
             var stack = Ensure<VerticalLayoutGroup>(card);
             int sides = Mathf.RoundToInt(s.rankingPadding.x), ends = Mathf.RoundToInt(s.rankingPadding.y);
             stack.padding = new RectOffset(sides, sides, ends, ends); stack.spacing = s.rankingRowGap;
             stack.childAlignment = TextAnchor.UpperLeft;
             stack.childControlWidth = stack.childControlHeight = stack.childForceExpandWidth = true; stack.childForceExpandHeight = false;
             Ensure<ContentSizeFitter>(card).verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            float width = s.rankingWidth - 2 * sides, height = s.rankingRowHeight;
+            float width = s.rankingWidth - 2 * sides;
 
-            var title = NodleihiUi.Text(card, "Title", "맵 랭킹", 0, 0, width, s.rankingTitleHeight, s.rankingTitleFontSize, s.inkColor, true, TextAlignmentOptions.MidlineLeft);
+            var view = card.gameObject.AddComponent<ResultRankingView>();
+            view.titleFormat = s.rankingTitleFormat;
+            var title = NodleihiUi.Text(card, "Title", string.Format(s.rankingTitleFormat, "맵"), 0, 0, width, s.rankingTitleHeight, s.rankingTitleFontSize, s.glassInk, true, TextAlignmentOptions.MidlineLeft);
+            Outlined(title, s);
             Line(title, s.rankingTitleHeight);
-            // The flow puts the raced map's name before these words; a long name shrinks to stay on one line.
+            // The flow puts the raced map's name into the title; a long name shrinks to stay on one line.
             title.textWrappingMode = TextWrappingModes.NoWrap;
             title.enableAutoSizing = true; title.fontSizeMax = s.rankingTitleFontSize; title.fontSizeMin = 12;
-            var view = card.gameObject.AddComponent<ResultRankingView>();
             view.title = title;
             view.rows = new ResultRankingView.Row[s.rankingRows];
-            // The authored card previews a full ranking: two leaders, then the race just played further down.
-            int leaders = Mathf.Min(2, s.rankingRows);
+            // The authored card previews a full ranking: the leaders, then the race just played further down.
+            int leaders = 3;
             for (int i = 0; i < view.rows.Length; i++)
             {
+                bool medal = s.rankingMedalTints != null && i < s.rankingMedalTints.Length;
+                float height = medal ? s.rankingMedalRowHeight : s.rankingRowHeight;
+                float size = medal ? s.rankingMedalFontSize : s.rankingRowFontSize;
                 var skip = NodleihiUi.Node(card, "Skip" + i, 0, 0, width, s.rankingSkipHeight);
                 Line(skip, s.rankingSkipHeight);
                 for (int dot = -1; dot <= 1; dot++)
-                    NodleihiUi.Panel(skip, "Dot", width / 2 + dot * 9 - 2, s.rankingSkipHeight / 2 - 2, 4, 4, s.emptyNoticeColor, 2).bottomColor = s.emptyNoticeColor;
+                    NodleihiUi.Panel(skip, "Dot", width / 2 + dot * 9 - 2, s.rankingSkipHeight / 2 - 2, 4, 4, s.glassMutedInk, 2).bottomColor = s.glassMutedInk;
                 skip.gameObject.SetActive(i == leaders);
 
                 var row = NodleihiUi.Node(card, "Row" + i, 0, 0, width, height);
                 Line(row, height);
-                NodleihiUi.Panel(row, "Lane", 0, 0, width, height, s.rankingLaneTint, 10).bottomColor = s.rankingLaneTint;
-                var own = NodleihiUi.Panel(row, "Own lane", 0, 0, width, height, s.rankingOwnLaneTint, 10);
+                var laneTint = s.rankingLaneTint;
+                var rim = NodleihiUi.Panel(row, "Lane frame", 0, 0, width, height, i == 0 ? new Color(1, .84f, .29f, .95f) : new Color(1, .96f, .82f, .35f), 13);
+                rim.bottomColor = i == 0 ? new Color(1, .70f, .12f, .9f) : new Color(1, .90f, .70f, .18f);
+                var lane = NodleihiUi.Panel(row, "Lane", 0, 0, width, height, laneTint, 12);
+                Stretch(lane.rectTransform, Vector2.one * 1.3f);
+                lane.color = i == 0 ? new Color(.80f, .67f, .36f, .96f) : new Color(.73f, .70f, .60f, .82f);
+                lane.bottomColor = i == 0 ? new Color(.73f, .56f, .24f, .96f) : new Color(.68f, .64f, .53f, .80f);
+                Surface(lane.transform, s, i == 0 ? "Gold row" : "Rank row", 12, 0, i == 0 ? .50f : .64f,
+                    i == 0 ? new Color(.78f,.69f,.43f) : new Color(.83f,.79f,.68f), i == 0 ? new Color(.91f,.79f,.47f) : new Color(.88f,.80f,.69f));
+                var rimNode = rim.transform;
+                Surface(rimNode, s, i == 0 ? "Gold rim" : "Row rim", 13, 1, 0, Color.white, Color.white);
+                rimNode.SetAsLastSibling();
+                var own = NodleihiUi.Panel(row, "Own lane", 0, 0, width, height, s.rankingOwnLaneTint, 12);
                 own.bottomColor = s.rankingOwnLaneTint; own.gameObject.SetActive(i >= leaders);
-                var rank = NodleihiUi.Text(row, "Rank", (i < leaders ? i + 1 : i + 6).ToString(), 0, 0, s.rankingRankWidth, height, s.rankingRowFontSize + 1, s.inkColor, true);
+                var ownNode = own.gameObject;
+                Surface(own.transform, s, "Own row", 12, 0, .65f, new Color(.67f,.92f,.87f), new Color(.79f,.94f,.85f));
+                if (i < leaders)
+                {
+                    var medalCrown = Face(row, "Medal crown", new Rect(9, height / 2 - 17, 34, 34), s.crownIcon, Color.white);
+                    medalCrown.type = Image.Type.Simple; medalCrown.preserveAspect = true;
+                    if (i > 0) medalCrown.material = MedalMaterial(i);
+                }
+                var rank = NodleihiUi.Text(row, "Rank", (i < leaders ? i + 1 : i + 6).ToString(), i < leaders ? 45 : 0, 0, s.rankingRankWidth - (i < leaders ? 45 : 0), height, size + 2, i == 0 ? new Color32(255, 222, 122, 255) : s.glassInk, true);
                 rank.textWrappingMode = TextWrappingModes.NoWrap; rank.overflowMode = TextOverflowModes.Overflow;
                 float teamLeft = s.rankingRankWidth + 4, timeLeft = width - s.rankingTimeWidth - 10;
-                var team = NodleihiUi.Text(row, "Team", "TEAM", teamLeft, 0, timeLeft - teamLeft - 4, height, s.rankingRowFontSize, s.inkColor, true, TextAlignmentOptions.MidlineLeft);
+                var team = NodleihiUi.Text(row, "Team", "TEAM", teamLeft, 0, timeLeft - teamLeft - 4, height, size, s.glassInk, true, TextAlignmentOptions.MidlineLeft);
                 // Team names are typed by players: show them as written and never as markup.
                 team.richText = false; team.textWrappingMode = TextWrappingModes.NoWrap;
-                var time = NodleihiUi.Text(row, "Time", "00:00.00", timeLeft, 0, s.rankingTimeWidth, height, s.rankingRowFontSize, s.inkColor, true, TextAlignmentOptions.MidlineRight);
+                team.enableAutoSizing = true; team.fontSizeMax = size; team.fontSizeMin = 12;
+                var time = NodleihiUi.Text(row, "Time", "00:00.00", timeLeft, 0, s.rankingTimeWidth, height, size, s.glassInk, true, TextAlignmentOptions.MidlineRight);
                 time.textWrappingMode = TextWrappingModes.NoWrap;
-                view.rows[i] = new ResultRankingView.Row { root = row.gameObject, skip = skip.gameObject, ownLane = own.gameObject, rank = rank, team = team, time = time };
+                view.rows[i] = new ResultRankingView.Row { root = row.gameObject, skip = skip.gameObject, ownLane = ownNode, rank = rank, team = team, time = time };
             }
-            view.notice = NodleihiUi.Text(card, "Notice", "", 0, 0, width, s.rankingNoticeHeight, s.rankingNoticeFontSize, s.emptyNoticeColor, true);
+            var tail = NodleihiUi.Node(card, "MorePlaces", 0, 0, width, s.rankingSkipHeight);
+            Line(tail, s.rankingSkipHeight);
+            for (int dot = -1; dot <= 1; dot++)
+                NodleihiUi.Panel(tail, "Dot", width / 2 + dot * 9 - 2, s.rankingSkipHeight / 2 - 2, 4, 4, s.glassMutedInk, 2).bottomColor = s.glassMutedInk;
+            view.trailingSkip = tail.gameObject;
+            tail.gameObject.SetActive(false);
+            view.notice = NodleihiUi.Text(card, "Notice", "", 0, 0, width, s.rankingNoticeHeight, s.rankingNoticeFontSize, s.glassMutedInk, true);
             Line(view.notice, s.rankingNoticeHeight);
             view.notice.gameObject.SetActive(false);
+
+            var callout = NodleihiUi.Panel(card, "Callout", 0, 0, width, s.rankingCalloutHeight, s.rankingCalloutColor, 12);
+            callout.bottomColor = s.rankingCalloutColor;
+            Line(callout, s.rankingCalloutHeight);
+            view.callout = NodleihiUi.Text(callout.transform, "Text", "다음 목표: 5위 TEAM까지 0.05초!", 10, 0, width - 20, s.rankingCalloutHeight, s.rankingCalloutFontSize, s.rankingCalloutInk, true);
+            view.callout.richText = false; view.callout.textWrappingMode = TextWrappingModes.NoWrap;
+            Ensure<ResultSecondsEmphasis>(view.callout);
+            view.callout.enableAutoSizing = true; view.callout.fontSizeMax = s.rankingCalloutFontSize; view.callout.fontSizeMin = 13;
+        }
+
+        /// <summary>
+        /// The page entrance: the podium viewport fades out after its full shot and the board comes in group by group
+        /// (records → hall of fame → albums → actions). Each part gets a CanvasGroup the director fades; authored, they stay shown.
+        /// </summary>
+        private static void Reveal(Transform root, ResultPresentationSettings s)
+        {
+            var reveal = Ensure<ResultRevealDirector>(root);
+            reveal.podium = Ensure<CanvasGroup>(root.Find("VictoryViewport"));
+            reveal.riverbank = Ensure<CanvasGroup>(root.Find("Quiet riverbank"));
+            reveal.riverbankOpacity = s.backgroundOpacity;
+            reveal.celebrationLight = Ensure<CanvasGroup>(root.Find("Celebration studio"));
+            reveal.podiumSeconds = s.podiumSeconds; reveal.fadeSeconds = s.revealFadeSeconds; reveal.stagger = s.revealStagger;
+            reveal.memoryParts = RevealGroup(root, "memories", "Winner", "VictoryBadge", "Overline", "Ranks", "TeamPhoto0", "TeamPhoto1", "MemoriesHeading", "ResultCountdown", "RankingContinue").parts;
+            reveal.countdownRoot = root.Find("ResultCountdown").gameObject;
+            reveal.countdown = root.Find("ResultCountdown/Number").GetComponent<TMP_Text>();
+            reveal.memoriesButton = null;
+            reveal.rankingButton = root.Find("RankingContinue").GetComponent<Button>();
+            reveal.rankingMotion = new[] { (RectTransform)root.Find("MapRanking"), (RectTransform)root.Find("HallOfFame") };
+            reveal.groups = new[]
+            {
+                RevealGroup(root, "title", "RankingHeading", "Ranking crown"),
+                RevealGroup(root, "rankings", "MapRanking"),
+                RevealGroup(root, "podium", "HallOfFame"),
+                RevealGroup(root, "actions", "RematchHint", "Retry", "Home"),
+            };
+            EditorUtility.SetDirty(reveal);
+        }
+
+        private static ResultRevealDirector.Group RevealGroup(Transform root, string name, params string[] parts)
+        {
+            return new ResultRevealDirector.Group
+            {
+                name = name,
+                parts = parts.Select(part =>
+                {
+                    var group = Ensure<CanvasGroup>(root.Find(part));
+                    group.alpha = 1; group.interactable = group.blocksRaycasts = true;
+                    return group;
+                }).ToArray(),
+            };
         }
 
         /// <summary>Gives a stacked line of the ranking card its height.</summary>
@@ -253,15 +497,18 @@ namespace Noddsay.Nodleihi.Editor
             element.minHeight = element.preferredHeight = height; element.flexibleHeight = 0;
         }
 
-        /// <summary>Riverbank first, the record board above it and the board's typography on top.</summary>
+        /// <summary>
+        /// Riverbank first, the podium viewport above it (under everything, so the heading reads over the full shot), then the
+        /// records and the hall of fame card. Everything else keeps its order above.
+        /// </summary>
         private static void Order(Transform root)
         {
             var riverbank = root.Find("Quiet riverbank");
-            if (riverbank) riverbank.SetAsFirstSibling();
-            var board = root.Find("RecordBoard");
-            board.SetSiblingIndex(riverbank ? 1 : 0);
-            string[] typography = { "Winner", "Ranks", "Chemistry" };
-            for (int i = 0; i < typography.Length; i++) root.Find(typography[i]).SetSiblingIndex(board.GetSiblingIndex() + 1 + i);
+            root.Find("Result background base").SetAsFirstSibling();
+            if (riverbank) riverbank.SetSiblingIndex(1);
+            int index = riverbank ? 2 : 1;
+            foreach (var name in new[] { "Celebration studio", "VictoryViewport", "RecordBoard", "Ranks", "Chemistry", "MapRanking" })
+                root.Find(name).SetSiblingIndex(index++);
         }
 
         /// <summary>Dynamic fonts add glyphs on demand; registering authored text keeps the atlases ready for first show.</summary>
@@ -282,12 +529,114 @@ namespace Noddsay.Nodleihi.Editor
 
         // ------------------------------------------------------------------ controls
 
-        /// <summary>Album control: the common cream pack face, muted light grey while the album has nothing to show.</summary>
-        private static void Control(Button button, Rect rect, ResultPresentationSettings s)
+        private static Material StudioTone()
+        {
+            const string path = "Assets/_Project/Art/UI/Nodleihi/Result/ResultStudioGold.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material)
+            {
+                var shader = Shader.Find("Nodleihi/UI/Result Studio Tone");
+                if (!shader) throw new InvalidOperationException("Result studio tone shader is missing.");
+                material = new Material(shader); AssetDatabase.CreateAsset(material, path);
+                material.SetVector("_WarmTint", new Vector4(1.12f, 1.04f, .84f, 0)); material.SetFloat("_Lift", .80f);
+            }
+            return material;
+        }
+
+        private static void WarmGlassInk(Transform panel)
+        {
+            foreach (var label in panel.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (!label.font || label.GetComponentInParent<Button>() || label.name == "Title") continue;
+                string fontId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(label.font));
+                string path = "Assets/_Project/Art/UI/Nodleihi/Result/GlassInk-" + fontId + ".mat";
+                var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (!material) { material = new Material(label.font.material); AssetDatabase.CreateAsset(material, path); }
+                material.SetColor("_OutlineColor", new Color(.25f, .19f, .12f, 1));
+                material.SetFloat("_OutlineWidth", .24f); material.EnableKeyword("OUTLINE_ON");
+                EditorUtility.SetDirty(material); label.fontSharedMaterial = material; label.UpdateMeshPadding();
+            }
+        }
+
+        /// <summary>Only the six captions below the podium need a thin navy underlay against the bright glass.</summary>
+        public static void PodiumLabelInk(Transform podium)
+        {
+            for (int place = 0; place < 3; place++)
+            foreach (string caption in new[] { "Team", "Time" })
+            {
+                var label = podium.Find("Step" + place + "/" + caption).GetComponent<TMP_Text>();
+                string fontId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(label.font));
+                string path = "Assets/_Project/Art/UI/Nodleihi/Result/PodiumInk-" + fontId + ".mat";
+                var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (!material) { material = new Material(label.font.material); AssetDatabase.CreateAsset(material, path); }
+                material.SetFloat("_OutlineWidth", 0); material.DisableKeyword("OUTLINE_ON");
+                material.SetColor("_UnderlayColor", new Color(.04f, .10f, .20f, 1));
+                material.SetFloat("_UnderlayOffsetX", 0); material.SetFloat("_UnderlayOffsetY", -.08f);
+                material.SetFloat("_UnderlayDilate", .65f); material.SetFloat("_UnderlaySoftness", 0);
+                material.DisableKeyword("UNDERLAY_INNER"); material.EnableKeyword("UNDERLAY_ON");
+                EditorUtility.SetDirty(material); label.fontSharedMaterial = material; label.UpdateMeshPadding();
+            }
+        }
+
+        private static Material MedalMaterial(int place)
+        {
+            string path = "Assets/_Project/Art/UI/Nodleihi/Result/Medal" + place + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material) { material = new Material(Shader.Find("Nodleihi/UI/Pack Button Palette")); AssetDatabase.CreateAsset(material, path); }
+            material.SetColor("_ShadowColor", place == 1 ? new Color(.33f, .43f, .56f) : new Color(.57f, .24f, .08f));
+            material.SetColor("_FaceColor", place == 1 ? new Color(.77f, .84f, .94f) : new Color(1, .62f, .30f));
+            material.SetColor("_HighlightColor", place == 1 ? Color.white : new Color(1, .88f, .58f));
+            material.SetVector("_LuminanceRange", new Vector4(.42f, .91f, 0, 0)); EditorUtility.SetDirty(material); return material;
+        }
+
+        private static ResultGlassSurface Surface(Transform node, ResultPresentationSettings s, string style, float radius, int kind, float frost, Color top, Color bottom, bool studio = false)
+        {
+            var old = node.GetComponent<Graphic>();
+            Color a = old ? old.color : Color.white;
+            Color b = old is RoundedPanel rounded ? rounded.bottomColor : a;
+            if (old) Object.DestroyImmediate(old);
+            var surface = node.gameObject.AddComponent<ResultGlassSurface>();
+            surface.color = a; surface.bottomColor = b; surface.raycastTarget = false;
+            string path = "Assets/_Project/Art/UI/Nodleihi/Result/Glass-" + style.Replace(' ', '-') + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material) { material = new Material(Shader.Find("Nodleihi/UI/Result Frosted Glass")); AssetDatabase.CreateAsset(material, path); }
+            material.SetTexture("_SceneTex", (studio ? s.celebrationBackground : s.riverbankBackground).texture);
+            material.SetVector("_TintTop", top); material.SetVector("_TintBottom", bottom);
+            material.SetVector("_EdgeColor", style.Contains("Gold") || studio ? new Vector4(1,.92f,.43f,1) : new Vector4(1,.98f,.84f,1));
+            material.SetVector("_BaseGamma", s.backgroundBase); material.SetFloat("_SceneOpacity", studio ? 1 : s.backgroundOpacity);
+            material.SetFloat("_Radius", radius); material.SetFloat("_Kind", kind); material.SetFloat("_Frost", frost); material.SetFloat("_BlurPixels", 24);
+            EditorUtility.SetDirty(material); surface.material = material; return surface;
+        }
+
+        private static void Glass(Transform node, ResultPresentationSettings s)
+        {
+            var baked = node.GetComponent<Graphic>(); if (baked) baked.enabled = false;
+            Remove(node, "Glass frame"); Remove(node, "Glass fill");
+            var frame = NodleihiUi.Panel(node, "Glass frame", 0, 0, 1, 1, s.glassFrame, 18);
+            Ensure<LayoutElement>(frame).ignoreLayout = true;
+            frame.bottomColor = new Color(s.glassFrame.r, s.glassFrame.g, s.glassFrame.b, s.glassFrame.a * .4f);
+            Stretch(frame.rectTransform, Vector2.zero); frame.raycastTarget = false;
+            frame.transform.SetSiblingIndex(0);
+            var frameNode = frame.transform;
+            Surface(frameNode, s, "Panel rim", 18, 1, 0, Color.white, Color.white);
+            var fill = NodleihiUi.Panel(node, "Glass fill", 0, 0, 1, 1, s.glassTop, 17);
+            Ensure<LayoutElement>(fill).ignoreLayout = true;
+            fill.bottomColor = s.glassBottom; fill.raycastTarget = false;
+            Stretch(fill.rectTransform, Vector2.one * 1.1f);
+            fill.transform.SetSiblingIndex(1);
+            var fillNode = fill.transform;
+            Surface(fillNode, s, "Panel", 17, 0, .62f, new Color(.74f,.75f,.72f), new Color(.92f,.83f,.68f));
+            fillNode.SetSiblingIndex(0); frameNode.SetSiblingIndex(1);
+        }
+
+        /// <summary>Album control: the common pack face (yellow for save, cream otherwise), muted light grey while the album has nothing to show.</summary>
+        private static void Control(Button button, Rect rect, bool primary, ResultPresentationSettings s)
         {
             SetRect((RectTransform)button.transform, rect);
-            FrontendSettingsSkin.Action(button, false);
+            FrontendSettingsSkin.Action(button, primary);
             var feedback = button.GetComponent<MapButtonFeedback>();
+            feedback.face.enabled = true;
+            Remove(feedback.content, "Result action face");
             feedback.disabledMaterial = s.disabledControlMaterial;
             feedback.disabledForeground = s.disabledControlForeground;
             feedback.disabledFace = Color.white;
@@ -308,8 +657,11 @@ namespace Noddsay.Nodleihi.Editor
         {
             SetRect((RectTransform)node, rect);
             var button = node.GetComponent<Button>();
+            var oldVisual = node.Find("Visual");
+            if (oldVisual) Remove(oldVisual, "Result action face");
             FrontendSettingsSkin.Action(button, primary);
             var feedback = node.GetComponent<MapButtonFeedback>();
+            feedback.face.enabled = true;
             var label = feedback.content.GetComponentInChildren<TMP_Text>(true);
             var row = IconRow(feedback.content, icon, s);
             label.transform.SetParent(row, false); label.transform.SetAsLastSibling();

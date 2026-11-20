@@ -13,6 +13,7 @@ namespace Noddsay.Nodleihi.Characters
         private Quaternion facing;
         private bool tail;
         public bool HasTail=>tail;
+        public bool ReferenceSeated { get; set; }
         public Vector3 FacePosition=>bones.TryGetValue("Head",out var head)?head.position+transform.up*.28f:transform.position+Vector3.up;
         public void Initialize(bool hasTail)
         {
@@ -34,7 +35,12 @@ namespace Noddsay.Nodleihi.Characters
             float sob=Mathf.Sin(time*9)*2;
             transform.localPosition=origin+Vector3.down*(tail?.10f:.42f);
             transform.localRotation=facing*Quaternion.Euler(0,0,Mathf.Sin(time*3)*1.5f);
-            Turn("Spine",10+sob,transform.right);Turn("Head",-6-sob*.5f,transform.right);
+            Turn("Spine",18+sob,transform.right);Turn("Head",22-sob*.5f,transform.right); // slumped, head hanging
+            if (ReferenceSeated)
+            {
+                transform.localPosition = origin + Vector3.down * (tail ? .16f : .62f);
+                Turn("Spine", -10, transform.right); Turn("Head", -20, transform.right);
+            }
             foreach(var side in new[]{"Left_","Right_"})
             {
                 float sign=side=="Left_"?-1:1;
@@ -42,6 +48,7 @@ namespace Noddsay.Nodleihi.Characters
                 Aim(side+"UpperArm",side+"LowerArm",new Vector3(sign*.20f,-.6f,.75f));
                 Aim(side+"LowerArm",side+"Hand",new Vector3(-sign*.25f,.95f,.08f));
                 CoverFace(side,FacePosition+transform.forward*.3f+transform.right*(sign*.16f));
+                if (ReferenceSeated) CoverFace(side, FacePosition + transform.forward * .40f + transform.right * (sign * .26f) - transform.up * .17f);
             }
         }
         private void CoverFace(string side,Vector3 target)
