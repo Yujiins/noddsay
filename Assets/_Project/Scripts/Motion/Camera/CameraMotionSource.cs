@@ -30,6 +30,8 @@ namespace Noddsay.Motion
         bool roiKeep = true;
         [SerializeField, Range(0f, 0.5f), Tooltip("숙이는 동안 관절 입력 그림의 위쪽을 이 비율만큼 지움(뒷사람 머리 · 어깨). 0이면 안 지움")]
         float topCut = 0.375f;
+        [SerializeField, Tooltip("관절 결과를 한 장면 늦게 받기: 게임이 GPU 결과를 기다리지 않는다(PoseTracker4.Begin · TryComplete). 끄면 예전처럼 장면마다 기다림")]
+        bool asyncPose = true;
 
         /// <summary>자리 주인 고정 추적 켜기 · 끄기(시험 · 비교용). 끄면 지금 주인을 모두 잊는다.</summary>
         public bool OwnerLock
@@ -719,6 +721,7 @@ namespace Noddsay.Motion
         void CloseCamera()
         {
             ReleaseUpright();
+            m_Tracker?.Abandon(); // 한 장면 늦게 받던 장면은 버린다(다시 열면 새 장면부터)
             if (m_Cam == null) return;
             m_Cam.Stop();
             Destroy(m_Cam);
@@ -745,10 +748,11 @@ namespace Noddsay.Motion
                 $"pose={(m_PerfCam > 0 ? m_PerfMs / m_PerfCam : 0):0}ms max={m_PerfMaxMs:0}ms detect={(m_Tracker.DetectorCalls - m_PerfDetect) / span:0.0}/s tracked={tracked} smile={SmileMs:0.0}ms " +
                 $"queue={QualitySettings.maxQueuedFrames} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} " +
                 // 인식 단계별(장면당 ms): 사람 찾기 · 관절 결과 기다림 · 옷 색 읽기, 그리고 장면당 관절 실행 수(추가 관절 = 4 넘는 만큼)
-                $"batched={m_Tracker.Batched} det={PerFrame(m_Tracker.MsDetect - m_PerfDet):0.0}ms lmWait={PerFrame(m_Tracker.MsLandmarkWait - m_PerfLmWait):0.0}ms " +
+                $"batched={m_Tracker.Batched} async={asyncPose} skip={m_AsyncSkipped} det={PerFrame(m_Tracker.MsDetect - m_PerfDet):0.0}ms lmWait={PerFrame(m_Tracker.MsLandmarkWait - m_PerfLmWait):0.0}ms " +
                 $"color={PerFrame(m_Tracker.MsColor - m_PerfColor):0.0}ms lm={PerFrame(m_Tracker.NLandmark - m_PerfNLm):0.0}");
             m_PerfAt = now;
             m_PerfGame = m_PerfCam = 0;
+            m_AsyncSkipped = 0;
             m_PerfMs = m_PerfMaxMs = 0;
             m_PerfDetect = m_Tracker.DetectorCalls;
             m_PerfDet = m_Tracker.MsDetect;
@@ -773,13 +777,18 @@ namespace Noddsay.Motion
         int m_VerifyFrames, m_VerifyBad;
         float m_VerifyLogAt;
 
-        void VerifyFrame(double t)
+        // 비교용을 본 추적기와 같은 장면 · 시각으로 돌린다(본 추적기가 장면을 받은 직후 — 비동기면 Begin 직후, 비교는 결과를 마친 뒤 VerifyCompare)
+        void VerifyRun(double t)
         {
-            // 본 추적기가 이번 장면에 받은 요청 상태를 그대로 넘긴 뒤 같은 장면 · 시각으로 돌린다
+            // 본 추적기가 이번 장면에 받은 요청 상태를 그대로 넘긴다
             Array.Copy(m_Tracker.Owners.AllowCandidate, m_Verify.Owners.AllowCandidate, 4);
             Array.Copy(m_Tracker.Owners.HasRequest, m_Verify.Owners.HasRequest, 4);
             Array.Copy(m_Tracker.ArmsUp, m_Verify.ArmsUp, 4);
             m_Verify.Process(Frame, t, FrameFlipY);
+        }
+
+        void VerifyCompare()
+        {
             m_VerifyFrames++;
             string diff = null;
             for (var i = 0; i < 4 && diff == null; i++)
@@ -827,21 +836,54 @@ namespace Noddsay.Motion
                 m_GameFrames++;
                 m_LongestFrame = Mathf.Max(m_LongestFrame, Time.unscaledDeltaTime);
             }
+            // 한 장면 늦게 받기: 맡겨 둔 장면의 관절이 왔으면 판정까지 마친다(새 카메라 장면이 없는 화면에서도 확인)
+            if (m_Tracker.Pending)
+            {
+                var swc = Stopwatch.StartNew();
+                var done = m_Tracker.TryComplete(Now());
+                m_PendMainMs += swc.Elapsed.TotalMilliseconds;
+                if (done) AfterTrack(m_PendT, Now() - m_PendT, m_PendMainMs);
+            }
             if (!m_Cam.isPlaying || !m_Cam.didUpdateThisFrame || m_Cam.width < 100) return;
             if (m_CamFrames++ == 0) { m_OpenedAt = Time.unscaledTime; m_GameFrames = 0; m_LongestFrame = 0; } // 첫 장면부터 잰다(웹캠이 켜지는 시간은 빼고)
             CheckCameraSpeed();
             if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
             var t = Now(); // 이 장면을 받은 시각
+            m_LastCamT = t;
+            if (m_Tracker.Pending) { m_AsyncSkipped++; return; } // 앞 장면 관절을 기다리는 중: 이 장면은 건너뜀(동기일 때 막혀서 못 받던 장면과 같다)
             var sw = Stopwatch.StartNew();
             UpdateUpright();
+            if (asyncPose && m_Tracker.Batched)
+            {
+                m_Tracker.Begin(Frame, t, FrameFlipY);
+#if UNITY_EDITOR
+                if (m_Verify != null) VerifyRun(t); // 비교용은 같은 장면으로 지금 돌려 두고, 비교는 본 추적기가 마친 뒤
+#endif
+                m_PendT = t;
+                m_PendMainMs = sw.Elapsed.TotalMilliseconds;
+                return;
+            }
             m_Tracker.Process(Frame, t, FrameFlipY);
             sw.Stop();
 #if UNITY_EDITOR
-            if (m_Verify != null) VerifyFrame(t);
+            if (m_Verify != null) VerifyRun(t);
+#endif
+            AfterTrack(t, sw.Elapsed.TotalMilliseconds, sw.Elapsed.TotalMilliseconds);
+        }
+
+        double m_PendT, m_PendMainMs, m_LastCamT;
+        int m_AsyncSkipped;
+
+        // 추적기가 한 장면을 마친 뒤: 판정 · 로그 · 통계. t = 그 장면을 받은 시각, latencyMs = 받은 뒤 관절이 나올 때까지,
+        // mainMs = 그중 게임(메인 스레드)이 실제로 막힌 시간(동기면 둘이 같다)
+        void AfterTrack(double t, double latencyMs, double mainMs)
+        {
+#if UNITY_EDITOR
+            if (m_Verify != null) VerifyCompare();
 #endif
             m_PerfCam++;
-            m_PerfMs += sw.Elapsed.TotalMilliseconds;
-            m_PerfMaxMs = Math.Max(m_PerfMaxMs, sw.Elapsed.TotalMilliseconds);
+            m_PerfMs += mainMs;
+            m_PerfMaxMs = Math.Max(m_PerfMaxMs, mainMs);
             var ar = m_Cam.height / (double)m_Cam.width;
             if (m_Log != null && m_Log.Writing) m_Log.Input(m_Tracker.Seats, ar, Now() - t); // 판정 전 장면(관절) — 재생 벤치용, 판정 결과(F)는 아래
             if (m_Shadows.Count > 0) // 그림자 먼저: 실제 판정에 대한 게임 반응(다음 요청 등)이 그림자의 이번 장면에 섞이지 않게
@@ -849,7 +891,7 @@ namespace Noddsay.Motion
                 var nowMs = Now();
                 foreach (var s in m_Shadows) s.Process(t, nowMs, m_Tracker.Seats, ar);
             }
-            Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
+            Core.Process(t, m_Tracker.Seats, ar, (float)latencyMs);
             if (m_Smile != null && t >= m_NextSmile)
             {
                 m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs);
@@ -858,12 +900,12 @@ namespace Noddsay.Motion
             if (m_Highlight != null && m_Highlight.Recording)
             {
                 for (var slot = 1; slot <= 4; slot++) m_SlotSmile[slot - 1] = Smile(slot);
-                m_Highlight.AddFrame(Frame, FrameFlipY, t, m_SlotSmile);
+                m_Highlight.AddFrame(Frame, FrameFlipY, m_LastCamT, m_SlotSmile); // 담는 그림은 지금 카메라 그림(비동기면 판정한 장면보다 한두 장면 뒤)
             }
             if (m_Stats.Active)
             {
                 for (var slot = 1; slot <= 4; slot++) m_StatSmile[slot - 1] = Smile(slot);
-                m_Stats.Frame(m_GetTracking ??= Core.GetTracking, m_Smile != null ? m_StatSmile : null, sw.Elapsed.TotalMilliseconds);
+                m_Stats.Frame(m_GetTracking ??= Core.GetTracking, m_Smile != null ? m_StatSmile : null, latencyMs); // 요약 inferMs = 장면을 받은 뒤 관절이 나올 때까지(예전과 같은 뜻)
             }
             m_Cue?.Tick(Now()); // 노 젓기 확인: 이어 젓는 횟수 · 창 끝
             if (m_Log != null && m_Log.Writing)

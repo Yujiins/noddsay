@@ -311,7 +311,12 @@ namespace Noddsay.Motion
         }
 
         // 그 칸에서 따라가던 사람을 놓고 다음 장면에 다시 찾는다(뒷사람을 잡고 있는 동안 플레이어가 들어오면 찾을 수 있게).
-        public void Forget(int tile) { m_State[tile].Lose(); LostReason[tile] = "forget"; }
+        public void Forget(int tile)
+        {
+            if (Pending) { m_ForgetLater[tile] = true; return; } // 맡겨 둔 장면을 마친 뒤 놓는다(그 장면의 판단 중에 영역이 사라지지 않게)
+            m_State[tile].Lose();
+            LostReason[tile] = "forget";
+        }
 
         // 마지막으로 놓친 까닭(기록용): presence(사람 확률 낮음) · share(어깨 가운데가 칸 몫 + 여유 밖) · detect(새로 찾았는데 없음) · same(옆 칸과 같은 사람) · forget
         //   · hold(자리 주인인지 보류 중) · owner(자리 주인이 아니라 거절)
@@ -319,8 +324,80 @@ namespace Noddsay.Motion
         // 마지막 장면의 어깨 가운데(원본 영상 비율, 사람이 없으면 마지막 값)
         public readonly float[] CenterX = new float[4], CenterY = new float[4];
 
+        // ---- 한 장면 늦게 받기(비동기): 게임이 GPU 결과를 기다리지 않게 ----
+        // Begin이 사람 찾기 · 4칸 첫 관절을 맡기고 관절 결과 읽기를 요청만 한다. TryComplete가 다음 장면들에서 끝났는지만 보고, 끝났으면 판단까지 마친다.
+        //   결과가 올 때까지 새 장면은 받지 않는다(칸 그림을 덮지 않아 옷 색도 같은 장면에서 읽는다). 계산 · 판단 순서는 Process와 같다.
+        //   기다리는 곳이 남는 것: 사람 찾기 결과(놓친 칸만, Begin 안) · 드문 추가 관절(새 후보 재시도 · 보호 해제 검사 · 재확인, 마칠 때).
+        //   Batched = false(차례 모드)면 Begin이 Process와 같다(바로 마침).
+        public bool Pending { get; private set; }
+        double m_PendingMs;
+        readonly bool[] m_ForgetLater = new bool[4];
+        static readonly string[] k_LmOutputs = { "Identity", "Identity_1", "Identity_4" };
+        const double k_AsyncMaxWaitMs = 500; // 이보다 오래 안 끝나면 기다려서라도 마친다(읽기 요청이 끝나지 않는 일에 대비)
+
+        public void Begin(Texture frame, double timeMs, bool flipY = false)
+        {
+            if (Pending) return; // 맡긴 장면을 마칠 때까지 새 장면은 받지 않는다
+            if (!Batched) { Process(frame, timeMs, flipY); return; }
+            Plan(timeMs);
+            var timeSec = timeMs / 1000.0;
+            for (var i = 0; i < 4; i++) ScheduleDetect(i, frame, flipY);
+            for (var i = 0; i < 4; i++) Prepare(i, timeSec);
+            for (var i = 0; i < 4; i++)
+                if (m_Prep[i].go)
+                    foreach (var name in k_LmOutputs) m_Landmarkers[i].PeekOutput(name).ReadbackRequest();
+            m_PendingMs = timeMs;
+            Pending = true;
+        }
+
+        // 맡긴 장면의 관절이 다 왔으면(또는 너무 오래 걸리면) 판단까지 마치고 true. nowMs = 지금 시각(Begin과 같은 시계).
+        public bool TryComplete(double nowMs)
+        {
+            if (!Pending) return false;
+            if (nowMs - m_PendingMs < k_AsyncMaxWaitMs)
+                for (var i = 0; i < 4; i++)
+                {
+                    if (!m_Prep[i].go) continue;
+                    foreach (var name in k_LmOutputs)
+                        if (!m_Landmarkers[i].PeekOutput(name).IsReadbackRequestDone()) return false;
+                }
+            Pending = false;
+            for (var i = 0; i < 4; i++) Complete(i, m_PendingMs);
+            DropSamePerson();
+            for (var i = 0; i < 4; i++)
+                if (m_ForgetLater[i]) { m_ForgetLater[i] = false; Forget(i); }
+            return true;
+        }
+
+        // 맡겨 둔 장면을 판단 없이 버린다(카메라를 닫을 때). 자리 결과는 앞 장면 그대로, 미뤄 둔 Forget은 지금 한다.
+        public void Abandon()
+        {
+            if (!Pending) return;
+            Pending = false;
+            for (var i = 0; i < 4; i++)
+                if (m_ForgetLater[i]) { m_ForgetLater[i] = false; Forget(i); }
+        }
+
         // 한 장면 처리. frame = 카메라 원본(거울 아님), timeMs = 그 장면을 받은 시각(필터가 씀), flipY = 웹캠 그림이 위아래로 뒤집혀 오면 true.
         public void Process(Texture frame, double timeMs, bool flipY = false)
+        {
+            if (Pending) TryComplete(double.PositiveInfinity); // 비동기로 맡긴 장면이 남았으면 먼저 마친다
+            Plan(timeMs);
+            var timeSec = timeMs / 1000.0;
+            if (Batched)
+            {
+                // 사람 찾기를 다 맡기고 → 칸마다 사람 찾기 결과를 읽어 첫 관절을 맡기고 → 칸마다 관절 결과를 읽어 판단(기다림은 묶음마다 한 번)
+                for (var i = 0; i < 4; i++) ScheduleDetect(i, frame, flipY);
+                for (var i = 0; i < 4; i++) Prepare(i, timeSec);
+                for (var i = 0; i < 4; i++) Complete(i, timeMs);
+            }
+            else
+                for (var i = 0; i < 4; i++) { ScheduleDetect(i, frame, flipY); Prepare(i, timeSec); Complete(i, timeMs); }
+            DropSamePerson();
+        }
+
+        // 장면 시작: 시각 · 장면 번호, 이번 장면에 사람 찾기를 할 빈 자리, 칸별 표시 초기화
+        void Plan(double timeMs)
         {
             m_NowMs = timeMs;
             m_Frame++;
@@ -333,18 +410,12 @@ namespace Noddsay.Motion
                 m_DetectNow[i] = lost && budget > 0 && (!idle || EmptySearchEvery <= 1 || (m_Frame + i) % EmptySearchEvery == 0);
                 if (m_DetectNow[i]) budget--;
             }
-            var timeSec = timeMs / 1000.0;
             for (var i = 0; i < 4; i++) m_Checked[i] = m_OwnerOk[i] = false;
             m_DetectUsed = 0;
-            if (Batched)
-            {
-                // 사람 찾기를 다 맡기고 → 칸마다 사람 찾기 결과를 읽어 첫 관절을 맡기고 → 칸마다 관절 결과를 읽어 판단(기다림은 묶음마다 한 번)
-                for (var i = 0; i < 4; i++) ScheduleDetect(i, frame, flipY);
-                for (var i = 0; i < 4; i++) Prepare(i, timeSec);
-                for (var i = 0; i < 4; i++) Complete(i, timeMs);
-            }
-            else
-                for (var i = 0; i < 4; i++) { ScheduleDetect(i, frame, flipY); Prepare(i, timeSec); Complete(i, timeMs); }
+        }
+
+        void DropSamePerson()
+        {
             // 이웃 칸이 같은 사람을 잡았으면(여유 때문에 생길 수 있음) 놓을 칸을 고른다:
             // 한쪽만 그 사람을 자기 주인으로 통과시켰으면 주인 쪽이 갖고, 아니면 그 사람이 몫 밖인 칸 쪽을 놓는다
             for (var i = 0; i < 3; i++)
