@@ -121,7 +121,11 @@ namespace Noddsay.Nodleihi.Editor
                         view.cards[1].onClick.Invoke(); break;
                     case 1:
                         Require(view.SelectedIndex == 1 && view.title.text == "헬리오스의 모래시계", "desert title is bound to the selected destination");
-                        Require(flow.SelectedStage == null && !view.beginButton.interactable, "preview-only desert never starts the river by mistake");
+                        // The desert has been a playable stage since Stage02_Desert was registered; it must start itself, never the river.
+                        Require(view.Selected.stage && flow.SelectedStage == view.Selected.stage && flow.SelectedStage.sceneName == "Stage02_Desert",
+                            "desert selection binds the desert stage, never the river by mistake");
+                        Require(view.destinations[2].stage && view.destinations[2].stage.sceneName == "Stage03_Christmas",
+                            "the Christmas card binds the Christmas stage");
                         ReviewCardSpacing("desert selection");
                         Require(!view.IsMoving, "camera reaches desert closeup"); Capture("03-desert", view);
                         view.cards[0].onClick.Invoke(); view.Tick(.2f);
@@ -224,11 +228,11 @@ namespace Noddsay.Nodleihi.Editor
             var nodes = view.GetComponentsInChildren<Transform>(true);
             Require(nodes.All(t => t.name != "Game logo" && t.name != "Navigation rail"),
                 "map composition contains neither a redundant game logo nor a navigation rail");
-            Require(view.destinations.Length == 2 && view.cards.Length == 2,
-                "only the river and desert are selectable destinations");
+            Require(view.destinations.Length == 3 && view.cards.Length == 3 && view.World.closeups.Length == 3,
+                "the river, desert and Christmas run are the selectable destinations, each with its own close-up");
             Require(view.destinations.All(d => d && d.conceptImage &&
                 AssetDatabase.GetAssetPath(d.conceptImage).Replace('\\', '/').Contains("/Concepts/")) &&
-                view.destinations.Select(d => d.conceptImage).Distinct().Count() == 2,
+                view.destinations.Select(d => d.conceptImage).Distinct().Count() == view.destinations.Length,
                 "destinations use separate authored concept images from the Concepts directory");
             for (int i = 0; i < view.cards.Length; i++)
                 Require(view.cards[i].GetComponentsInChildren<Image>(true).Any(image => image.sprite == view.destinations[i].conceptImage),

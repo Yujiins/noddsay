@@ -17,7 +17,9 @@ namespace Noddsay.Nodleihi.Editor
             var future = rig.transform.Cast<Transform>().FirstOrDefault(t => t.name.StartsWith("03 • An undiscovered coast", StringComparison.Ordinal));
             if (!future) throw new InvalidOperationException("The map world is missing its undiscovered coast.");
             // Map progression runs along local +X. Camera anchors and the distant nearshore stay authored.
-            future.localPosition = new Vector3(62, MapSelectionComposition.OceanHeight(62,19) + .22f, 19);
+            // x=62 now holds the Christmas island; the mist waits one slot further along the route.
+            float x = Noddsay.Editor.ChristmasMapBuilder.FutureRegionX;
+            future.localPosition = new Vector3(x, MapSelectionComposition.OceanHeight(x,19) + .22f, 19);
             future.localScale = Vector3.one;
             future.localRotation = Quaternion.identity;
             Persist(future);

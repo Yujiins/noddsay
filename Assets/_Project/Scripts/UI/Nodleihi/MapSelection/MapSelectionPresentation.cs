@@ -198,6 +198,9 @@ namespace Noddsay.Nodleihi.MapSelection
             SetAvailability(Selected.stage != null);
             BeginMove(world.closeups[index]);
             RefreshCards();
+            // Selecting from the world (island click) does not move UI focus, so bring the chosen card into the list view.
+            var list = cards[index] ? cards[index].GetComponentInParent<MapDestinationScroll>() : null;
+            if (list) list.EnsureVisible((RectTransform)cards[index].transform);
             SelectionChanged?.Invoke(Selected);
         }
         private void ShowDifficulty(int stars)

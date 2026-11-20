@@ -63,7 +63,8 @@ namespace Noddsay.Gameplay
         {
             if (!clips.TryGetValue(key, out var clip))
             {
-                clip = Resources.Load<AudioClip>("Audio/" + (key == "Desert" ? "DesertLoop" : key));
+                // Map songs play their seamless loop edits (the tail cross-faded into the intro).
+                clip = Resources.Load<AudioClip>("Audio/" + (key == "Desert" ? "DesertLoop" : key == "Christmas" ? "ChristmasLoop" : key));
                 clips[key] = clip;
             }
             return clip;
@@ -157,8 +158,8 @@ namespace Noddsay.Gameplay
                 var page = currentFlow.Current;
                 if (page == NodleihiPage.Race || currentFlow.IsStartCountdown)
                 {
-                    key = currentFlow.Stage && currentFlow.Stage.Boat(0)
-                        && currentFlow.Stage.Boat(0).CourseMotor != null ? "Desert" : "River";
+                    var motor = currentFlow.Stage && currentFlow.Stage.Boat(0) ? currentFlow.Stage.Boat(0).CourseMotor : null;
+                    key = motor is Noddsay.Desert.DesertCarpetController ? "Desert" : motor is Noddsay.Christmas.ChristmasBoatMotor ? "Christmas" : "River";
                     if (currentFlow.IsStartCountdown) volume = .32f;
                 }
                 else if (page == NodleihiPage.Character || page == NodleihiPage.Map

@@ -17,6 +17,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Project/Scenes/Stage02_Desert.unity
     guid: 843be4a4078fe294aa536a45ba6a21c4
+  - enabled: 1
+    path: Assets/_Project/Scenes/Stage03_Christmas.unity
+    guid: eb335e738d73f744195fcba267fbeb56
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

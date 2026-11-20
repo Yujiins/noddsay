@@ -23,8 +23,9 @@ namespace Noddsay.Gameplay
         public enum OarSide { Left, Right }
         public enum StrokeDirection { Forward, Backward }
         /// <summary>Timed stuns an item can put on the hull; each source is tracked on its own (see <see cref="ApplyStun"/>).</summary>
-        public enum StunSource { Siren = 0, LightningArrow = 1 }
-        private const int ExternalStunSourceCount = 2;
+        /// <summary>Snowball: the rolling snowball on the Christmas run (ChristmasSnowball) dazes a sled it reaches.</summary>
+        public enum StunSource { Siren = 0, LightningArrow = 1, Snowball = 2 }
+        private const int ExternalStunSourceCount = 3;
 
         [Header("Each key press is one stroke (A/D forward, Z/C backward)")]
         [SerializeField, Min(0f), Tooltip("Speed one forward stroke adds. 0.95 → 1.9 on 2026-11-06 (S15P31A206-224): one stroke goes about 2.7x as far, steady rowing about 2x (up to maximumSpeed).")]

@@ -50,6 +50,8 @@ namespace Noddsay.Gameplay
         // Height, in the carpet's own space, where a seated figure's lowest point rests: the imported flying carpet's deck top
         // around the seats is .45-.46, so the figure presses 2 cm into it instead of showing through its .14 m thick slab.
         private const float CarpetSeatHeight = .43f;
+        [SerializeField, Tooltip("Height in the boat's space where a seated figure's lowest point rests on a flat deck (course-motor boats). .43 suits the flying carpet; the Christmas sled sets its own deck top.")]
+        private float deckSeatHeight = CarpetSeatHeight;
         // The carpet's deck around the seats, in its own space: about 2.6 m wide and 3.2 m long.
         private const float CarpetHalfWidth = 1.3f, CarpetHalfLength = 1.6f;
         private Transform deckModel;
@@ -157,9 +159,9 @@ namespace Noddsay.Gameplay
                 return;
             }
             deckModel = model;
-            model.position += boat.transform.TransformVector(Vector3.up * (CarpetSeatHeight - bottom));
-            lowest += CarpetSeatHeight - bottom;
-            while (lowest < CarpetSeatHeight - .01f && legLift > -60f)
+            model.position += boat.transform.TransformVector(Vector3.up * (deckSeatHeight - bottom));
+            lowest += deckSeatHeight - bottom;
+            while (lowest < deckSeatHeight - .01f && legLift > -60f)
             {
                 RaiseLegs(-10f);
                 LowestOnDeck(seat, out float raised);

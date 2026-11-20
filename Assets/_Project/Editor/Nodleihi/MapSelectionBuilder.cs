@@ -51,8 +51,8 @@ namespace Noddsay.Nodleihi.Editor
             try
             {
                 var view = page.GetComponent<MapSelectionPresentation>();
-                if (!view || view.cards == null || view.cards.Length != 2)
-                    throw new InvalidOperationException("The map page must contain its two destination cards.");
+                if (!view || view.cards == null || view.cards.Length < 2)
+                    throw new InvalidOperationException("The map page must contain its destination cards.");
                 foreach (var card in view.cards)
                 {
                     var feedback = card.GetComponent<MapButtonFeedback>();
@@ -199,7 +199,7 @@ namespace Noddsay.Nodleihi.Editor
             {
                 rig.transform.Cast<Transform>().First(t => t.name.StartsWith("01 • Poseidon's river")),
                 rig.transform.Cast<Transform>().First(t => t.name.StartsWith("02 • Helios' dunes"))
-            };
+            }.Concat(rig.transform.Cast<Transform>().Where(t => t.name == Noddsay.Editor.ChristmasMapBuilder.IslandName)).ToArray();
         }
 
         private static void ConfigureWorldInput(MapSelectionPresentation view)
@@ -229,6 +229,10 @@ namespace Noddsay.Nodleihi.Editor
             var world=AssetDatabase.LoadAssetAtPath<MapDioramaRig>(WorldPath);
             var destinations=new[]{AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/River.asset"),AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/Desert.asset")};
             if(!world || destinations.Any(d=>!d)) throw new InvalidOperationException("Build the sandbox first.");
+            var christmas=AssetDatabase.LoadAssetAtPath<MapDestination>(Settings+"/Christmas.asset");
+            // The Christmas card needs its island close-up (noddsay/Christmas/5); never bind a card without a camera anchor.
+            if(christmas && world.closeups.Length>destinations.Length) destinations=destinations.Append(christmas).ToArray();
+            if(world.closeups.Length<destinations.Length) throw new InvalidOperationException("Each destination card needs a world close-up; rerun noddsay/Christmas/5 Add map selection card.");
             var page=PrefabUtility.LoadPrefabContents(PagePath);
             try
             {
@@ -311,10 +315,13 @@ namespace Noddsay.Nodleihi.Editor
             overline.characterSpacing=3; TextShadow(overline);
             var heading=Text(p,"Heading","어디로 떠날까요?",40,60,330,43,31,Color.white,true,TextAlignmentOptions.MidlineLeft);
             ConfigureHeadingOutline(heading);
-            view.cards=new Button[2]; view.cardBorders=new Graphic[2]; view.cardStates=new TMP_Text[2];
-            for(int i=0;i<2;i++)
+            string[] cardNames={"River","Desert","Christmas"}, regions={"01  강","02  사막","03  설원"},
+                states={"물길을 따라, 집으로","태양이 남긴 모래의 바다","썰매를 타고, 선물 마을로"};
+            int count=destinations.Length;
+            view.cards=new Button[count]; view.cardBorders=new Graphic[count]; view.cardStates=new TMP_Text[count];
+            for(int i=0;i<count;i++)
             {
-                var root=Node(p,i==0?"River":"Desert",40,132+i*205,288,186);
+                var root=Node(p,cardNames[i],40,132+i*205,288,186);
                 var visual=Node(root,"Visual",0,0,288,186);
                 var shadow=Panel(visual,"Lift shadow",1,7,288,186,new Color(.04f,.18f,.2f,.28f),22);
                 var border=Panel(visual,"Selection rim",0,0,288,186,Color.white,22); border.raycastTarget=true;
@@ -322,9 +329,9 @@ namespace Noddsay.Nodleihi.Editor
                 var mask=Panel(visual,"Concept mask",7,7,274,130,Color.white,15); mask.gameObject.AddComponent<Mask>().showMaskGraphic=false;
                 Image(mask.transform,"Concept",destinations[i].conceptImage,0,-12,274,154).preserveAspect=false;
                 var tag=Panel(visual,"Region badge",17,17,68,23,new Color(.05f,.22f,.24f,.8f),11);
-                Text(tag.transform,"Region",i==0?"01  강":"02  사막",0,0,68,23,11,Color.white,true);
+                Text(tag.transform,"Region",regions[i],0,0,68,23,11,Color.white,true);
                 Text(visual,"Caption",destinations[i].title,16,143,256,30,20,Hex("173C49"),true,TextAlignmentOptions.MidlineLeft);
-                var state=Text(visual,"State",i==0?"물길을 따라, 집으로":"태양이 남긴 모래의 바다",17,171,250,1,0,Hex("497677"));
+                var state=Text(visual,"State",states[i],17,171,250,1,0,Hex("497677"));
                 state.gameObject.SetActive(false);
                 var mark=Panel(visual,"Selected",244,-11,50,50,Hex("FFD768"),25);
                 Panel(mark.transform,"Bright rim",3,3,44,44,Color.white,22);
@@ -449,7 +456,7 @@ namespace Noddsay.Nodleihi.Editor
             }
             var badge = UnknownPanel(root,"Region badge",17,17,94,23,new Color(.16f,.30f,.36f,.57f),11);
             badge.transform.SetSiblingIndex(4);
-            UnknownText(badge.transform,"Region","03  미발견",0,0,94,23,11,Color.white,titleFont,TextAlignmentOptions.Center);
+            UnknownText(badge.transform,"Region","04  미발견",0,0,94,23,11,Color.white,titleFont,TextAlignmentOptions.Center);
             UnknownPanel(root,"Lock medallion",115,43,58,58,new Color(.98f,1,1,.76f),29).transform.SetSiblingIndex(5);
             var lockRect = UnknownRect(root,"Lock",131,56,26,31);
             lockRect.pivot = new Vector2(.5f,.5f); lockRect.anchoredPosition += new Vector2(13,-15.5f);
