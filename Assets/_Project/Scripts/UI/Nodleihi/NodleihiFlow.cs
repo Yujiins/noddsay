@@ -413,7 +413,12 @@ namespace Noddsay.Nodleihi
             if (mapPresentation) mapPresentation.SetPreparing(true);
             try
             {
-                if (IsOffline) { Match.mapId = stage.sceneName; Match.mapName = stage.displayName; }
+                if (IsOffline)
+                {
+                    // Web-launched players use the local roster and race under the catalog ID recorded by gameplay logs.
+                    Match.mapId = AppSession.IsSignedIn ? CatalogMapId(stage) ?? stage.sceneName : stage.sceneName;
+                    Match.mapName = stage.displayName;
+                }
                 else
                 {
                     var map = Service.FindMap(stage.serverSceneKey);

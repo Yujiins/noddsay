@@ -25,6 +25,17 @@
         "START",
         "FINISH"
       ]
+    },
+    {
+      "mapId": "christmas-sled",
+      "name": "산타의 눈 내린 밤",
+      "sceneKey": "Stage03_Christmas",
+      "mapVersion": "1.0.0",
+      "rulesVersion": "1.0.0",
+      "checkpoints": [
+        "START",
+        "FINISH"
+      ]
     }
   ],
   "items": [
