@@ -41,6 +41,9 @@ namespace Noddsay.Motion
                 if (m_Tracker == null) return;
                 m_Tracker.Owners.Enabled = value;
                 if (!value) m_Tracker.Owners.Clear();
+#if UNITY_EDITOR
+                if (m_Verify != null) { m_Verify.Owners.Enabled = value; if (!value) m_Verify.Owners.Clear(); }
+#endif
                 m_Log?.Event("OWN", "0,SWITCH," + (value ? "on" : "off"));
             }
         }
@@ -77,7 +80,7 @@ namespace Noddsay.Motion
         readonly float[] m_SlotSmile = new float[4];
         readonly HighlightPlayer[] m_Players = new HighlightPlayer[2]; // 팀마다 재생 부품(PlayHighlight가 처음 부를 때 만듦)
         double m_NextSmile;
-        const double k_SmileMs = 50;
+        const double k_SmileMs = 50, k_SmileMsAndroid = 150; // 웃음 점수 한 명을 매기는 간격(폰은 느리게: 한 명 약 14 ms라 fps 손해를 줄임)
         // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
         CameraRaceStats m_Stats = new(); // 노 젓기 확인 동안은 멈출 수 있는 시계로 새로 만든다(TutorialClock)
         readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
@@ -270,6 +273,9 @@ namespace Noddsay.Motion
             if (m_Tracker != null && m_Tracker.Owners.Enabled)
             {
                 m_Tracker.Owners.Clear();
+#if UNITY_EDITOR
+                m_Verify?.Owners.Clear();
+#endif
                 m_Log.Event("OWN", "0,CLEAR," + (completed ? "completed" : "aborted"));
             }
             PollItems(); // 끝나기 직전 변화까지
@@ -603,8 +609,7 @@ namespace Noddsay.Motion
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
                 Core.RequestPairNear += LogPairNear;
-                // 폰: 웃음 점수는 끈다(장면당 약 14 ms, Android는 하이라이트 저장도 없음).
-                var android = Application.platform == RuntimePlatform.Android;
+                // 폰: 웃음 점수는 느리게 매긴다(k_SmileMsAndroid). 하이라이트는 폰에서도 담고, 저장은 HighlightSaver(Android MediaCodec).
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Tracker.Detected += LogDetect;
                 m_Tracker.Owners.Enabled = ownerLock;
@@ -612,9 +617,19 @@ namespace Noddsay.Motion
                 m_Tracker.TopCut = topCut;
                 m_Tracker.OwnerNote += LogOwner;
                 m_Tracker.ProtectNote += LogProtect;
-                m_Smile = android ? null : SmileScorer.TryCreate();
-                // Android에는 MP4 저장이 없어서(HighlightSaver) 녹화 비용(장면마다 GPU 읽기 + JPG)을 쓰지 않는다.
-                if (m_Smile != null && !android) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
+#if UNITY_EDITOR
+                if (VerifyBatch)
+                {
+                    // 비교용: 예전 순서(칸마다 차례)로 도는 추적기. 본 추적기가 받는 일을 똑같이 받고(아래 m_Verify 줄들), 로그 이벤트는 연결하지 않는다
+                    m_Verify = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv) { Batched = false, RoiKeep = roiKeep, TopCut = topCut };
+                    m_Verify.Owners.Enabled = ownerLock;
+                    m_VerifyFrames = m_VerifyBad = 0;
+                    UnityEngine.Debug.Log("[verifyBatch] 켜짐: 일괄 실행 결과를 칸마다 차례로 도는 추적기와 매 장면 비교해요");
+                }
+#endif
+                m_Smile = SmileScorer.TryCreate();
+                // 웃음 모델이 있을 때만 담는다(웃음 점수로 순간을 고름).
+                if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = k_UseSavedLevel;
                 OpenCameraWhenAllowed();
             }
@@ -728,12 +743,69 @@ namespace Noddsay.Motion
             UnityEngine.Debug.Log($"[perf] backend={MotionBackend.Current} gpu={SystemInfo.graphicsDeviceName} api={SystemInfo.graphicsDeviceType} " +
                 $"game={m_PerfGame / span:0.0}fps cam={m_PerfCam / span:0.0}fps {m_Cam.width}x{m_Cam.height} rot={m_Cam.videoRotationAngle} vflip={m_Cam.videoVerticallyMirrored} " +
                 $"pose={(m_PerfCam > 0 ? m_PerfMs / m_PerfCam : 0):0}ms max={m_PerfMaxMs:0}ms detect={(m_Tracker.DetectorCalls - m_PerfDetect) / span:0.0}/s tracked={tracked} smile={SmileMs:0.0}ms " +
-                $"queue={QualitySettings.maxQueuedFrames} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]}");
+                $"queue={QualitySettings.maxQueuedFrames} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} " +
+                // 인식 단계별(장면당 ms): 사람 찾기 · 관절 결과 기다림 · 옷 색 읽기, 그리고 장면당 관절 실행 수(추가 관절 = 4 넘는 만큼)
+                $"batched={m_Tracker.Batched} det={PerFrame(m_Tracker.MsDetect - m_PerfDet):0.0}ms lmWait={PerFrame(m_Tracker.MsLandmarkWait - m_PerfLmWait):0.0}ms " +
+                $"color={PerFrame(m_Tracker.MsColor - m_PerfColor):0.0}ms lm={PerFrame(m_Tracker.NLandmark - m_PerfNLm):0.0}");
             m_PerfAt = now;
             m_PerfGame = m_PerfCam = 0;
             m_PerfMs = m_PerfMaxMs = 0;
             m_PerfDetect = m_Tracker.DetectorCalls;
+            m_PerfDet = m_Tracker.MsDetect;
+            m_PerfLmWait = m_Tracker.MsLandmarkWait;
+            m_PerfColor = m_Tracker.MsColor;
+            m_PerfNLm = m_Tracker.NLandmark;
         }
+#if UNITY_EDITOR
+        // ---- 일괄 실행 검증(에디터 전용, docs/design/android-pose-batch.md): 메뉴로 켜고 Play → 매 장면 차례 모드 추적기와 결과를 비교 ----
+        const string k_VerifyKey = "Noddsay.VerifyPoseBatch";
+        static bool VerifyBatch => UnityEditor.SessionState.GetBool(k_VerifyKey, false);
+        [UnityEditor.MenuItem("noddsay/Motion/Verify Pose Batch (next Play)")]
+        static void ToggleVerifyBatch()
+        {
+            UnityEditor.SessionState.SetBool(k_VerifyKey, !VerifyBatch);
+            UnityEngine.Debug.Log("[verifyBatch] 다음 Play부터 " + (VerifyBatch ? "켬" : "끔"));
+        }
+        [UnityEditor.MenuItem("noddsay/Motion/Verify Pose Batch (next Play)", true)]
+        static bool ToggleVerifyBatchCheck() { UnityEditor.Menu.SetChecked("noddsay/Motion/Verify Pose Batch (next Play)", VerifyBatch); return true; }
+
+        PoseTracker4 m_Verify;
+        int m_VerifyFrames, m_VerifyBad;
+        float m_VerifyLogAt;
+
+        void VerifyFrame(double t)
+        {
+            // 본 추적기가 이번 장면에 받은 요청 상태를 그대로 넘긴 뒤 같은 장면 · 시각으로 돌린다
+            Array.Copy(m_Tracker.Owners.AllowCandidate, m_Verify.Owners.AllowCandidate, 4);
+            Array.Copy(m_Tracker.Owners.HasRequest, m_Verify.Owners.HasRequest, 4);
+            Array.Copy(m_Tracker.ArmsUp, m_Verify.ArmsUp, 4);
+            m_Verify.Process(Frame, t, FrameFlipY);
+            m_VerifyFrames++;
+            string diff = null;
+            for (var i = 0; i < 4 && diff == null; i++)
+            {
+                SeatPose a = m_Tracker.Seats[i], b = m_Verify.Seats[i];
+                if (a.present != b.present) diff = $"칸 {i} present {a.present}/{b.present}";
+                else if (m_Tracker.LostReason[i] != m_Verify.LostReason[i]) diff = $"칸 {i} LostReason {m_Tracker.LostReason[i]}/{m_Verify.LostReason[i]}";
+                else if (m_Tracker.Owners.StateOf(i) != m_Verify.Owners.StateOf(i)) diff = $"칸 {i} 주인 {m_Tracker.Owners.StateOf(i)}/{m_Verify.Owners.StateOf(i)}";
+                else if (a.present)
+                    for (var k = 0; k < 33 && diff == null; k++)
+                    {
+                        PoseLandmark p = a.landmarks[k], q = b.landmarks[k];
+                        if (p.x != q.x || p.y != q.y || p.visibility != q.visibility || !a.world[k].Equals(b.world[k])) diff = $"칸 {i} 관절 {k} ({p.x},{p.y}) / ({q.x},{q.y})";
+                    }
+            }
+            if (diff != null && m_VerifyBad++ == 0) UnityEngine.Debug.LogWarning($"[verifyBatch] 첫 불일치 장면 {m_VerifyFrames}: {diff}");
+            if (Time.unscaledTime - m_VerifyLogAt >= 2f)
+            {
+                m_VerifyLogAt = Time.unscaledTime;
+                UnityEngine.Debug.Log($"[verifyBatch] 장면 {m_VerifyFrames} · 불일치 {m_VerifyBad}");
+            }
+        }
+#endif
+        double m_PerfDet, m_PerfLmWait, m_PerfColor;
+        int m_PerfNLm;
+        double PerFrame(double total) => m_PerfCam > 0 ? total / m_PerfCam : 0;
 
         void Update()
         {
@@ -764,6 +836,9 @@ namespace Noddsay.Motion
             UpdateUpright();
             m_Tracker.Process(Frame, t, FrameFlipY);
             sw.Stop();
+#if UNITY_EDITOR
+            if (m_Verify != null) VerifyFrame(t);
+#endif
             m_PerfCam++;
             m_PerfMs += sw.Elapsed.TotalMilliseconds;
             m_PerfMaxMs = Math.Max(m_PerfMaxMs, sw.Elapsed.TotalMilliseconds);
@@ -777,7 +852,7 @@ namespace Noddsay.Motion
             Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
             if (m_Smile != null && t >= m_NextSmile)
             {
-                m_NextSmile = t + k_SmileMs;
+                m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs);
                 m_Smile.ScoreNext(Frame, m_Tracker.Seats, FrameFlipY, Core.Gate.Verdict);
             }
             if (m_Highlight != null && m_Highlight.Recording)
@@ -816,6 +891,9 @@ namespace Noddsay.Motion
                 if ((v != SeatVerdict.Background && v != SeatVerdict.NotStanding) || t - m_Redetect[tile] < k_RedetectMs) continue;
                 m_Redetect[tile] = t;
                 m_Tracker.Forget(tile);
+#if UNITY_EDITOR
+                m_Verify?.Forget(tile); // 비교용은 스스로 판단하지 않고 본 추적기를 따른다
+#endif
                 Core.Gate.Redetected(tile); // 다른 사람을 잡으면 거르기 기록을 처음부터(같은 사람이면 이어 씀)
             }
         }
@@ -874,7 +952,11 @@ namespace Noddsay.Motion
             if (e.motionCode == MotionCode.CircleO && e.playerSlot >= 1 && e.playerSlot <= 4 && m_Tracker != null)
             {
                 var tile = MotionBrain.TileOfSlot(e.playerSlot);
-                var note = m_Tracker.Owners.Register(tile, Now(), "O");
+                var at = Now();
+                var note = m_Tracker.Owners.Register(tile, at, "O");
+#if UNITY_EDITOR
+                m_Verify?.Owners.Register(tile, at, "O"); // 같은 시각으로
+#endif
                 if (note != null) LogOwner(tile, note);
             }
         }
@@ -958,6 +1040,10 @@ namespace Noddsay.Motion
             m_Log?.Dispose();
             m_Log = null;
             m_Tracker?.Dispose();
+#if UNITY_EDITOR
+            m_Verify?.Dispose();
+            m_Verify = null;
+#endif
             m_Smile?.Dispose();
             m_Smile = null;
             m_Highlight?.Dispose(); // 경기 중에 꺼지면 담던 것은 버린다(이미 고른 LastHighlights는 남음)
