@@ -43,7 +43,8 @@ namespace Noddsay.Editor
             if (SceneManager.GetActiveScene().path != ScenePath) throw new InvalidOperationException("Open " + ScenePath + " (the concept is rendered from it).");
             MapSelectionWorkspace.StopPreview();
             Converted.Clear(); Prefabs.Clear(); rng = new Random(1225); propScale = 1f;
-            var concept = RenderConcept();
+            // The card art is the illustration supplied for the map (2026-11-20); only render a placeholder when it is missing.
+            var concept = File.Exists(ConceptPath) ? ImportConcept() : RenderConcept();
             var destination = Destination(concept);
             BuildIsland();
             AddCard(destination);
@@ -86,6 +87,11 @@ namespace Noddsay.Editor
                 RenderSettings.fogColor = fogColor; RenderSettings.fogStartDistance = fogStart; RenderSettings.fogEndDistance = fogEnd;
                 Object.DestroyImmediate(sled); Object.DestroyImmediate(camera.gameObject);
             }
+            return ImportConcept();
+        }
+
+        private static Sprite ImportConcept()
+        {
             AssetDatabase.ImportAsset(ConceptPath);
             var importer = (TextureImporter)AssetImporter.GetAtPath(ConceptPath);
             importer.textureType = TextureImporterType.Sprite; importer.spriteImportMode = SpriteImportMode.Single;
@@ -261,25 +267,25 @@ namespace Noddsay.Editor
             for (int i = 0; i < 6; i++)
             {
                 float x = -1.3f + i * .52f, z = 2.6f + (i % 2) * .7f;
-                On(i % 2 == 0 ? Voxel : Winter, i % 2 == 0 ? "Big_Gift_" + Pick(1, 2, 3, 4, 5) : "Gift" + Pick(1, 2, 3, 4), x, z, Next(.5f, .75f), Next(0f, 360f));
+                On(Polycraft, "Present_Box_Pattern_" + rng.Next(24).ToString("00"), x, z, Next(.5f, .75f), Next(0f, 360f));
             }
             On(Winter, "Santa", .4f, 1.3f, 1.6f, 200f);
             Sled(island, new Vector3(-3.8f, 0f, -6.2f), 0f);
             Sled(island, new Vector3(0f, 0f, 9.1f), 90f);
-            On(Finotti, "LogHouse_01_Snow", 9f, -7f, 5f, 200f);
+            On(Perfect, "Ginger_House", 9f, -7f, 4.4f, 200f);
             On(Ronin, "House", 10f, 3.6f, 4.2f, 250f);
-            On(Voxel, "Christmas tree_" + Pick(1, 2, 3, 4), -8f, 2.8f, 2.8f, 0f);
-            On(Voxel, "Christmas tree_" + Pick(1, 2, 3, 4), 7f, -2.6f, 2.6f, 0f);
-            On(Voxel, "Christmas tree_" + Pick(1, 2, 3, 4), -7.6f, -9.2f, 2.4f, 0f);
+            On(Polycraft, Tree(), -8f, 2.8f, 2.8f, 0f);
+            On(Polycraft, Tree(), 7f, -2.6f, 2.6f, 0f);
+            On(Polycraft, Tree(), -7.6f, -9.2f, 2.4f, 0f);
             foreach (var (x, z) in new[] { (-6.3f, -8.5f), (-6.3f, -2.5f), (-6.3f, 3.5f), (6.3f, 2.8f), (6.3f, -.8f) })
-                On(Voxel, "Street_Lamp", x, z, 2.4f, x < 0f ? 90f : 270f);
+                On(Ronin, "LampPost", x, z, 2.4f, x < 0f ? 90f : 270f);
             foreach (var (x, z) in new[] { (-1.95f, -8.6f), (-1.95f, -3.2f), (1.95f, 1.6f), (2.6f, -9.6f) })
-                On(Voxel, "Caramel_Cane", x, z, 1.5f, Next(0f, 360f));
+                On(Polycraft, Candy(), x, z, 1.5f, Next(0f, 360f));
             On(Winter, "SnowMan", -9f, -5.6f, 1.9f, 160f);
             On(Winter, "Snowman3", 5f, -10.2f, 1.7f, 200f);
             On(Winter, "SnowMan2", 11.5f, -1.5f, 1.6f, 230f);
             On(Winter, "HollyBerry", -6.3f, -5.5f, .8f, 90f);
-            for (int i = 0; i < 4; i++) On(Voxel, (i == 0 ? "Big_Gift_" : "Small_Gift_") + Pick(1, 2, 3, 4, 5), 6.4f + i * .55f, -5f + (i % 2) * .4f, i == 0 ? .8f : .5f, Next(0f, 360f));
+            for (int i = 0; i < 4; i++) On(Polycraft, "Present_Box_Pattern_" + rng.Next(24).ToString("00"), 6.4f + i * .55f, -5f + (i % 2) * .4f, i == 0 ? .8f : .5f, Next(0f, 360f));
             // Snow-laden pines around the back and sides; the J and the camera side stay open.
             var pines = new List<Vector2>();
             for (int attempt = 0; attempt < 400 && pines.Count < 22; attempt++)

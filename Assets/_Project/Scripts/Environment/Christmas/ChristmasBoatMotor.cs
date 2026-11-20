@@ -9,7 +9,9 @@ namespace Noddsay.Christmas
         [SerializeField] private float startLane;
         private Rigidbody body;
         private KeyboardRowingBoat boat;
-        private float distance, yaw, turnSpeed, parkLane, leftAt = -100f, rightAt = -100f;
+        private float distance, yaw, turnSpeed, parkLane, spinLeft, leftAt = -100f, rightAt = -100f;
+        /// <summary>A snowball hit: the sled spins two full turns while the crew is dazed, then faces where it was heading.</summary>
+        private const float KnockSpinDegrees = 720f, KnockSpinRate = 540f, KnockDazeSeconds = 2.6f;
         private readonly RaycastHit[] hits = new RaycastHit[16];
         public float Progress => Mathf.InverseLerp(ChristmasCourse.Start, ChristmasCourse.Finish, distance);
         public float Distance => distance - ChristmasCourse.Start;
@@ -50,6 +52,12 @@ namespace Noddsay.Christmas
                 body.MoveRotation(Quaternion.LookRotation(CourseForward));
                 return;
             }
+            if (spinLeft > 0f)
+            {
+                float turn = Mathf.Min(spinLeft, KnockSpinRate * dt);
+                spinLeft -= turn; yaw += turn;
+                body.MoveRotation(Quaternion.Euler(0f, yaw, 0f));
+            }
             if (stopped) { Speed = turnSpeed = 0f; return; }
             if (boostSpeed > 0f) Speed = boostSpeed;
             if (followRoute)
@@ -69,6 +77,13 @@ namespace Noddsay.Christmas
                 motion.magnitude + .05f, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < count; i++)
             {
+                if (hits[i].collider.GetComponentInParent<ChristmasObstacle>() != null)
+                {
+                    // The wings item flies over obstacles, like the carpet's wings in the desert.
+                    if (followRoute) continue;
+                    motion = BounceOffObstacle(hits[i], dt);
+                    break;
+                }
                 var other = hits[i].rigidbody;
                 if (other == null || other == body || other.GetComponent<ChristmasBoatMotor>() == null) continue;
                 if (hits[i].distance <= 0f)
@@ -110,6 +125,52 @@ namespace Noddsay.Christmas
             }
         }
 
+        /// <summary>Decorated trees hit on the ice.</summary>
+        public int ObstacleHits { get; private set; }
+        /// <summary>Rolling snowballs that reached this sled.</summary>
+        public int Knocks { get; private set; }
+
+        /// <summary>
+        /// A tree on the ice stops the sled and throws it back a little with the nose turned away, like the carpet against a rock:
+        /// no stun, the crew can row again at once. An overlap (after a recovery) only eases the sled out.
+        /// </summary>
+        private Vector3 BounceOffObstacle(RaycastHit hit, float dt)
+        {
+            Vector3 away = Vector3.ProjectOnPlane(body.position - hit.collider.bounds.center, Vector3.up);
+            away = away.sqrMagnitude > .0001f ? away.normalized : -transform.forward;
+            if (hit.distance <= 0f) return away * (2f * dt);
+            if (Speed > .5f)
+            {
+                Vector3 heading = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+                Speed = -Mathf.Clamp(Speed * .45f, 1f, 3.5f);
+                turnSpeed += Mathf.Sign(Vector3.Cross(heading, away).y) * 50f;
+                ObstacleHits++;
+                if (boat) boat.ReportCourseCollision();
+            }
+            return Vector3.zero;
+        }
+
+        /// <summary>Stands the sled still at a course distance and lane offset, heading along the course (tests and tooling).</summary>
+        public void PlaceAt(float courseDistance, float lane)
+        {
+            distance = Mathf.Clamp(courseDistance, ChristmasCourse.Start, ChristmasCourse.Finish - 1f);
+            Speed = turnSpeed = 0f;
+            yaw = Mathf.Atan2(CourseForward.x, CourseForward.z) * Mathf.Rad2Deg;
+            body.position = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * lane + Vector3.up * .05f;
+            body.rotation = Quaternion.Euler(0f, yaw, 0f);
+        }
+
+        /// <summary>A rolling snowball reached the sled: it stops, spins round twice and the crew is dazed for a moment.</summary>
+        public void Knock(Vector3 push)
+        {
+            if (!CanRow || spinLeft > 0f) return; // one knock at a time: a second hit mid-spin is ignored
+            // Same daze as the siren and lightning items (StunDazeView stars over the crew), plus the sled spinning round.
+            Speed = turnSpeed = 0f;
+            spinLeft = KnockSpinDegrees;
+            Knocks++;
+            if (boat) { boat.ApplyStun(KeyboardRowingBoat.StunSource.Snowball, KnockDazeSeconds); boat.ReportCourseCollision(); }
+        }
+
         public void Restart()
         {
             if (body == null) body = GetComponent<Rigidbody>();
@@ -118,6 +179,7 @@ namespace Noddsay.Christmas
             parkLane = startLane;
             Finished = false;
             leftAt = rightAt = -100f;
+            spinLeft = 0f;
             body.position = ChristmasCourse.At(distance) + Vector3.right * startLane + Vector3.up * .05f;
             body.rotation = Quaternion.identity;
         }
@@ -127,7 +189,12 @@ namespace Noddsay.Christmas
             distance = Mathf.Max(ChristmasCourse.Start, distance - Mathf.Max(0f, setback));
             Speed = turnSpeed = 0f;
             yaw = Mathf.Atan2(CourseForward.x, CourseForward.z) * Mathf.Rad2Deg;
-            body.position = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * startLane + Vector3.up * .05f;
+            // Come back in the own lane unless a tree on the ice stands there; then take the mirrored lane.
+            float lane = startLane;
+            Vector3 spot = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * lane;
+            foreach (var obstacle in FindObjectsByType<ChristmasObstacle>(FindObjectsInactive.Exclude))
+                if (Vector3.ProjectOnPlane(obstacle.transform.position - spot, Vector3.up).magnitude < 7f) { lane = -startLane; break; }
+            body.position = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * lane + Vector3.up * .05f;
             body.rotation = Quaternion.Euler(0f, yaw, 0f);
         }
 

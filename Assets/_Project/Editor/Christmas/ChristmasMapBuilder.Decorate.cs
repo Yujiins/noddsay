@@ -18,7 +18,8 @@ namespace Noddsay.Editor
         private const string DecorRoot = "CHRISTMAS | decoration";
         private const string MaterialFolder = Art + "/Materials";
         private const float GroundY = -.4f, BankOffset = 14.2f;
-        private const string Voxel = "Free Voxel Christmas Pack", Polyart = "Polyart/PolyartStudio", Forest = "Lowpoly Forest Pack Winter",
+        private const string Polycraft = "Christmas Tree - POLYCRAFT Series", Happy = "ithappy/Christmas_Pack_FREE",
+            Perfect = "polyperfect/Poly Christmas", Polyart = "Polyart/PolyartStudio", Forest = "Lowpoly Forest Pack Winter",
             Finotti = "FinottiGames", Ronin = "PolyRonin/Wooden House In The Snow", Winter = "low-poly Winter snow",
             Hobi = "HobiSoloved";
         private static readonly Dictionary<Material, Material> Converted = new Dictionary<Material, Material>();
@@ -49,17 +50,21 @@ namespace Noddsay.Editor
             propScale = 1.3f; Ground(Zone(root, "Ground | snow field and drifts"));
             propScale = 1.7f; Gates(Zone(root, "Gates | start and finish"));
             propScale = 1.7f; BankLine(Zone(root, "Banks | lanterns, candy canes, gifts and holly"));
+            Guardrails(Zone(root, "Guardrails | candy-cane rails along the ice"));
+            propScale = 1f; Obstacles(Zone(root, "Obstacles | trees on the ice and rolling snowballs"));
             propScale = 1.25f; LightRopes(Zone(root, "Overhead | light ropes across the ice"));
             propScale = 1.55f; TreePlaza(Zone(root, "Plaza | great tree inside the bend"));
             propScale = VillageScale; Village(Zone(root, "Village | snowed cottages"));
             propScale = 1.2f; ForestBelt(Zone(root, "Forest | snowy pines"));
             propScale = 1f; Mountains(Zone(root, "Backdrop | snow mountains"));
-            Snowfall(Zone(root, "Weather | snowfall"));
+            FinishHome(Zone(root, "Finish home | gingerbread house and its yard"));
             }
             finally { propScale = 1f; }
             foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(true))
             {
-                GameObjectUtility.SetStaticEditorFlags(renderer.gameObject, StaticEditorFlags.BatchingStatic);
+                // Rolling snowballs move; everything else is batched.
+                if (!renderer.GetComponentInParent<ChristmasSnowball>())
+                    GameObjectUtility.SetStaticEditorFlags(renderer.gameObject, StaticEditorFlags.BatchingStatic);
                 // Mobile budget: only the course-side props cast shadows; scenery beyond the banks does not.
                 string zone = renderer.transform.parent ? ZoneOf(renderer.transform) : "";
                 if (zone.StartsWith("Forest") || zone.StartsWith("Backdrop") || zone.StartsWith("Ground"))
@@ -67,10 +72,16 @@ namespace Noddsay.Editor
             }
             // The motor never collides with scenery; disabled colliders keep the follow camera's obstacle avoidance off the props.
             foreach (var collider in root.GetComponentsInChildren<Collider>(true))
-                if (collider.gameObject.name != "Snow field | 640 m") collider.enabled = false;
+                if (collider.gameObject.name != "Snow field | 640 m" && !collider.GetComponentInParent<ChristmasObstacle>()) collider.enabled = false;
             // Split screen draws the map twice: keep both race cameras' view inside the fog.
             foreach (var camera in Object.FindObjectsByType<Noddsay.Gameplay.BoatFollowCamera>(FindObjectsInactive.Include))
-                if (camera.gameObject.scene == scene) { var c = camera.GetComponent<Camera>(); c.farClipPlane = 340f; EditorUtility.SetDirty(c); }
+                if (camera.gameObject.scene == scene)
+                {
+                    var c = camera.GetComponent<Camera>(); c.farClipPlane = 340f; c.clearFlags = CameraClearFlags.SolidColor; c.backgroundColor = new Color(.80f, .86f, .89f); EditorUtility.SetDirty(c);
+                    // finishLandmark stays empty: BoatFollowCamera measures the approach on the river course only.
+                    var data = new SerializedObject(camera); data.FindProperty("finishLandmark").objectReferenceValue = null; data.ApplyModifiedPropertiesWithoutUndo();
+                    CameraSnowfall(camera.transform);
+                }
             Undo.RegisterCreatedObjectUndo(root.gameObject, "Decorate Christmas course");
             AssetDatabase.SaveAssets(); EditorSceneManager.SaveScene(scene);
             Debug.Log(ValidateDecor());
@@ -82,12 +93,13 @@ namespace Noddsay.Editor
                 ?? throw new InvalidOperationException("No decoration root.");
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             var broken = renderers.SelectMany(r => r.sharedMaterials).Where(m => m == null || !m.shader.isSupported
-                || m.shader.name == "Standard" || m.shader.name.StartsWith("Legacy Shaders/") || m.shader.name.StartsWith("Particles/")).Distinct().ToArray();
+                || m.shader.name == "Standard" || m.shader.name.StartsWith("Legacy Shaders/") || m.shader.name.StartsWith("Mobile/") || m.shader.name.StartsWith("Particles/")).Distinct().ToArray();
             if (broken.Length > 0) throw new InvalidOperationException("Unconverted materials: " + string.Join(", ", broken.Select(m => m ? m.name + "/" + m.shader.name : "null")));
             var blocking = new List<string>();
             foreach (var renderer in renderers)
             {
-                if (renderer is ParticleSystemRenderer) continue;
+                // Obstacles stand on the ice on purpose; the guardrail meshes span the whole course and sit at RailOffset by construction.
+                if (renderer is ParticleSystemRenderer || ZoneOf(renderer.transform).StartsWith("Obstacles") || ZoneOf(renderer.transform).StartsWith("Guardrails")) continue;
                 var b = renderer.bounds;
                 float clearance = IsOverhead(renderer.transform) ? 5.5f : 6f;
                 if (b.min.y > ChristmasCourse.Surface + clearance) continue;
@@ -126,6 +138,8 @@ namespace Noddsay.Editor
             rock.SetColor("_BaseColor", new Color(.56f, .52f, .49f)); rock.SetFloat("_Smoothness", .08f);
             EditorUtility.SetDirty(ice); EditorUtility.SetDirty(rock);
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear;
+            // A plain overcast winter sky: no skybox, the cameras clear to this grey-blue and the fog fades the far snow mountains into it.
+            RenderSettings.skybox = null;
             RenderSettings.fogColor = new Color(.82f, .88f, .93f);
             RenderSettings.fogStartDistance = 90f; RenderSettings.fogEndDistance = 330f;
         }
@@ -161,11 +175,18 @@ namespace Noddsay.Editor
             foreach (float d in new[] { 0f, ChristmasCourse.Length })
             {
                 Vector3 back = -ChristmasCourse.Forward(d) * (d > 1f ? -1f : 1f);
+                if (d > 1f)
+                {
+                    // The finish end: a candy-cane fence closes the ice in front of the gingerbread house's yard.
+                    for (int i = -4; i <= 4; i++)
+                        Place(zone, Happy, "Fence_001", ChristmasCourse.At(d) + back * 3f + ChristmasCourse.Right(d) * (i * 3.6f), 1.2f, Yaw(ChristmasCourse.Right(d)), baseY: GroundY);
+                    continue;
+                }
                 for (int i = -3; i <= 3; i++)
                 {
                     Vector3 at = ChristmasCourse.At(d) + back * Next(8f, 9f) + ChristmasCourse.Right(d) * (i * 4.8f);
                     Place(zone, Polyart, "PF_Christmas_Snowpatch_03", at, Next(1.6f, 2f), Next(0f, 360f), sink: .3f, baseY: GroundY);
-                    if (i % 2 == 0) Place(zone, Voxel, "Big_Gift_" + Pick(1, 2, 3, 4, 5), at + back * 5f + Jitter(1f), Next(1.8f, 2.4f), Next(0f, 360f), baseY: GroundY);
+                    if (i % 2 == 0) PlacePresent(zone, at + back * 5f + Jitter(1f), Next(1.8f, 2.4f), GroundY);
                 }
             }
         }
@@ -177,10 +198,10 @@ namespace Noddsay.Editor
             for (int side = -1; side <= 1; side += 2)
             {
                 // Behind the timber START/FINISH posts (offset 11.4): a lit tree, a lantern and presents on each bank.
-                Place(gate, Voxel, "Christmas tree_" + Pick(1, 2, 3, 4), Lane(d + 3f, side, 15.6f), 7f, Next(0f, 360f));
-                Place(gate, Voxel, "Street_Lamp", Lane(d - 3.5f, side, 13.8f), 5f, Yaw(-right * side));
+                Place(gate, Polycraft, Tree(), Lane(d + 3f, side, 15.6f), 7f, Next(0f, 360f));
+                Place(gate, Ronin, "LampPost", Lane(d - 3.5f, side, 13.8f), 5f, Yaw(-right * side));
                 for (int g = 0; g < 3; g++)
-                    Place(gate, Voxel, (g == 0 ? "Big_Gift_" : "Small_Gift_") + Pick(1, 2, 3, 4, 5), Lane(d + 7.5f + g * 1.8f, side, 13.4f + g * .4f), g == 0 ? 1.6f : 1f, Next(0f, 360f));
+                    PlacePresent(gate, Lane(d + 7.5f + g * 1.8f, side, 13.4f + g * .4f), g == 0 ? 1.6f : 1f);
             }
             Rope(gate, d + 3f, 15f);
         }
@@ -195,18 +216,18 @@ namespace Noddsay.Editor
                 Vector3 outer = Lane(d, -1, BankOffset + .6f), inner = Lane(d + 3.2f, 1, BankOffset);
                 switch (slot % 4)
                 {
-                    case 0: Place(zone, Voxel, "Street_Lamp", outer, 5.5f, Yaw(ChristmasCourse.Right(d))); break;
+                    case 0: Place(zone, Ronin, "LampPost", outer, 5.5f, Yaw(ChristmasCourse.Right(d))); break;
                     case 1: Place(zone, Forest, "Winter Pine Tree " + Pick(1, 2), outer, Next(5f, 6.5f), Next(0f, 360f)); break;
-                    case 2: Place(zone, Winter, "HollyBerry", outer, 1.3f, Yaw(ChristmasCourse.Right(d)) + 90f); Place(zone, Voxel, "Small_Gift_" + Pick(1, 2, 3, 4, 5), Lane(d + 1.6f, -1, 13.2f), 1f, Next(0f, 360f)); break;
-                    default: Place(zone, Winter, "tree" + Pick("White1", "SemiSnow1", "Green1"), outer, Next(2.9f, 3.5f), Next(0f, 360f)); break;
+                    case 2: Place(zone, Winter, "HollyBerry", outer, 1.3f, Yaw(ChristmasCourse.Right(d)) + 90f); PlacePresent(zone, Lane(d + 1.6f, -1, 13.2f), 1f); break;
+                    default: Place(zone, Winter, "tree" + Pick("White1", "SemiSnow1", "Green1"), outer, Next(2.5f, 3f), Next(0f, 360f)); break;
                 }
                 switch (slot % 5)
                 {
-                    case 0: Place(zone, Voxel, "Caramel_Cane", inner, 3.2f, Yaw(ChristmasCourse.Forward(d))); break;
+                    case 0: Place(zone, Polycraft, Candy(), inner, 3.2f, Yaw(ChristmasCourse.Forward(d))); break;
                     case 1: GiftPile(zone, inner, 3); break;
-                    case 2: Place(zone, Voxel, "Street_Lamp", inner, 5.5f, Yaw(-ChristmasCourse.Right(d))); break;
-                    case 3: Place(zone, Voxel, "Christmas tree_" + Pick(1, 2, 3, 4), inner, Next(4f, 5.2f), Next(0f, 360f)); break;
-                    default: Place(zone, Winter, Pick("SnowMan", "SnowMan2", "Snowman3", "Snowman4"), inner, 2.4f, Yaw(-ChristmasCourse.Right(d))); break;
+                    case 2: Place(zone, Ronin, "LampPost", inner, 5.5f, Yaw(-ChristmasCourse.Right(d))); break;
+                    case 3: Place(zone, Polycraft, Tree(), inner, Next(3.5f, 4.2f), Next(0f, 360f)); break;
+                    default: if (rng.NextDouble() < .5) Place(zone, Happy, "Snowman_001", inner, 2.4f, Yaw(-ChristmasCourse.Right(d))); else Place(zone, Perfect, "Snowman_" + Pick("A", "B"), inner, 2.4f, Yaw(-ChristmasCourse.Right(d))); break;
                 }
             }
         }
@@ -238,25 +259,33 @@ namespace Noddsay.Editor
             var plinth = Primitive(zone, "Plaza | stone plinth", PlazaCenter + Vector3.up * (GroundY + .7f), new Vector3(22f, .7f, 22f), Art + "/Blue slate.mat");
             Primitive(plinth.parent, "Plaza | snow cap", PlazaCenter + Vector3.up * (top - .1f), new Vector3(21f, .15f, 21f), Art + "/Fresh snow.mat");
             Place(zone, Polyart, "PF_ChristmasTree", PlazaCenter, 17f, 20f, baseY: top);
-            for (int i = 0; i < 14; i++)
+            // Presents heaped all round the great tree: on the plinth under its branches and spilling onto the snow.
+            for (int i = 0; i < 26; i++)
             {
-                float a = i * Mathf.PI * 2f / 14f + Next(-.1f, .1f), r = Next(9.6f, 10.3f);
-                var at = PlazaCenter + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
-                if (i % 2 == 0) Place(zone, Winter, "Gift" + Pick(1, 2, 3, 4), at, Next(1.3f, 2.1f), Next(0f, 360f), baseY: top);
-                else Place(zone, Voxel, "Big_Gift_" + Pick(1, 2, 3, 4, 5), at, Next(1.5f, 2.4f), Next(0f, 360f), baseY: top);
+                float a = i * Mathf.PI * 2f / 26f + Next(-.08f, .08f);
+                PlacePresent(zone, PlazaCenter + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * Next(8.9f, 10.4f), Next(1.2f, 2.2f), top);
+                if (i % 2 == 0) PlacePresent(zone, PlazaCenter + new Vector3(Mathf.Cos(a + .1f), 0f, Mathf.Sin(a + .1f)) * Next(7.6f, 8.6f), Next(.8f, 1.3f), top + 1.6f);
+            }
+            for (int i = 0; i < 34; i++)
+            {
+                float a = i * Mathf.PI * 2f / 34f + Next(-.06f, .06f);
+                PlacePresent(zone, PlazaCenter + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * Next(11.8f, 13.6f), Next(1f, 2f));
             }
             for (int i = 0; i < 4; i++)
             {
                 float a = (i + .5f) * Mathf.PI * .5f;
                 var at = PlazaCenter + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 15f;
-                Place(zone, Voxel, "Christmas tree_" + (i + 1), at, 7f, Next(0f, 360f));
-                Place(zone, Voxel, "Street_Lamp", PlazaCenter + new Vector3(Mathf.Cos(a + .78f), 0f, Mathf.Sin(a + .78f)) * 12.5f, 5.5f, Yaw(PlazaCenter - at));
+                Place(zone, Polycraft, Tree(), at, 7f, Next(0f, 360f));
+                for (int g = 0; g < 5; g++) PlacePresent(zone, at + Jitter(3.2f), Next(.9f, 1.5f));
+                Place(zone, Ronin, "LampPost", PlazaCenter + new Vector3(Mathf.Cos(a + .78f), 0f, Mathf.Sin(a + .78f)) * 12.5f, 5.5f, Yaw(PlazaCenter - at));
             }
             Place(zone, Winter, "Santa", PlazaCenter + new Vector3(-3f, 0f, -12.5f), 2.8f, 200f);
-            Place(zone, Winter, "SnowMan", PlazaCenter + new Vector3(7f, 0f, -12.5f), 3.2f, 160f);
-            Place(zone, Winter, "SnowMan2", PlazaCenter + new Vector3(-13f, 0f, 8f), 3f, 110f);
-            Place(zone, Voxel, "Bench_" + Pick(1, 2), PlazaCenter + new Vector3(0f, 0f, -17f), 1.4f, 0f);
-            Place(zone, Voxel, "Bench_" + Pick(1, 2), PlazaCenter + new Vector3(14f, 0f, -16f), 1.4f, 30f);
+            Place(zone, Happy, "Snowman_001", PlazaCenter + new Vector3(7f, 0f, -15.5f), 3.2f, 160f);
+            Place(zone, Perfect, "Snowman_A", PlazaCenter + new Vector3(-16f, 0f, 8f), 3f, 110f);
+            Place(zone, Perfect, "Toy_Teddy_Bear_A", PlazaCenter + new Vector3(-6f, 0f, -18f), 2.2f, 170f);
+            Place(zone, Perfect, "Toy_Teddy_Bear_B", PlazaCenter + new Vector3(12f, 0f, -18f), 2.2f, 200f);
+            Place(zone, Perfect, "Nutcracker", PlazaCenter + new Vector3(-17f, 0f, -12f), 3.6f, 150f);
+            Place(zone, Perfect, "Nutcracker", PlazaCenter + new Vector3(17f, 0f, -12f), 3.6f, 210f);
             for (int i = 0; i < 10; i++) GiftPile(zone, PlazaCenter + new Vector3(Next(-17f, 17f), 0f, Next(-30f, -18f)), 2);
         }
 
@@ -291,7 +320,7 @@ namespace Noddsay.Editor
             Place(zone, Hobi, "Sign1", new Vector3(22f, 0f, 8f), 2f, 270f);
             // A low fence lines the village side of the lane.
             for (float z = 6f; z < 104f; z += 3.9f)
-                if (Mathf.Abs(z - 58f) > 6f) Place(zone, Voxel, "Fence_1", new Vector3(21.5f, 0f, z), 1.4f, 0f);
+                if (Mathf.Abs(z - 58f) > 6f) Place(zone, Happy, "Fence_001", new Vector3(21.5f, 0f, z), 1.4f, 90f);
         }
 
         private static void ForestBelt(Transform zone)
@@ -333,16 +362,6 @@ namespace Noddsay.Editor
             }
         }
 
-        private static void Snowfall(Transform zone)
-        {
-            foreach (var at in new[] { new Vector3(0f, 0f, 60f), new Vector3(0f, 0f, 140f), new Vector3(40f, 0f, 190f), new Vector3(76f, 0f, 135f), new Vector3(38f, 0f, 60f) })
-            {
-                var snow = (GameObject)PrefabUtility.InstantiatePrefab(Prefab(Polyart, "Snowfall Particle System"), zone);
-                snow.transform.position = at + Vector3.up * 26f;
-                ConvertMaterials(snow);
-            }
-        }
-
         // ---------- placement helpers ----------
 
         private static Transform Zone(Transform root, string name)
@@ -353,7 +372,7 @@ namespace Noddsay.Editor
         private static void GiftPile(Transform zone, Vector3 at, int count)
         {
             for (int i = 0; i < count; i++)
-                Place(zone, Voxel, (i == 0 ? "Big_Gift_" : "Small_Gift_") + Pick(1, 2, 3, 4, 5), at + Jitter(i == 0 ? 0f : 1.2f), i == 0 ? Next(1.3f, 1.9f) : Next(.7f, 1.1f), Next(0f, 360f));
+                PlacePresent(zone, at + Jitter(i == 0 ? 0f : 1.2f), i == 0 ? Next(1.3f, 1.9f) : Next(.7f, 1.1f));
         }
 
         /// <summary>Instantiates a prefab with URP materials, scales it to a height and stands its bounds on the ground at a point.</summary>
@@ -429,7 +448,7 @@ namespace Noddsay.Editor
         private static Vector3 Lane(float d, int side, float offset) => ChristmasCourse.At(d) + ChristmasCourse.Right(d) * (side * offset);
         private static bool InPlaza(Vector3 p) => p.x > 17f && p.x < 59f && p.z > 104f && p.z < 196f;
         private static bool InVillage(Vector3 p) => p.x > 17f && p.x < 60f && p.z > -6f && p.z < 104f
-            || (p - new Vector3(109f, 0f, 134f)).sqrMagnitude < 30f * 30f || (p - new Vector3(-35f, 0f, 95f)).sqrMagnitude < 34f * 34f;
+            || (p - new Vector3(109f, 0f, 134f)).sqrMagnitude < 30f * 30f || (p - new Vector3(-35f, 0f, 95f)).sqrMagnitude < 34f * 34f || InHomeYard(p);
         private static float Yaw(Vector3 direction) => Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
         private static float Next(float min, float max) => min + (float)rng.NextDouble() * (max - min);
         private static Vector3 Jitter(float radius) => new Vector3(Next(-radius, radius), 0f, Next(-radius, radius));
@@ -437,7 +456,7 @@ namespace Noddsay.Editor
 
         // ---------- built-in to URP material conversion ----------
 
-        private static void ConvertMaterials(GameObject go)
+        public static void ConvertMaterials(GameObject go)
         {
             foreach (var renderer in go.GetComponentsInChildren<Renderer>(true))
             {
@@ -457,7 +476,7 @@ namespace Noddsay.Editor
             // Polyart's colour-cycling bulb shader stays solid magenta in this project; use warm glowing bulbs instead.
             if (source.name == "MI_Christmas_Lights") return WarmBulb();
             string shader = source.shader.name;
-            bool legacy = shader == "Standard" || shader.StartsWith("Standard (") || shader.StartsWith("Legacy Shaders/")
+            bool legacy = shader == "Standard" || shader.StartsWith("Standard (") || shader.StartsWith("Legacy Shaders/") || shader.StartsWith("Mobile/")
                 || shader.StartsWith("Particles/") || shader.Contains("InternalError") || !source.shader.isSupported;
             if (!legacy) return source;
             if (Converted.TryGetValue(source, out var done)) return done;
