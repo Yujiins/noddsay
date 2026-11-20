@@ -62,8 +62,19 @@ namespace Noddsay.Motion
         }
 
         readonly float[,] m_Anchors;
-        readonly Worker m_Detector, m_Landmarker;
-        readonly Tensor<float> m_DetectorInput, m_LandmarkerInput;
+        // GPU 일괄 실행(docs/design/android-pose-batch.md): 칸마다 관절 실행기 · 입력을 따로 두고, 사람 찾기는 한 장면 예산(DetectPerFrame)만큼 둔다.
+        //   4칸 일을 먼저 다 맡기고 결과는 묶음마다 한 번만 기다린다(폰 GPU는 기다림 한 번에 20~30 ms, 칸마다 기다리면 S26 4인 5~6 fps였다).
+        //   칸 사이에 공유하는 판단 상태가 없어(SeatOwner는 자리별) 결과는 칸마다 차례로 하던 때와 같다. Batched = false면 예전 순서(비교 · 되돌리기용).
+        readonly Model m_DetectorModel;
+        readonly List<Worker> m_Detectors = new();
+        readonly List<Tensor<float>> m_DetectorInputs = new();
+        readonly Worker[] m_Landmarkers = new Worker[4];
+        readonly Tensor<float>[] m_LandmarkerInputs = new Tensor<float>[4];
+        Worker m_Detector => DetectorSlot(0);                        // 진단 도구용(에디터)
+        Tensor<float> m_DetectorInput => m_DetectorInputs[0];
+        Worker m_Landmarker => m_Landmarkers[m_CurTile];             // 지금 다루는 칸의 실행기 · 입력
+        Tensor<float> m_LandmarkerInput => m_LandmarkerInputs[m_CurTile];
+        public bool Batched = true;
         readonly SeatState[] m_State = new SeatState[4];
         readonly bool m_Smooth;
 
@@ -197,6 +208,7 @@ namespace Noddsay.Motion
             var (rt, kp1, kp2, _) = h[idx];
             var img = m_State[tile].image;
             var inv = System.Globalization.CultureInfo.InvariantCulture;
+            m_CurTile = tile; // 이 칸의 관절 실행기 · 입력을 쓴다
             foreach (var f in cuts)
             {
                 var rows = Mathf.RoundToInt(f * k_LandmarkerSize);
@@ -276,11 +288,26 @@ namespace Noddsay.Motion
             // 사람 찾기 모델은 그대로 돌리고(뒤에 연산을 붙이지 않음) 모든 후보(상자 (1, 2254, 12) · 점수 (1, 2254, 1))를 받아 CPU에서 고른다(DetectionPicker).
             // 예제는 모델 뒤에 '가장 확실한 한 명' 고르기를 붙였지만, 뒷사람을 잡지 않게 후보 중 가장 가까운 사람을 고르려고 바꿨다.
             // (모델 뒤에 Clamp · Sigmoid를 붙인 그래프는 에디터에서 GPU 연산 중 Unity가 꺼졌다 — 2026-11-10, 그래서 그래프는 건드리지 않는다)
-            m_Detector = new Worker(ModelLoader.Load(detector), BackendType.GPUCompute);
-            m_Landmarker = new Worker(ModelLoader.Load(landmarker), BackendType.GPUCompute);
-            m_DetectorInput = new Tensor<float>(new TensorShape(1, k_DetectorSize, k_DetectorSize, 3));
-            m_LandmarkerInput = new Tensor<float>(new TensorShape(1, k_LandmarkerSize, k_LandmarkerSize, 3));
-            for (var i = 0; i < 4; i++) m_State[i] = new SeatState();
+            m_DetectorModel = ModelLoader.Load(detector);
+            var landmarkerModel = ModelLoader.Load(landmarker);
+            for (var i = 0; i < 4; i++)
+            {
+                m_Landmarkers[i] = new Worker(landmarkerModel, MotionBackend.Current);
+                m_LandmarkerInputs[i] = new Tensor<float>(new TensorShape(1, k_LandmarkerSize, k_LandmarkerSize, 3));
+                m_State[i] = new SeatState();
+            }
+            for (var k = 0; k < Mathf.Max(1, DetectPerFrame); k++) DetectorSlot(k);
+        }
+
+        // k번째 사람 찾기 실행기(모자라면 만든다: DetectPerFrame을 늘린 경우)
+        Worker DetectorSlot(int k)
+        {
+            while (m_Detectors.Count <= k)
+            {
+                m_Detectors.Add(new Worker(m_DetectorModel, MotionBackend.Current));
+                m_DetectorInputs.Add(new Tensor<float>(new TensorShape(1, k_DetectorSize, k_DetectorSize, 3)));
+            }
+            return m_Detectors[k];
         }
 
         // 그 칸에서 따라가던 사람을 놓고 다음 장면에 다시 찾는다(뒷사람을 잡고 있는 동안 플레이어가 들어오면 찾을 수 있게).
@@ -306,13 +333,18 @@ namespace Noddsay.Motion
                 m_DetectNow[i] = lost && budget > 0 && (!idle || EmptySearchEvery <= 1 || (m_Frame + i) % EmptySearchEvery == 0);
                 if (m_DetectNow[i]) budget--;
             }
-            for (var i = 0; i < 4; i++)
+            var timeSec = timeMs / 1000.0;
+            for (var i = 0; i < 4; i++) m_Checked[i] = m_OwnerOk[i] = false;
+            m_DetectUsed = 0;
+            if (Batched)
             {
-                m_Checked[i] = m_OwnerOk[i] = false;
-                Seats[i].present = Track(i, frame, timeMs / 1000.0, flipY);
-                if (Seats[i].present) m_LastPresentMs[i] = timeMs;
-                if (!m_Checked[i]) Note(i, Owners.Missing(i, timeMs)); // 사람이 안 잡힌 장면: 주인이 3초 넘게 없으면 교대 대기
+                // 사람 찾기를 다 맡기고 → 칸마다 사람 찾기 결과를 읽어 첫 관절을 맡기고 → 칸마다 관절 결과를 읽어 판단(기다림은 묶음마다 한 번)
+                for (var i = 0; i < 4; i++) ScheduleDetect(i, frame, flipY);
+                for (var i = 0; i < 4; i++) Prepare(i, timeSec);
+                for (var i = 0; i < 4; i++) Complete(i, timeMs);
             }
+            else
+                for (var i = 0; i < 4; i++) { ScheduleDetect(i, frame, flipY); Prepare(i, timeSec); Complete(i, timeMs); }
             // 이웃 칸이 같은 사람을 잡았으면(여유 때문에 생길 수 있음) 놓을 칸을 고른다:
             // 한쪽만 그 사람을 자기 주인으로 통과시켰으면 주인 쪽이 갖고, 아니면 그 사람이 몫 밖인 칸 쪽을 놓는다
             for (var i = 0; i < 3; i++)
@@ -328,43 +360,75 @@ namespace Noddsay.Motion
 
         static bool InShare(int i, float cx) => cx >= k_Tiles[i][2] && cx < k_Tiles[i][3];
 
-        bool Track(int i, Texture frame, double timeSec, bool flipY)
+        // ---- 한 칸 처리 = ScheduleDetect → Prepare → Finish (예전 Track 하나를 GPU 결과 읽는 곳에서 나눔, 계산 · 판단 순서는 그대로) ----
+        // 칸마다 Prepare가 Finish에 넘기는 것
+        struct Prep
         {
-            m_CurTile = i;
-            var fresh = false;
+            public bool go;                                  // false = 이 장면은 관절을 안 봄(차례 아님 · 못 찾음, 까닭은 LostReason)
+            public bool fresh, guarding, protect;
+            public List<(float2 a, float2 b)> alts;         // 새로 찾을 때 주인과 닮은 순서의 후보(최대 3명)
+            public int tried, cut, keepX0, keepX1;
+            public LmJob job;                                // 맡겨 둔 첫 관절
+        }
+        // 맡겨 둔 관절 실행(결과를 읽어 칸 그림 좌표로 되돌릴 때 필요한 것)
+        struct LmJob { public float2x3 M2; public float theta; public double submitMs; }
+        readonly Prep[] m_Prep = new Prep[4];
+        readonly int[] m_DetectSlot = new int[4], m_TileX0 = new int[4];
+        int m_DetectUsed;
+        float m_FrameW, m_FrameH;
+
+        // 칸 그림을 자르고, 이 장면에 사람 찾기를 할 칸이면 실행을 맡긴다(결과는 Prepare에서 읽음)
+        void ScheduleDetect(int i, Texture frame, bool flipY)
+        {
             var st = m_State[i];
             float W = frame.width, H = frame.height;
+            m_FrameW = W; m_FrameH = H;
             var tile = k_Tiles[i];
             var x0 = Mathf.RoundToInt(tile[0] * W);
             var tw = Mathf.RoundToInt(tile[1] * W) - x0;
+            m_TileX0[i] = x0;
             if (st.image == null || st.image.width != tw || st.image.height != (int)H)
             {
                 if (st.image != null) st.image.Release();
                 st.image = new RenderTexture(tw, (int)H, 0);
             }
             Graphics.Blit(frame, st.image, new Vector2(tw / W, flipY ? -1f : 1f), new Vector2(x0 / W, flipY ? 1f : 0f));
-            var img = st.image;
+            m_DetectSlot[i] = -1;
+            if (st.kp1 == null && m_DetectNow[i])
+            {
+                m_DetectSlot[i] = m_DetectUsed++;
+                DetectSchedule(m_DetectSlot[i], st.image);
+            }
+        }
 
-            List<(float2 a, float2 b)> alts = null; // 새로 찾을 때 주인과 닮은 순서의 후보(최대 3명)
-            var tried = 0;
+        // 사람 찾기 결과를 읽어 따라갈 사람을 정하고(새로 찾는 칸), 보호 · 가림을 정한 뒤 첫 관절 실행을 맡긴다
+        void Prepare(int i, double timeSec)
+        {
+            m_CurTile = i;
+            ref var p = ref m_Prep[i];
+            p = default;
+            var st = m_State[i];
+            var img = st.image;
+            float W = m_FrameW;
+            var x0 = m_TileX0[i];
             if (st.kp1 == null && !m_DetectNow[i])
             {
                 if (LostReason[i] == null) LostReason[i] = "wait"; // 이번 장면은 다른 빈 자리 차례(사람 찾기 예산)
-                return false;
+                return;
             }
             if (st.kp1 == null)
             {
                 DetectorCalls++;
-                alts = new List<(float2, float2)>();
-                if (!Detect(i, img, W, x0, out var a, out var b, alts))
+                p.alts = new List<(float2, float2)>();
+                if (!Detect(i, m_DetectSlot[i], img, W, x0, out var a, out var b, p.alts))
                 {
                     if (LostReason[i] == null) LostReason[i] = "detect";
-                    return false;
+                    return;
                 }
-                fresh = true;
+                p.fresh = true;
                 st.kp1 = a;
                 st.kp2 = b;
-                tried = 1;
+                p.tried = 1;
                 EndProtect(i, timeSec, "refind"); // 새로 찾았으면 보호는 끝(믿을 영역은 남겨 둔다)
             }
 
@@ -384,8 +448,42 @@ namespace Noddsay.Motion
             if (ArmsBand && ArmsUp[i]) { keepX0 = k_LandmarkerSize / 2 - ArmsBandPx; keepX1 = k_LandmarkerSize / 2 + ArmsBandPx; ArmsBandFrames++; }
             if (protect) ProtectFrames++;
 
-            // 1) 관절(보호 중이면 위쪽을 지운 입력)
-            Landmarks(img, st.kp1.Value, st.kp2.Value, out var pts, out var vis, out var world, out var presence, k_NoMask, cut, keepX0, keepX1);
+            // 1) 관절(보호 중이면 위쪽을 지운 입력): 실행만 맡기고 결과는 Finish에서
+            p.go = true;
+            p.guarding = guarding;
+            p.protect = protect;
+            p.cut = cut;
+            p.keepX0 = keepX0;
+            p.keepX1 = keepX1;
+            p.job = LandmarksSchedule(img, st.kp1.Value, st.kp2.Value, k_NoMask, cut, keepX0, keepX1);
+        }
+
+        // 칸 하나 마무리: 관절 결과로 판단하고 자리를 채운 뒤, 사람이 안 잡혔으면 주인 없음을 센다(칸 순서대로 불림)
+        void Complete(int i, double timeMs)
+        {
+            Seats[i].present = Finish(i, timeMs / 1000.0);
+            if (Seats[i].present) m_LastPresentMs[i] = timeMs;
+            if (!m_Checked[i]) Note(i, Owners.Missing(i, timeMs)); // 사람이 안 잡힌 장면: 주인이 3초 넘게 없으면 교대 대기
+        }
+
+        bool Finish(int i, double timeSec)
+        {
+            ref var p = ref m_Prep[i];
+            if (!p.go) return false;
+            m_CurTile = i;
+            var st = m_State[i];
+            var img = st.image;
+            float W = m_FrameW, H = m_FrameH;
+            var tile = k_Tiles[i];
+            var x0 = m_TileX0[i];
+            var fresh = p.fresh;
+            var alts = p.alts;
+            var tried = p.tried;
+            var guarding = p.guarding;
+            var protect = p.protect;
+            var cut = p.cut;
+            int keepX0 = p.keepX0, keepX1 = p.keepX1;
+            LandmarksRead(p.job, out var pts, out var vis, out var world, out var presence, k_NoMask, cut, keepX0, keepX1);
             var fail = Evaluate(i, img, x0, W, H, tile, fresh, pts, world, presence, timeSec, out var obs);
             // 새로 찾은 첫 후보가 주인이 아니면 같은 장면에서 다음 후보도 본다(점수 0.3 이상인 보통 후보들, 최대 3명 — 뒷사람이 먼저 잡혀 주인을 몇 초씩 못 찾던 일을 막는다)
             while (fresh && fail == "owner" && alts != null && tried < alts.Count && tried < 3)
@@ -544,17 +642,31 @@ namespace Noddsay.Motion
         // 칸 그림을 정사각형으로 맞춰(남는 곳은 0) 사람 찾기 — 예제와 같은 계산. kp1 = 엉덩이 가운데, kp2 = 몸 크기 · 기울기 점.
         // 칸 그림에서 사람 찾기: 후보 중 칸 몫 안에서 가장 크게 보이는 사람(PreferNearest), 몫 안 후보가 없으면 점수가 가장 높은 사람.
         // tile = 칸 번호, W = 원본 영상 너비, x0 = 칸 그림 왼쪽(원본 픽셀)
-        bool Detect(int tile, Texture img, float W, int x0, out float2 kp1, out float2 kp2, List<(float2 a, float2 b)> ranked = null)
+        static float2x3 DetectMatrix(Texture img, out float scale)
+        {
+            var size = Mathf.Max(img.width, img.height);
+            scale = size / (float)k_DetectorSize;
+            return BlazeUtils.mul(BlazeUtils.TranslationMatrix(0.5f * (new float2(img.width, img.height) + new float2(-size, size))), BlazeUtils.ScaleMatrix(new float2(scale, -scale)));
+        }
+
+        // 사람 찾기 실행만 맡긴다(slot번 실행기 · 입력). 결과는 Detect에서 읽는다.
+        void DetectSchedule(int slot, Texture img)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var worker = DetectorSlot(slot);
+            BlazeUtils.SampleImageAffine(img, m_DetectorInputs[slot], DetectMatrix(img, out _));
+            worker.Schedule(m_DetectorInputs[slot]);
+            MsDetect += sw.Elapsed.TotalMilliseconds;
+        }
+
+        bool Detect(int tile, int slot, Texture img, float W, int x0, out float2 kp1, out float2 kp2, List<(float2 a, float2 b)> ranked = null)
         {
             kp1 = kp2 = default;
-            var size = Mathf.Max(img.width, img.height);
-            var scale = size / (float)k_DetectorSize;
-            var M = BlazeUtils.mul(BlazeUtils.TranslationMatrix(0.5f * (new float2(img.width, img.height) + new float2(-size, size))), BlazeUtils.ScaleMatrix(new float2(scale, -scale)));
+            var M = DetectMatrix(img, out var scale);
             var swD = System.Diagnostics.Stopwatch.StartNew();
-            BlazeUtils.SampleImageAffine(img, m_DetectorInput, M);
-            m_Detector.Schedule(m_DetectorInput);
-            using var boxT = (m_Detector.PeekOutput(0) as Tensor<float>).ReadbackAndClone();
-            using var scoreT = (m_Detector.PeekOutput(1) as Tensor<float>).ReadbackAndClone();
+            var worker = m_Detectors[slot];
+            using var boxT = (worker.PeekOutput(0) as Tensor<float>).ReadbackAndClone();
+            using var scoreT = (worker.PeekOutput(1) as Tensor<float>).ReadbackAndClone();
             var stride = boxT.shape[2];
             var share = k_Tiles[tile];
             bool InShare(float x, float y)
@@ -614,6 +726,13 @@ namespace Noddsay.Motion
         // keepX0 < keepX1: 출력 그림의 그 가로 열만 남김(손 드는 요청 중 몸통 밴드)
         void Landmarks(Texture img, float2 kp1, float2 kp2, out float[] pts, out float[] vis, out float[] world, out float presence, float4 mask, int cutRows = 0, int keepX0 = 0, int keepX1 = 0)
         {
+            var job = LandmarksSchedule(img, kp1, kp2, mask, cutRows, keepX0, keepX1);
+            LandmarksRead(job, out pts, out vis, out world, out presence, mask, cutRows, keepX0, keepX1);
+        }
+
+        // 관절 실행만 맡긴다(지금 칸 m_CurTile의 실행기 · 입력). 결과는 LandmarksRead에서 같은 칸으로 읽는다.
+        LmJob LandmarksSchedule(Texture img, float2 kp1, float2 kp2, float4 mask, int cutRows, int keepX0, int keepX1)
+        {
             var delta = kp2 - kp1;
             var radius = 1.25f * math.length(delta);
             var theta = math.atan2(delta.y, delta.x);
@@ -623,11 +742,18 @@ namespace Noddsay.Motion
             var swL = System.Diagnostics.Stopwatch.StartNew();
             BlazeUtils.SampleImageAffine(img, m_LandmarkerInput, M2, mask, cutRows, keepX0, keepX1);
             m_Landmarker.Schedule(m_LandmarkerInput);
-            var submitMs = swL.Elapsed.TotalMilliseconds;
+            return new LmJob { M2 = M2, theta = theta, submitMs = swL.Elapsed.TotalMilliseconds };
+        }
+
+        void LandmarksRead(LmJob job, out float[] pts, out float[] vis, out float[] world, out float presence, float4 mask, int cutRows = 0, int keepX0 = 0, int keepX1 = 0)
+        {
+            var M2 = job.M2;
+            var theta = job.theta;
+            var swL = System.Diagnostics.Stopwatch.StartNew();
             using var raw = (m_Landmarker.PeekOutput("Identity") as Tensor<float>).ReadbackAndClone();     // (1, 195) = 39 × (x, y, z, 보임, 있음)
             using var pres = (m_Landmarker.PeekOutput("Identity_1") as Tensor<float>).ReadbackAndClone();  // (1, 1)
             using var wraw = (m_Landmarker.PeekOutput("Identity_4") as Tensor<float>).ReadbackAndClone();  // (1, 117) = 39 × 3D
-            MsLandmarkSubmit += submitMs; MsLandmarkWait += swL.Elapsed.TotalMilliseconds - submitMs; NLandmark++;
+            MsLandmarkSubmit += job.submitMs; MsLandmarkWait += swL.Elapsed.TotalMilliseconds; NLandmark++;
 
             pts = new float[2 * k_Points];
             vis = new float[k_Points];
@@ -927,10 +1053,9 @@ namespace Noddsay.Motion
         {
             if (m_ColorRT != null) m_ColorRT.Release();
             if (m_ColorTex != null) { if (Application.isPlaying) UnityEngine.Object.Destroy(m_ColorTex); else UnityEngine.Object.DestroyImmediate(m_ColorTex); }
-            m_Detector?.Dispose();
-            m_Landmarker?.Dispose();
-            m_DetectorInput?.Dispose();
-            m_LandmarkerInput?.Dispose();
+            foreach (var w in m_Detectors) w.Dispose();
+            foreach (var t in m_DetectorInputs) t.Dispose();
+            for (var i = 0; i < 4; i++) { m_Landmarkers[i]?.Dispose(); m_LandmarkerInputs[i]?.Dispose(); }
             foreach (var st in m_State)
                 if (st?.image != null) st.image.Release();
         }
