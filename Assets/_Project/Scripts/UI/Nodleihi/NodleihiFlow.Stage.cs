@@ -374,7 +374,8 @@ namespace Noddsay.Nodleihi
             if (rowingCheckStep == RowingCheckDone) return;
             if (rowingCheckStep == RowingCheckIdle)
             {
-                // TutorialPresentation.asset › rowingCheckEnabled off: no card, no RREQ log, straight to the countdown.
+                // Switched off again (team decision, 2026-11-20): no card, no RREQ log, straight to the countdown. The whole
+                // feature stays in code; turn TutorialPresentation.asset › rowingCheckEnabled back on to bring it back.
                 if (!RowingCheckEnabled) { rowingCheckStep = RowingCheckDone; return; }
                 if (!CameraDocked) return; // wait until the intro has split the screen
                 var source = Stage && !KeyboardInput && DesiredInputMode == MotionInputMode.Camera ? Stage.CameraSource : null;
