@@ -26,6 +26,7 @@ namespace Noddsay.Nodleihi.Editor
         private static Scene resumeScene;
         private static readonly List<TextMeshProUGUI> previewText = new List<TextMeshProUGUI>();
         public static bool IsPreviewing => preview && preview.World && !Application.isPlaying;
+        internal static IReadOnlyList<MapDestination> PreviewDestinations => preview ? preview.destinations : Array.Empty<MapDestination>();
 
         static MapSelectionWorkspace()
         {
@@ -77,6 +78,21 @@ namespace Noddsay.Nodleihi.Editor
             Show(-1);
             FrameWorld();
             MapSelectionWorkspaceWindow.OpenWindow();
+        }
+
+        /// <summary>Open the production workspace at the stage passed with -mapSelectionStage.</summary>
+        public static void OpenStage()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int option = Array.IndexOf(args, "-mapSelectionStage");
+            if (option < 0 || option + 1 >= args.Length)
+                throw new ArgumentException("Pass the stage scene name with -mapSelectionStage.");
+            Open();
+            int index = Array.FindIndex(preview.destinations, item => item && item.stage && item.stage.sceneName == args[option + 1]);
+            if (index < 0) throw new ArgumentException("Unknown map stage: " + args[option + 1]);
+            Show(index);
+            EditorApplication.ExecuteMenuItem("Window/General/Game");
+            Debug.Log("Map selection opened at " + preview.Selected.title);
         }
 
         // Explicit one-time migration. Existing scene placements are never replaced.
@@ -537,8 +553,9 @@ namespace Noddsay.Nodleihi.Editor
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     if (GUILayout.Button("전체 풍경")) MapSelectionWorkspace.Show(-1);
-                    if (GUILayout.Button("강")) MapSelectionWorkspace.Show(0);
-                    if (GUILayout.Button("사막")) MapSelectionWorkspace.Show(1);
+                    var destinations = MapSelectionWorkspace.PreviewDestinations;
+                    for (int i = 0; i < destinations.Count; i++)
+                        if (GUILayout.Button(destinations[i].region)) MapSelectionWorkspace.Show(i);
                 }
                 if (MapSelectionWorkspace.IsPreviewing)
                 {

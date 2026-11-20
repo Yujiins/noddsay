@@ -188,8 +188,10 @@ namespace Noddsay.Editor
             finally { EditorSceneManager.ClosePreviewScene(sourceScene); }
             string definitionPath = "Assets/_Project/Settings/Stages/Stage03_Christmas.asset";
             var definition = ScriptableObject.CreateInstance<StageDefinition>();
-            definition.displayName = "크리스마스"; definition.sceneName = "Stage03_Christmas"; definition.scenePath = ScenePath;
-            definition.serverSceneKey = ""; definition.courseNote = "눈꽃 길과 대형 트리를 지나는 크리스마스 레이스";
+            var destination = AssetDatabase.LoadAssetAtPath<Noddsay.Nodleihi.MapSelection.MapDestination>(DestinationPath);
+            definition.displayName = destination ? destination.title : "크리스마스";
+            definition.sceneName = "Stage03_Christmas"; definition.scenePath = ScenePath;
+            definition.serverSceneKey = definition.sceneName; definition.courseNote = "눈꽃 길과 대형 트리를 지나는 크리스마스 레이스";
             AssetDatabase.CreateAsset(definition, definitionPath);
             var catalog = new SerializedObject(AssetDatabase.LoadAssetAtPath<StageCatalog>("Assets/_Project/Settings/Stages/StageCatalog.asset"));
             var entries = catalog.FindProperty("stages"); entries.InsertArrayElementAtIndex(entries.arraySize);

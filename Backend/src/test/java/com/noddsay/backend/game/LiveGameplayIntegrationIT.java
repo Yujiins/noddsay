@@ -43,6 +43,25 @@ class LiveGameplayIntegrationIT {
         return (ObjectNode)g.node(object("schema",1,"sequence",0,"state","PLAYING","startedAt",g.now().minusSeconds(30),"mapId","tropical-river","mapName","=unsafe\",name","mapVersion","1.0.0","rulesVersion","1.0.0","clientVersion","dashboard-test","inputMode","AUTOMATED_TEST","elapsedMs",30000,"motionCollected",true,"seats",seats,"requests",List.of(object("motion","BOW","target","slot","targetId",1,"asked",3,"recognized",1,"timedOut",1,"cancelled",0,"pending",1)),"teams",List.of(object("teamId",1,"progress",0.1,"itemsUsed",0,"obstacleCollisions",1,"terrainCollisions",0),object("teamId",2,"progress",0.2,"itemsUsed",1,"obstacleCollisions",0,"terrainCollisions",2))));
     }
     DeveloperGameplayService.Filter filter() {return new DeveloperGameplayService.Filter(null,null,null,"dashboard-test","AUTOMATED_TEST",null);}
+    @Test void signedInPlayerCanStartChristmasFromThePublishedCatalog() throws Exception {
+        var client = HttpClient.newHttpClient();
+        var base = URI.create("http://127.0.0.1:" + port + "/api/v1/");
+        String bearer = "Bearer " + session.accessToken();
+        var request = HttpRequest.newBuilder(base.resolve("maps")).header("Authorization", bearer).GET().build();
+        var catalog = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(catalog.statusCode()).isEqualTo(200);
+        var map = g.parse(catalog.body()).path("maps").values().stream()
+                .filter(row -> row.path("sceneKey").asText().equals("Stage03_Christmas")).findFirst().orElseThrow();
+        assertThat(map.path("name").asText()).isEqualTo("산타의 눈 내린 밤");
+        assertThat(map.path("checkpoints").get(0).path("nextCheckpointCodes").get(0).asText()).isEqualTo("FINISH");
+        var snapshot = body();
+        for (String key : List.of("mapId", "mapVersion", "rulesVersion")) snapshot.put(key, map.path(key).asText());
+        snapshot.put("mapName", map.path("name").asText());
+        var start = HttpRequest.newBuilder(base.resolve("users/me/gameplay-live/" + UUID.randomUUID()))
+                .header("Authorization", bearer).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(g.encode(snapshot))).build();
+        assertThat(client.send(start, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+    }
     @Test void replayOrderingFinalizationAndStaleState() {
         UUID id=UUID.randomUUID();var b=body();live.submit(p,id,b);live.submit(p,id,b);
         assertThat(g.db.queryForObject("SELECT count(*) FROM noddsay.gameplay_live_sessions WHERE user_id=?",Long.class,p.userId())).isEqualTo(1);

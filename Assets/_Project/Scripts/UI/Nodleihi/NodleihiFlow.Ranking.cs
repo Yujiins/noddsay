@@ -43,7 +43,7 @@ namespace Noddsay.Nodleihi
             board.ShowNotice(RankingLoading);
             try
             {
-                string mapId = RankingMapId(board.stage);
+                string mapId = CatalogMapId(board.stage);
                 if (AppSession.Api == null || mapId == null)
                     throw new InvalidOperationException("no API client or server map for " + (board.stage ? board.stage.name : "an unassigned board"));
                 var ranking = await new RankingApi(AppSession.Api).TopAsync(mapId, board.Places, token);
@@ -79,7 +79,7 @@ namespace Noddsay.Nodleihi
             view.ShowNotice(RankingLoading);
             try
             {
-                string mapId = RankingMapId(SelectedStage);
+                string mapId = CatalogMapId(SelectedStage);
                 if (AppSession.Api == null || mapId == null)
                     throw new InvalidOperationException("no API client or server map for " + (SelectedStage ? SelectedStage.name : "the raced stage"));
                 var race = Race;
@@ -126,7 +126,7 @@ namespace Noddsay.Nodleihi
         }
 
         /// <summary>The server's id for a stage's map, from the content shipped with the build: the id its race logs are recorded under.</summary>
-        private static string RankingMapId(StageDefinition stage)
+        private static string CatalogMapId(StageDefinition stage)
         {
             var content = Resources.Load<TextAsset>("gameplay-content");
             if (!stage || !content) return null;
