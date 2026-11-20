@@ -2,7 +2,9 @@
 //   저장 위치: 다운로드\noddsay-날짜-시각-N팀.mp4 (그 PC에만, 서버로 보내지 않음).
 //   화면은 재생과 같음(HighlightPlayer: 그 팀 쪽 절반, 거울), 초당 30장, 약 2Mbps(10초 약 2.5MB).
 //   저장은 여러 장면에 나눠서 한다(한 번에 몇 장씩, 게임이 멈추지 않게). 끝나면 done(저장한 경로), 못 하면 done(null).
-// Windows 전용(에디터 · 빌드). 다른 운영체제에서는 바로 done(null).
+// Windows(에디터 · 빌드)와 Android. 그 밖의 운영체제에서는 바로 done(null).
+//   Android: Assets/Plugins/Android/NoddsayMp4Writer.java(MediaCodec)로 앱 임시 폴더에 쓴 뒤 갤러리(동영상/Movies/noddsay)로 옮긴다.
+//   폰 인코더 크기 제약 때문에 가로 · 세로를 16의 배수로 가운데를 잘라 쓰고(몇 줄), 한 번에 2장씩만 넘겨 화면이 덜 끊기게 한다.
 using System;
 using System.Collections;
 using System.IO;
@@ -13,19 +15,23 @@ namespace Noddsay.Motion
 {
     public sealed class HighlightSaver : MonoBehaviour
     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        const int Fps = 30, Bitrate = 2_000_000, FramesPerUpdate = 2;
+#else
         const int Fps = 30, Bitrate = 2_000_000, FramesPerUpdate = 6;
+#endif
         public static string LastError { get; private set; }
 
         // 한 팀 하이라이트를 저장한다. done은 메인 스레드에서 한 번 불린다.
         public static void Save(Highlight highlight, Action<string> done)
         {
             if (highlight == null || highlight.Clips.Count == 0) { LastError = "하이라이트가 없어요"; done?.Invoke(null); return; }
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN || UNITY_ANDROID
             var go = new GameObject("Highlight Saver");
             DontDestroyOnLoad(go);
             go.AddComponent<HighlightSaver>().StartCoroutine(go.GetComponent<HighlightSaver>().Run(highlight, done));
 #else
-            LastError = "MP4 저장은 Windows에서만 돼요";
+            LastError = "MP4 저장은 Windows · Android에서만 돼요";
             done?.Invoke(null);
 #endif
         }
@@ -74,7 +80,13 @@ namespace Noddsay.Motion
             string path = null;
             var player = gameObject.AddComponent<HighlightPlayer>();
             player.enabled = false; // 시간은 여기서 1/30초씩 직접 넘긴다
+#if UNITY_ANDROID && !UNITY_EDITOR
+            AndroidMp4Writer writer = null;
+            string name = null;
+            int ew = 0, eh = 0; // 인코더에 넣는 크기(16의 배수)
+#else
             Mp4Writer writer = null;
+#endif
             Texture2D shot = null;
             byte[] bgra = null;
             var ok = player.Play(hl, false);
@@ -86,17 +98,30 @@ namespace Noddsay.Motion
                     var rt = (RenderTexture)player.Texture;
                     if (writer == null)
                     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                        ew = rt.width & ~15;
+                        eh = rt.height & ~15;
+                        name = $"noddsay-{DateTime.Now:yyyyMMdd-HHmmss}-{hl.Team + 1}팀.mp4";
+                        path = Path.Combine(Application.temporaryCachePath, name);
+                        writer = new AndroidMp4Writer(path, ew, eh, Fps, Bitrate);
+                        bgra = new byte[ew * eh * 4]; // Android는 RGBA(위 줄부터)
+#else
                         Directory.CreateDirectory(FolderPath);
                         path = Path.Combine(FolderPath, $"noddsay-{DateTime.Now:yyyyMMdd-HHmmss}-{hl.Team + 1}팀.mp4");
                         writer = new Mp4Writer(path, rt.width, rt.height, Fps, Bitrate);
-                        shot = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
                         bgra = new byte[rt.width * rt.height * 4];
+#endif
+                        shot = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
                     }
                     var prev = RenderTexture.active;
                     RenderTexture.active = rt;
                     shot.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                     RenderTexture.active = prev;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    ToRgbaTopDownCrop(shot.GetRawTextureData<byte>(), bgra, rt.width, rt.height, ew, eh);
+#else
                     ToBgraTopDown(shot.GetRawTextureData<byte>(), bgra, rt.width, rt.height);
+#endif
                     writer.Write(bgra, n++);
                     if (!player.IsPlaying) break;
                     player.Advance(1f / Fps);
@@ -110,8 +135,19 @@ namespace Noddsay.Motion
                 }
                 if (n % FramesPerUpdate == 0) yield return null;
             }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // 다 썼으면 닫고 갤러리로 옮김(옮긴 뒤 path = 사람이 읽는 갤러리 위치). 실패했으면 버림.
+            try
+            {
+                if (ok && writer != null) { writer.Close(); path = AndroidMp4Writer.Publish(path, name); }
+                else writer?.Abort();
+            }
+            catch (Exception e) { LastError = e.Message; Debug.LogWarning("HighlightSaver: MP4 저장 실패 " + e.Message); ok = false; }
+            finally { writer?.Dispose(); }
+#else
             try { writer?.Close(); }
             catch (Exception e) { LastError = e.Message; ok = false; }
+#endif
             if (shot != null) Kill(shot);
             player.Stop();
             if (!ok && path != null) { try { File.Delete(path); } catch (Exception) { } }
@@ -136,6 +172,43 @@ namespace Noddsay.Motion
                 }
             }
         }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // Unity가 읽은 그림(RGBA, 아래 줄부터, w x h) → 가운데 ew x eh를 RGBA 위 줄부터로(NoddsayMp4Writer 입력)
+        static void ToRgbaTopDownCrop(Unity.Collections.NativeArray<byte> src, byte[] dst, int w, int h, int ew, int eh)
+        {
+            int ox = (w - ew) / 2, oy = (h - eh) / 2, row = ew * 4;
+            for (var y = 0; y < eh; y++)
+            {
+                var s = ((h - 1 - (y + oy)) * w + ox) * 4;
+                Unity.Collections.NativeArray<byte>.Copy(src, s, dst, y * row, row);
+            }
+        }
+
+        // ---- Android MediaCodec(Assets/Plugins/Android/NoddsayMp4Writer.java)로 H.264 MP4 쓰기 ----
+        sealed class AndroidMp4Writer : IDisposable
+        {
+            readonly AndroidJavaObject m_Java;
+
+            public AndroidMp4Writer(string path, int w, int h, int fps, int bitrate) =>
+                m_Java = new AndroidJavaObject("com.noddsay.NoddsayMp4Writer", path, w, h, fps, bitrate);
+
+            // byte[]를 그대로 넘기면 Unity가 장면마다 "byte 배열 변환" 경고를 남길 수 있어 sbyte[]로 본다(복사 없음, 같은 메모리)
+            public void Write(byte[] rgba, int index) => m_Java.Call("write", (sbyte[])(Array)rgba, index);
+            public void Close() => m_Java.Call("close");
+            public void Abort() => m_Java.Call("abort");
+            public void Dispose() => m_Java.Dispose();
+
+            // 다 쓴 파일을 갤러리로 옮기고, 옮긴 곳을 돌려준다(Android 9 이하는 그대로 둔 파일 경로)
+            public static string Publish(string path, string name)
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var java = new AndroidJavaClass("com.noddsay.NoddsayMp4Writer");
+                return java.CallStatic<string>("publish", activity, path, name);
+            }
+        }
+#endif
 
         // ---- Media Foundation 싱크 라이터로 H.264 MP4 쓰기(입력 RGB32는 Windows가 알아서 바꿔 넣음) ----
         sealed class Mp4Writer

@@ -80,7 +80,7 @@ namespace Noddsay.Motion
         readonly float[] m_SlotSmile = new float[4];
         readonly HighlightPlayer[] m_Players = new HighlightPlayer[2]; // 팀마다 재생 부품(PlayHighlight가 처음 부를 때 만듦)
         double m_NextSmile;
-        const double k_SmileMs = 50;
+        const double k_SmileMs = 50, k_SmileMsAndroid = 150; // 웃음 점수 한 명을 매기는 간격(폰은 느리게: 한 명 약 14 ms라 fps 손해를 줄임)
         // 경기 하나의 인식 요약(서버 카메라 진단 로그 schema 1). 늘 세고, 로그인했으면 경기 원본과 함께 서버로 보낸다(CameraLogUploader, 끄기 없음).
         CameraRaceStats m_Stats = new(); // 노 젓기 확인 동안은 멈출 수 있는 시계로 새로 만든다(TutorialClock)
         readonly Dictionary<int, double> m_ReqAt = new(); // 요청 번호 → 받은 시각(CANCEL 줄에 요청부터 ms를 남기려고)
@@ -609,8 +609,7 @@ namespace Noddsay.Motion
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
                 Core.RequestPairNear += LogPairNear;
-                // 폰: 웃음 점수는 끈다(장면당 약 14 ms, Android는 하이라이트 저장도 없음).
-                var android = Application.platform == RuntimePlatform.Android;
+                // 폰: 웃음 점수는 느리게 매긴다(k_SmileMsAndroid). 하이라이트는 폰에서도 담고, 저장은 HighlightSaver(Android MediaCodec).
                 m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
                 m_Tracker.Detected += LogDetect;
                 m_Tracker.Owners.Enabled = ownerLock;
@@ -628,9 +627,9 @@ namespace Noddsay.Motion
                     UnityEngine.Debug.Log("[verifyBatch] 켜짐: 일괄 실행 결과를 칸마다 차례로 도는 추적기와 매 장면 비교해요");
                 }
 #endif
-                m_Smile = android ? null : SmileScorer.TryCreate();
-                // Android에는 MP4 저장이 없어서(HighlightSaver) 녹화 비용(장면마다 GPU 읽기 + JPG)을 쓰지 않는다.
-                if (m_Smile != null && !android) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
+                m_Smile = SmileScorer.TryCreate();
+                // 웃음 모델이 있을 때만 담는다(웃음 점수로 순간을 고름).
+                if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = k_UseSavedLevel;
                 OpenCameraWhenAllowed();
             }
@@ -853,7 +852,7 @@ namespace Noddsay.Motion
             Core.Process(t, m_Tracker.Seats, ar, (float)sw.Elapsed.TotalMilliseconds);
             if (m_Smile != null && t >= m_NextSmile)
             {
-                m_NextSmile = t + k_SmileMs;
+                m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs);
                 m_Smile.ScoreNext(Frame, m_Tracker.Seats, FrameFlipY, Core.Gate.Verdict);
             }
             if (m_Highlight != null && m_Highlight.Recording)
