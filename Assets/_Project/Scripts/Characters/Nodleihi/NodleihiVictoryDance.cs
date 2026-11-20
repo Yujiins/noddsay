@@ -16,6 +16,8 @@ namespace Noddsay.Nodleihi.Characters
         private readonly Vector3[] feet = new Vector3[2];
         private readonly Quaternion[] footRotations = new Quaternion[2];
         public bool HasLegIK { get; private set; }
+        /// <summary>The close-up result stage uses a larger cheer; the ranking podium keeps its planted groove.</summary>
+        public bool ReferenceCheer { get; set; }
 
         public void Initialize(bool hasTail)
         {
@@ -61,9 +63,15 @@ namespace Noddsay.Nodleihi.Characters
             float groove = Mathf.Sin(beat * Mathf.PI);
             float down = .5f + .5f * Mathf.Cos(beat * Mathf.PI * 2);
             float accent = Mathf.Sin(Mathf.PI * Mathf.Clamp01((phrase - 4) / 3));
+            float cheer = Mathf.Pow(Mathf.Max(0, Mathf.Sin(beat * Mathf.PI)), 2);
             // Hips sink on the beat, while the chest/head lag slightly behind the weight transfer.
             transform.localPosition = origin + new Vector3(groove * .11f, tail ? -.025f * down : -.10f - .075f * down, .035f * Mathf.Sin(beat * Mathf.PI * 2));
             transform.localRotation = facing * Quaternion.Euler(3 + down * 3, groove * 17, -groove * 3);
+            if (ReferenceCheer)
+            {
+                transform.localPosition = origin + new Vector3(groove * .09f, tail ? cheer * .08f : -.08f + cheer * .20f, 0);
+                transform.localRotation = facing * Quaternion.Euler(-3, groove * 9, groove * 7);
+            }
             Turn("Hips", groove * 5, transform.up);
             Turn("Spine", 4 + down * 6, transform.right);
             Turn("Chest", -groove * 12, transform.up);
@@ -80,12 +88,18 @@ namespace Noddsay.Nodleihi.Characters
                 float raised = accent * Mathf.Max(0, pump);
                 Aim(prefix + "UpperArm", prefix + "LowerArm", new Vector3(sign * (.55f + .15f * raised), -.65f + raised * 1.25f, .35f + .2f * pump));
                 Aim(prefix + "LowerArm", prefix + "Hand", new Vector3(sign * (.22f - .18f * pump), .45f + .55f * raised, .9f - .35f * pump));
+                if (ReferenceCheer)
+                {
+                    Aim(prefix + "UpperArm", prefix + "LowerArm", new Vector3(sign * .80f, .45f + cheer * .45f, .18f));
+                    Aim(prefix + "LowerArm", prefix + "Hand", new Vector3(-sign * .20f, .95f, .30f));
+                }
                 Turn(prefix + "Hand", pump * 12, transform.forward);
                 if (!HasLegIK) continue;
                 // One foot remains planted as the other makes a small side/forward tap.
                 float local = Mathf.Repeat(beat + (side == 0 ? 0 : 1), 2);
                 float lift = local < 1 ? Mathf.Pow(Mathf.Sin(local * Mathf.PI), 2) : 0;
                 Vector3 offset = new Vector3(sign * .10f * lift, .10f * lift, .13f * lift * (phrase < 4 ? 1 : -1));
+                if (ReferenceCheer) offset = new Vector3(sign * .12f * lift, .48f * lift, .38f * lift);
                 Quaternion worldFacing = transform.parent.rotation * facing;
                 Vector3 anchor = transform.parent.TransformPoint(origin);
                 Vector3 target = anchor + worldFacing * (Vector3.Scale(feet[side], scale) + offset);

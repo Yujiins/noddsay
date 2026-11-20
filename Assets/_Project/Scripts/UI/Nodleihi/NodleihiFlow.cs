@@ -157,7 +157,8 @@ namespace Noddsay.Nodleihi
             }
             Bind(NodleihiPage.Result, "Retry", RetryRound);
             Bind(NodleihiPage.Result, "Home", ReturnToSelection);
-            foreach (var album in pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true)) album.Saved += Notify;
+            foreach (var album in pages[(int)NodleihiPage.Result].GetComponentsInChildren<ResultTeamMediaView>(true))
+                album.Saved += message => { if (message.StartsWith("저장하지 못")) Notify(message); };
             foreach (var b in optionsPanel.GetComponentsInChildren<Button>(true))
             {
                 if (b.name == "Mute") b.onClick.AddListener(ToggleSound);
