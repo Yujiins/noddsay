@@ -41,8 +41,8 @@ namespace Noddsay.Editor
                 root.SetParent(zone, false);
                 root.position = Lane(d, 1, lane);
                 root.gameObject.AddComponent<ChristmasObstacle>();
-                var hull = root.gameObject.AddComponent<CapsuleCollider>();
-                hull.center = Vector3.up * 3f; hull.radius = 2.6f; hull.height = 6f;
+                // No group-level collider: the tree and presents collide with their own mesh colliders, so a hit always
+                // matches what is seen, even after the pieces are moved by hand in the scene.
                 Place(root, Polycraft, Tree(), root.position, 9f, Next(0f, 360f), baseY: ChristmasCourse.Surface);
                 for (int g = 0; g < 7; g++)
                 {

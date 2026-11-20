@@ -192,10 +192,18 @@ namespace Noddsay.Christmas
             // Come back in the own lane unless a tree on the ice stands there; then take the mirrored lane.
             float lane = startLane;
             Vector3 spot = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * lane;
-            foreach (var obstacle in FindObjectsByType<ChristmasObstacle>(FindObjectsInactive.Exclude))
-                if (Vector3.ProjectOnPlane(obstacle.transform.position - spot, Vector3.up).magnitude < 7f) { lane = -startLane; break; }
+            // Measured against the visible obstacle meshes (their colliders), not the group origins, which can sit far from them.
+            if (NearObstacle(spot, 4f)) lane = -startLane;
             body.position = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * lane + Vector3.up * .05f;
             body.rotation = Quaternion.Euler(0f, yaw, 0f);
+        }
+
+        private static bool NearObstacle(Vector3 spot, float clearance)
+        {
+            foreach (var obstacle in FindObjectsByType<ChristmasObstacle>(FindObjectsInactive.Exclude))
+                foreach (var hull in obstacle.GetComponentsInChildren<Collider>())
+                    if (hull.enabled && Vector3.ProjectOnPlane(hull.bounds.ClosestPoint(spot) - spot, Vector3.up).magnitude < clearance) return true;
+            return false;
         }
 
         public Vector3 CameraPosition(float behind, float height)
