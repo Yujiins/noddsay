@@ -205,6 +205,9 @@ namespace Noddsay.Editor
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.a206.noddsay");
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            // Pin to the latest stable installed platform (Android 16) rather than Auto, which could
+            // silently pick up a preview SDK (e.g. android-37.0) that Play Console rejects.
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel36;
             // One fixed landscape side: flipping the phone would rotate the camera 180° and swap the 1P~4P seat order.
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             // Foldables: keep running when folded/unfolded instead of restarting or letterboxing (camera switches with the screen).
