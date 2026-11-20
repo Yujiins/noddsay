@@ -159,6 +159,7 @@ namespace Noddsay.Nodleihi.MapSelection
             if (backdropBlur) backdropBlur.Release();
             if (world)
             {
+                world.SetDestinationLighting(null, immediate: true);
                 if (world.lens)
                 {
                     world.lens.enabled = false;
@@ -192,6 +193,7 @@ namespace Noddsay.Nodleihi.MapSelection
                 return;
             }
             selected = index;
+            world.SetDestinationLighting(Selected);
             title.text = Selected.title; description.text = Selected.description;
             ShowDifficulty(Selected.difficulty);
             details.gameObject.SetActive(true); details.alpha = 0;
@@ -221,7 +223,11 @@ namespace Noddsay.Nodleihi.MapSelection
             selected = -1; available = false;
             details.gameObject.SetActive(false);
             beginButton.interactable = false; beginButton.gameObject.SetActive(false);
-            if (world) BeginMove(world.overview);
+            if (world)
+            {
+                world.SetDestinationLighting(null);
+                BeginMove(world.overview);
+            }
             RefreshCards(); SelectionChanged?.Invoke(null);
         }
         public void SetAvailability(bool canStart)
@@ -245,7 +251,7 @@ namespace Noddsay.Nodleihi.MapSelection
                 bool active = i == selected;
                 var feedback = cards[i].GetComponent<MapButtonFeedback>();
                 if (feedback) feedback.SetSelected(active);
-                cardStates[i].text = active ? "선택한 여행지" : i == 0 ? "RIVER  /  강" : "DESERT  /  사막";
+                cardStates[i].text = active ? "선택한 여행지" : destinations[i].cardSubtitle;
             }
         }
         private void BeginMove(Transform pose)
@@ -270,6 +276,7 @@ namespace Noddsay.Nodleihi.MapSelection
         }
         public void Tick(float deltaTime)
         {
+            if (world) world.TickLighting(deltaTime);
             if (!world || !destinationPose) return;
             travel = Mathf.Min(1, travel + deltaTime / Mathf.Max(.1f, travelSeconds));
             float t = travel * travel * (3 - 2 * travel);

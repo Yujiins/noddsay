@@ -58,6 +58,17 @@ namespace Noddsay.Editor
             }
         }
 
+        private static void MeshObject(Transform parent, string name, Mesh mesh, params Material[] materials)
+        {
+            string path = Art + "/" + name + ".asset";
+            AssetDatabase.DeleteAsset(path);
+            AssetDatabase.CreateAsset(mesh, path);
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = materials;
+        }
+
         /// <summary>Appends an open 8-sided tube from <paramref name="a"/> to <paramref name="b"/> with outward normals.</summary>
         private static void Tube(List<Vector3> vertices, List<Vector3> normals, List<int> triangles, Vector3 a, Vector3 b, float radius, Vector3 hint)
         {

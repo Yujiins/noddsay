@@ -43,6 +43,7 @@ namespace Noddsay.Nodleihi.Editor
         {
             Start(false);
         }
+        [MenuItem("noddsay/Map Selection/Testing/Review from Bootstrap")]
         public static void RunBootstrap()
         {
             Start(true);
@@ -83,6 +84,13 @@ namespace Noddsay.Nodleihi.Editor
                 switch (step)
                 {
                     case -3:
+                        var opening = flow.GetComponent<NodleihiOpeningVideo>();
+                        if (opening && opening.IsPlaying)
+                        {
+                            opening.Skip();
+                            if (EditorApplication.timeSinceStartup - since > 30) throw new TimeoutException("Opening video did not release menu input.");
+                            return;
+                        }
                         Require(flow.Current == NodleihiPage.Title, "Bootstrap opens the normal product title");
                         authoredWorld = view.sceneWorld;
                         Require(authoredWorld && !authoredWorld.gameObject.activeSelf && !authoredWorld.lens.enabled && !view.World,
@@ -124,16 +132,40 @@ namespace Noddsay.Nodleihi.Editor
                         // The desert has been a playable stage since Stage02_Desert was registered; it must start itself, never the river.
                         Require(view.Selected.stage && flow.SelectedStage == view.Selected.stage && flow.SelectedStage.sceneName == "Stage02_Desert",
                             "desert selection binds the desert stage, never the river by mistake");
-                        Require(view.destinations[2].stage && view.destinations[2].stage.sceneName == "Stage03_Christmas",
-                            "the Christmas card binds the Christmas stage");
                         ReviewCardSpacing("desert selection");
                         Require(!view.IsMoving, "camera reaches desert closeup"); Capture("03-desert", view);
+                        var sky = view.World.lens.GetComponent<Skybox>();
+                        var daylight = sky.material;
+                        int christmasIndex = ChristmasCardIndex();
+                        Require(christmasIndex >= 0, "the Christmas stage has a destination card");
+                        view.cards[christmasIndex].onClick.Invoke();
+                        view.Tick(.3f);
+                        Require(sky.material != daylight && sky.material != view.destinations[christmasIndex].selectionSky
+                            && sky.material.HasProperty("_Blend") && sky.material.GetFloat("_Blend") > 0 && sky.material.GetFloat("_Blend") < 1,
+                            "the destination sky fades in over the daylight sky instead of switching at once");
+                        view.Tick(2);
+                        var christmas = view.destinations[christmasIndex];
+                        var caption = view.cards[christmasIndex].transform.Find("Visual/Caption").GetComponent<TMPro.TMP_Text>();
+                        Require(view.Selected == christmas && flow.SelectedStage == christmas.stage && view.beginButton.interactable,
+                            "the Christmas card can depart for its own stage");
+                        Require(caption.text == christmas.title && view.title.text == christmas.title && view.description.text == christmas.description,
+                            "the Christmas card and details show the destination's authored text");
+                        Require(christmas.difficulty == 1 && view.difficultyStars.Count(star => star.gameObject.activeInHierarchy) == 1,
+                            "Christmas selection shows one difficulty star");
+                        foreach (var card in view.cards) Settle(card.GetComponent<MapButtonFeedback>());
+                        Require(christmas.selectionSky && sky.material == christmas.selectionSky, "Christmas uses its night sky");
+                        Capture("christmas", view);
                         view.cards[0].onClick.Invoke(); view.Tick(.2f);
+                        Require(view.World.TargetSky == daylight && sky.material != christmas.selectionSky, "switching islands starts fading back to the daylight sky");
                         var before = view.World.lens.transform.position;
                         view.cards[1].onClick.Invoke();
                         Require(Vector3.Distance(before, view.World.lens.transform.position) < .001f, "rapid selection retargets from current pose without snapping");
                         view.Tick(.1f); view.cards[0].onClick.Invoke(); break;
                     case 2:
+                        view.Tick(2);
+                        var restoredSky = view.World.lens.GetComponent<Skybox>().material;
+                        Require(view.World.IsLightingSettled && restoredSky == view.World.TargetSky && AssetDatabase.Contains(restoredSky),
+                            "the daylight sky is fully restored once the fade ends");
                         Require(view.SelectedIndex == 0 && flow.SelectedStage == view.Selected.stage, "river preview maps to its explicit stage definition");
                         Require(view.beginButton.interactable && !view.IsMoving, "river enables departure after camera settles");
                         Require(view.description.text == "포세이돈이 삼지창은 숨겨 놓고 노 두 개만 내어준 물길. 어떻게든 집으로 가자!", "requested description is preserved");
@@ -190,8 +222,11 @@ namespace Noddsay.Nodleihi.Editor
                         Require(Object.FindObjectsByType<Noddsay.Motion.CameraMotionSource>().All(camera => !camera.isActiveAndEnabled), "tutorial keeps camera recognition disconnected");
                         Require(view.World == null && view.Target == null, "gameplay preparation leaves no menu render target alive");
                         if (authoredWorld)
-                            Require(!authoredWorld.gameObject.activeInHierarchy && !authoredWorld.lens.enabled,
-                                "gameplay keeps every authored map light, renderer and camera inactive");
+                        {
+                            var tutorialWorld = flow.pages[(int)NodleihiPage.Tutorial].GetComponentInChildren<Noddsay.Nodleihi.UI.CharacterSelectionWorld>();
+                            Require(tutorialWorld && tutorialWorld.World == authoredWorld && authoredWorld.lens.targetTexture == tutorialWorld.Target,
+                                "the tutorial owns its live background after map selection releases it");
+                        }
                         Require(!Backdrop().BlurredTexture && BlurTargets().Length == 0, "gameplay preparation leaves no navigation blur targets alive");
                         Require(Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsInactive.Exclude).Length == 1, "one EventSystem after gameplay scene loads");
                         flow.Navigate(NodleihiPage.Map); break;
@@ -200,12 +235,39 @@ namespace Noddsay.Nodleihi.Editor
                         Require(view.cards.All(c => c.interactable), "return from preparation unlocks destination controls");
                         Require(Resources.FindObjectsOfTypeAll<MapDioramaRig>().Count(r => r.gameObject.scene.IsValid() && r.gameObject.activeInHierarchy) == 1, "repeated visits retain exactly one preview world");
                         ReviewBlur();
+                        view.cards[ChristmasCardIndex()].onClick.Invoke(); view.Tick(2);
+                        view.beginButton.onClick.Invoke();
+                        Require(flow.Current == NodleihiPage.Tutorial, "Christmas departure opens the tutorial");
+                        flow.SkipTutorial();
+                        break;
+                    case 7:
+                        if (!flow.StageReady)
+                        {
+                            if (EditorApplication.timeSinceStartup - since > 60) throw new TimeoutException("Christmas scene did not load.");
+                            return;
+                        }
+                        Require(flow.Stage.gameObject.scene.name == flow.SelectedStage.sceneName && flow.KeyboardInput,
+                            "the selected Christmas scene loads with the review's keyboard input");
+                        if (authoredWorld)
+                            Require(!authoredWorld.gameObject.activeInHierarchy && !authoredWorld.lens.enabled,
+                                "camera preparation releases the menu world and its camera");
+                        flow.Find<Button>(NodleihiPage.Camera, "CheckPractice").onClick.Invoke();
+                        break;
+                    case 8:
+                        if (!flow.RaceRunning)
+                        {
+                            if (EditorApplication.timeSinceStartup - since > 60) throw new TimeoutException("Christmas race did not start.");
+                            return;
+                        }
+                        Require(flow.Current == NodleihiPage.Race, "the Christmas race starts after four ready inputs");
                         Finish(null); return;
                 }
                 step++; since = EditorApplication.timeSinceStartup;
             }
             catch (Exception e) { Finish(e); }
         }
+        private static int ChristmasCardIndex() => Array.FindIndex(view.destinations, d => d.stage && d.stage.sceneName == "Stage03_Christmas");
+
         private static void ReviewComposition()
         {
             var skybox = view.World.lens.GetComponent<Skybox>();
