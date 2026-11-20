@@ -82,7 +82,7 @@ namespace Noddsay.Nodleihi.Editor
         private static bool IsGround(string name) => name.StartsWith("Sculpted jungle landform", StringComparison.Ordinal)
             || name == "Wind sculpted dune ridges" || name == "Palm sandbar" || name == "Western headland"
             || name == "Eastern sandstone shoal" || name == "Near shore • cropped by overview"
-            || name == "Only the distant coastline is visible";
+            || name == "Only the distant coastline is visible" || name == Noddsay.Editor.ChristmasMapBuilder.IslandGround;
 
         private static void Refine(MeshFilter filter, string sourceFile, string name, Vector2 radius, bool desert)
         {

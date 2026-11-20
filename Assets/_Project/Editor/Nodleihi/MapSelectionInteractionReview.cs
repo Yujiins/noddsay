@@ -79,6 +79,13 @@ namespace Noddsay.Nodleihi.Editor
                 for (int index = 0; index < picking.destinations.Length; index++)
                 {
                     bool visible = FindVisibleIsland(view,picking,index,out Vector2 uv);
+                    // Islands beyond the authored overview (the Christmas run) are reached by browsing right along the rail.
+                    for (int pan = 0; !visible && pan < 16; pan++)
+                    {
+                        view.DragWorld(new Vector2(-.25f,0));
+                        SettleNavigation(view);
+                        visible = FindVisibleIsland(view,picking,index,out uv);
+                    }
                     require(visible,"island " + index + " exposes a pickable point outside foreground UI");
                     if (!visible) return;
                     Click(input,system,ScreenPoint(view,uv));
@@ -174,8 +181,11 @@ namespace Noddsay.Nodleihi.Editor
         private static void ReviewUiRouting(MapSelectionPresentation view, MapBackdropInteraction input,
             EventSystem system, Action<bool,string> require)
         {
-            Canvas.ForceUpdateCanvases();
             var card = (RectTransform)view.cards[0].transform;
+            // Picking a lower island scrolls its card into view; bring the first card back before probing it.
+            var list = card.GetComponentInParent<MapDestinationScroll>();
+            if (list) list.EnsureVisible(card);
+            Canvas.ForceUpdateCanvases();
             Vector2 point = RectTransformUtility.WorldToScreenPoint(EventCamera(view),card.TransformPoint(card.rect.center));
             var pointer = Pointer(system,point);
             var hits = new List<RaycastResult>();
