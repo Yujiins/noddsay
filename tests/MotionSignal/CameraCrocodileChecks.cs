@@ -104,6 +104,23 @@ internal static class CameraCrocodileChecks
             rig.Issue(0); rig.Frames(8, false);
             check(rig.Challenge.Claps(0) == 0, "real camera: a cycle predating the request is not reused");
         }
+        // 쉬지 않고 이어 치는 박수(벌림 0.5초 · 다묾 0.2초): 벌린 입 비율이 30% 아래로 안 내려가도 다문 입이 나오면 다음 박수를 센다(11-19 경기 2P 4초 동안 0번)
+        using (var rig = new Rig())
+        {
+            rig.Issue(0); rig.Frames(31, true); rig.Frames(6, false);
+            for (int n = 0; n < 2; n++) { rig.Frames(15, true); rig.Frames(6, false); }
+            check(rig.Challenge.Claps(0) == 3 && rig.Challenge.State(0) == CrocodileTeamState.Escaped, "real camera: back-to-back claps without a pause each count");
+        }
+        {
+            var judge = new MoveJudge();
+            double t = 0;
+            void Run(int count, bool open) { for (int n = 0; n < count; n++) { judge.Step(t, Pose(open, true).landmarks, 1); t += 1000.0 / 30; } }
+            Run(31, true); Run(6, false);
+            for (int n = 0; n < 4; n++) { Run(15, true); Run(6, false); }
+            check(judge.CrocSequence == 5, "real camera: five back-to-back open-close cycles count five claps, the re-opening frame never counts the last close again");
+            Run(30, false);
+            check(judge.CrocSequence == 5, "real camera: holding the mouth shut adds no clap");
+        }
         using (var rig = new Rig())
         {
             rig.Issue(0); rig.Frames(31, true); rig.Frames(4, false);

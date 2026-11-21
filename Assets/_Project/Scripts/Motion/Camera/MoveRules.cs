@@ -352,7 +352,7 @@ namespace Noddsay.Motion
         readonly MoveThresholds m_T;
         double? m_T0, m_OpenT;
         bool m_Armed = true;
-        double m_CrocUntil = double.NegativeInfinity;
+        double m_CrocUntil = double.NegativeInfinity, m_CrocT = double.NegativeInfinity;
         BodyPoints m_LastBody;
         PoseLandmark[] m_LastLm;
         double m_LastAr, m_LastMove = double.PositiveInfinity;
@@ -419,16 +419,27 @@ namespace Noddsay.Motion
                 On[k] = k != (int)MoveKind.Croc && ready && Share[k] >= m_T.Share;
             }
             // 악어박수: 벌린 입이 최근 0.5초 중 30% 이상이 된 뒤 0.8초 안에 다문 입이 최근 0.2초 중 절반 이상이면 켜고 0.5초 유지.
-            // 한 번 켠 뒤에는 벌린 입 판정이 꺼졌다가 다시 켜져야 다음 박수로 본다.
+            // 한 번 켠 뒤에는 벌린 입 판정이 꺼지거나 다문 입이 나와야 다음 박수를 본다. 다문 입으로 바로 준비하는 건 쉬지 않고 이어 치는 박수 때문이다
+            // (11-19 경기: 0.85초 간격으로 치면 벌린 입 비율이 30% 아래로 안 내려가 4초 동안 박수 3번을 하나도 못 셈).
+            // 직전 박수 뒤 0.8초 안의 박수는 다시 벌린 뒤 다문 장면이 있어야 센다 — 다시 벌린 첫 장면이 직전 박수의 다문 장면으로 한 번 더 세지 않게.
+            var last = m_Hist[m_Hist.Count - 1];
             var open = ready && Share[(int)MoveKind.Croc] >= m_T.Share;
-            if (open && m_Armed && m_Hist[m_Hist.Count - 1].hit[(int)MoveKind.Croc]) m_OpenT = t;
-            if (!open) m_Armed = true;
-            int recent = 0, shut = 0;
+            if (open && m_Armed && last.hit[(int)MoveKind.Croc]) m_OpenT = t;
+            if (!open || last.shut) m_Armed = true;
+            int recent = 0, shut = 0, shutAfterOpen = 0;
             foreach (var h in m_Hist)
-                if (h.t > t - MoveRules.CrocShutMs) { recent++; if (h.shut) shut++; }
-            if (m_OpenT != null && t - m_OpenT.Value < MoveRules.CrocSeqMs && shut >= recent / 2.0)
+                if (h.t > t - MoveRules.CrocShutMs)
+                {
+                    recent++;
+                    if (!h.shut) continue;
+                    shut++;
+                    if (m_OpenT != null && h.t > m_OpenT.Value) shutAfterOpen++;
+                }
+            var fresh = t - m_CrocT >= MoveRules.CrocSeqMs || shutAfterOpen > 0;
+            if (m_OpenT != null && t - m_OpenT.Value < MoveRules.CrocSeqMs && shut >= recent / 2.0 && fresh)
             {
                 m_CrocUntil = t + MoveRules.CrocHoldMs;
+                m_CrocT = t;
                 CrocSequence++;
                 m_OpenT = null;
                 m_Armed = false;
