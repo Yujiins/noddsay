@@ -639,6 +639,14 @@ namespace Noddsay.Gameplay
         }
         public bool IsRowerDucking(OarSide side) => side == OarSide.Left ? leftDucking : rightDucking;
 
+        /// <summary>Sideways lean per rower: -1 to its left, +1 to its right, 0 upright (the dodge motion against a thrown snowball).</summary>
+        public void SetLeaning(OarSide side, float direction)
+        {
+            if (side == OarSide.Left) leftLean = Mathf.Clamp(direction, -1f, 1f); else rightLean = Mathf.Clamp(direction, -1f, 1f);
+        }
+        public float RowerLean(OarSide side) => side == OarSide.Left ? leftLean : rightLean;
+        private float leftLean, rightLean;
+
         /// <summary>
         /// Called by a log trigger touching the rowers' heads. Ducked rowers pass underneath; upright
         /// ones are knocked back the way they came, like hitting a wall, so the boat cannot get past

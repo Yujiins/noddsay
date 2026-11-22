@@ -21,6 +21,9 @@ namespace Noddsay.Gameplay
         [SerializeField, Range(0f, 110f), Tooltip("How far the upper body folds forward while ducking, in degrees, split between spine and chest.")]
         private float duckLean = 80f;
         [SerializeField, Min(0.1f)] private float duckSpeed = 8f;
+        [SerializeField, Range(0f, 60f), Tooltip("How far the upper body tips sideways while dodging a thrown snowball, in degrees, split between spine and chest.")]
+        private float sideLean = 40f;
+        private float sway;
         [Header("Rowing stroke (procedural, on top of the sitting pose)")]
         [SerializeField, Range(0f, 90f), Tooltip("How far the upper arms swing: forward at the catch, back on the pull.")]
         private float strokeArmSwing = 40f;
@@ -275,6 +278,7 @@ namespace Noddsay.Gameplay
         {
             bool ducking = boat != null && boat.IsRowerDucking(side);
             crouch = Mathf.MoveTowards(crouch, ducking ? 1f : 0f, duckSpeed * Time.deltaTime);
+            sway = Mathf.MoveTowards(sway, boat != null ? boat.RowerLean(side) : 0f, duckSpeed * Time.deltaTime);
         }
 
         /// <summary>
@@ -329,6 +333,13 @@ namespace Noddsay.Gameplay
             Vector3 axis = transform.right;
             Rotate(spine, strokeLean * 0.5f * swing + duckLean * 0.5f * duck, axis);
             Rotate(chest, strokeLean * 0.5f * swing + duckLean * 0.5f * duck, axis);
+            if (sway != 0f)
+            {
+                // Dodging aside: tip the upper body over to that side about the rider's forward axis (+ angle tips it left).
+                float tilt = -sideLean * 0.5f * Mathf.SmoothStep(0f, 1f, Mathf.Abs(sway)) * Mathf.Sign(sway);
+                Rotate(spine, tilt, transform.forward);
+                Rotate(chest, tilt, transform.forward);
+            }
             ApplyHeadScale();
             ApplyStraightLegSeat();
             RaiseLegs(legLift);

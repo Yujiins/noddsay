@@ -52,8 +52,20 @@ namespace Noddsay.Motion
                 if (Pressed(keyboard, keys.heldRow)) Input.Row(slot, Input.GetRow(slot) == RowState.None ? RowState.Forward : RowState.None);
                 if (Pressed(keyboard, keys.tracking)) Input.SetTracking(slot, Input.GetTracking(slot) == TrackingState.Tracked ? TrackingState.Lost : TrackingState.Tracked);
                 if (Pressed(keyboard, keys.gesture)) SimulateGesture(slot);
+                if (Pressed(keyboard, keys.dodgeLeft)) Dodge(slot, MotionCode.DodgeLeft);
+                if (Pressed(keyboard, keys.dodgeRight)) Dodge(slot, MotionCode.DodgeRight);
             }
         }
         private static bool Pressed(Keyboard keyboard, Key key) => key != Key.None && keyboard[key].wasPressedThisFrame;
+
+        /// <summary>A rower leaned left or right (dev dodge key), whether or not a dodge was asked for. Slot is 1-4.</summary>
+        public event Action<int, MotionCode> DodgeKeyPressed;
+        /// <summary>Answers a pending dodge request in that direction, if any, and reports the lean either way.</summary>
+        public int Dodge(int playerSlot, MotionCode direction)
+        {
+            int completed = Input.DetectGesture(playerSlot, direction);
+            DodgeKeyPressed?.Invoke(playerSlot, direction);
+            return completed;
+        }
     }
 }

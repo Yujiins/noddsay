@@ -13,6 +13,8 @@ namespace Noddsay.Motion
         {
             public int playerSlot;
             public Key forward, backward, heldRow, tracking, gesture;
+            [Tooltip("Lean left / right (the dodge motion). Works at any time; answers a pending dodge request in that direction.")]
+            public Key dodgeLeft, dodgeRight;
         }
         public PlayerKeys[] players = Array.Empty<PlayerKeys>();
         private bool checkedBindings, valid;
@@ -32,7 +34,7 @@ namespace Noddsay.Motion
             {
                 if (row == null || row.playerSlot < 1 || row.playerSlot > VisionPlayerState.PlayerCount || !slots.Add(row.playerSlot))
                 { error = "Player slots must be valid and unique."; return false; }
-                foreach (var key in new[] { row.forward, row.backward, row.heldRow, row.tracking, row.gesture })
+                foreach (var key in new[] { row.forward, row.backward, row.heldRow, row.tracking, row.gesture, row.dodgeLeft, row.dodgeRight })
                     if (!Enum.IsDefined(typeof(Key), key) || (key != Key.None && !keys.Add(key)))
                     { error = "Keys must be valid and must not overlap between players/actions."; return false; }
             }
@@ -51,7 +53,8 @@ namespace Noddsay.Motion
             var parts = new List<string>();
             foreach (var row in players)
                 if (row != null) parts.Add(row.playerSlot + "P " + Label(row.forward) + "/" + Label(row.backward)
-                    + " 유지:" + Label(row.heldRow) + " 인식:" + Label(row.tracking) + " 모션:" + Label(row.gesture));
+                    + " 유지:" + Label(row.heldRow) + " 인식:" + Label(row.tracking) + " 모션:" + Label(row.gesture)
+                    + " 피하기:" + Label(row.dodgeLeft) + "/" + Label(row.dodgeRight));
             return string.Join(" | ", parts);
         }
         private static string Label(Key key) => key == Key.None ? "—" : Keyboard.current != null ? Keyboard.current[key].displayName : key.ToString();
