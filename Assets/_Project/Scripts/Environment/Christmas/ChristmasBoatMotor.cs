@@ -27,17 +27,19 @@ namespace Noddsay.Christmas
         public float Lane => Vector3.Dot(body.position - ChristmasCourse.At(distance), ChristmasCourse.Right(distance));
         /// <summary>Furthest lane offset the sled may take either side of the centre line.</summary>
         public const float LaneLimit = ChristmasCourse.HalfWidth - 2.8f;
-        private const float SideStepSpeed = 9f;
-        private float sideTarget;
-        private bool sideStepping;
-        public bool SideStepping => sideStepping;
+        /// <summary>Snowman throws that hit this crew in the face.</summary>
+        public int Splashes { get; private set; }
 
-        /// <summary>Slides the sled sideways to a lane offset (the AI dodge motion against the rolling snowball).</summary>
-        public void SideStep(float lane)
+        /// <summary>
+        /// A snowman's snowball hit the crew in the face: a light penalty, no daze or spin. The sled slows right down
+        /// and the HUD flashes; the team camera shows the snow splat (<see cref="ChristmasSnowmanThrows"/>).
+        /// </summary>
+        public void Splash()
         {
             if (!CanRow) return;
-            sideTarget = Mathf.Clamp(lane, -LaneLimit, LaneLimit);
-            sideStepping = true;
+            Speed = Mathf.Min(Speed, 1.5f);
+            Splashes++;
+            if (boat) boat.ReportCourseCollision();
         }
 
         /// <summary>Keeps the sled gliding at least this fast while its rowers are asked for a motion and cannot row.</summary>
@@ -55,9 +57,15 @@ namespace Noddsay.Christmas
             Restart();
         }
 
+        /// <summary>
+        /// Held still by an event (a snowman throwing at the crew): strokes are ignored and the sled brakes to a stop,
+        /// so the throw plays out in front of a sled that is not moving. Cleared by whoever set it.
+        /// </summary>
+        public bool Held { get; set; }
+
         public bool Stroke(bool left, bool backward)
         {
-            if (!CanRow || Time.time - (left ? leftAt : rightAt) < .22f) return false;
+            if (!CanRow || Held || Time.time - (left ? leftAt : rightAt) < .22f) return false;
             if (left) leftAt = Time.time; else rightAt = Time.time;
             float direction = backward ? -1f : 1f;
             Speed = Mathf.Clamp(Speed + direction * (backward ? .7f : 1.9f), -3f, 8f);
@@ -84,8 +92,9 @@ namespace Noddsay.Christmas
                 spinLeft -= turn; yaw += turn;
                 body.MoveRotation(Quaternion.Euler(0f, yaw, 0f));
             }
-            if (stopped) { Speed = turnSpeed = 0f; sideStepping = false; return; } // a stun also ends a dodge slide
-            if (boostSpeed > 0f) Speed = boostSpeed;
+            if (stopped) { Speed = turnSpeed = 0f; return; }
+            if (Held) { Speed = Mathf.MoveTowards(Speed, 0f, 12f * dt); turnSpeed = 0f; }
+            else if (boostSpeed > 0f) Speed = boostSpeed;
             if (followRoute)
             {
                 float lane = Vector3.Dot(body.position - ChristmasCourse.At(distance), ChristmasCourse.Right(distance));
@@ -98,14 +107,6 @@ namespace Noddsay.Christmas
             turnSpeed *= Mathf.Exp(-2.5f * dt);
             Speed = Mathf.MoveTowards(Speed * Mathf.Exp(-.35f * dt), 0f, .3f * dt);
             Vector3 motion = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * (Speed * dt);
-            if (sideStepping)
-            {
-                // A confirmed dodge slides the sled sideways to the lane it was given; trees in the way still stop it.
-                float lane = Lane;
-                float step = Mathf.MoveTowards(lane, sideTarget, SideStepSpeed * dt) - lane;
-                motion += ChristmasCourse.Right(distance) * step;
-                if (Mathf.Abs(sideTarget - lane - step) < .05f) sideStepping = false;
-            }
             // Keep the two kinematic hulls separate; scenery sits outside the constrained route.
             int count = Physics.SphereCastNonAlloc(body.position + Vector3.up, 1.8f, motion.normalized, hits,
                 motion.magnitude + .05f, ~0, QueryTriggerInteraction.Ignore);
@@ -115,7 +116,6 @@ namespace Noddsay.Christmas
                 {
                     // The wings item flies over obstacles, like the carpet's wings in the desert.
                     if (followRoute) continue;
-                    sideStepping = false; // a dodge slide into a tree stops there instead of pushing into it every step
                     motion = BounceOffObstacle(hits[i], dt);
                     break;
                 }
@@ -130,7 +130,7 @@ namespace Noddsay.Christmas
                     motion += away * (1.5f * dt);
                     break;
                 }
-                motion = Vector3.zero; Speed *= .5f; sideStepping = false; break;
+                motion = Vector3.zero; Speed *= .5f; break;
             }
             Vector3 next = body.position + motion;
             float projected = ChristmasCourse.Project(next);
@@ -191,7 +191,6 @@ namespace Noddsay.Christmas
         {
             distance = Mathf.Clamp(courseDistance, ChristmasCourse.Start, ChristmasCourse.Finish - 1f);
             Speed = turnSpeed = 0f;
-            sideStepping = false;
             yaw = Mathf.Atan2(CourseForward.x, CourseForward.z) * Mathf.Rad2Deg;
             body.position = ChristmasCourse.At(distance) + ChristmasCourse.Right(distance) * lane + Vector3.up * .05f;
             body.rotation = Quaternion.Euler(0f, yaw, 0f);
@@ -203,7 +202,6 @@ namespace Noddsay.Christmas
             if (!CanRow || spinLeft > 0f) return; // one knock at a time: a second hit mid-spin is ignored
             // Same daze as the siren and lightning items (StunDazeView stars over the crew), plus the sled spinning round.
             Speed = turnSpeed = 0f;
-            sideStepping = false;
             spinLeft = KnockSpinDegrees;
             Knocks++;
             if (boat) { boat.ApplyStun(KeyboardRowingBoat.StunSource.Snowball, KnockDazeSeconds); boat.ReportCourseCollision(); }
@@ -218,7 +216,7 @@ namespace Noddsay.Christmas
             Finished = false;
             leftAt = rightAt = -100f;
             spinLeft = 0f;
-            sideStepping = false;
+            Held = false;
             body.position = ChristmasCourse.At(distance) + Vector3.right * startLane + Vector3.up * .05f;
             body.rotation = Quaternion.identity;
         }
@@ -227,7 +225,6 @@ namespace Noddsay.Christmas
         {
             distance = Mathf.Max(ChristmasCourse.Start, distance - Mathf.Max(0f, setback));
             Speed = turnSpeed = 0f;
-            sideStepping = false;
             yaw = Mathf.Atan2(CourseForward.x, CourseForward.z) * Mathf.Rad2Deg;
             // Come back in the own lane unless a tree on the ice stands there; then take the mirrored lane.
             float lane = startLane;
