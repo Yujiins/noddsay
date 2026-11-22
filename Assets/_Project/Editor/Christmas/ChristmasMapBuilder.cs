@@ -180,6 +180,8 @@ namespace Noddsay.Editor
                 var view = rig.GetComponent<VisionRaceView>();
                 view.Configure(cameras[0].GetComponent<Camera>(), cameras[1].GetComponent<Camera>(), RaceViewMode.Split);
                 rig.GetComponent<VisionLowLogPassage>().enabled = false;
+                // The AI dodge motion against the rolling snowball (the Christmas counterpart of the bow at the river's logs).
+                if (!rig.GetComponent<ChristmasSnowballDodge>()) rig.AddComponent<ChristmasSnowballDodge>();
                 stage.Configure(boats, cameras, rig.GetComponent<VisionInputRouter>(), rig.GetComponent<VisionTeamBoatDriver>(), null,
                     rig.GetComponent<VisionCameraFeed>(), view, rig.GetComponent<VisionInputHud>(), rig.GetComponent<FakeMotionSource>(),
                     rig.GetComponent<CameraMotionSource>(), stage.GetComponent<RaceSession>(), null, stage.GetComponent<RaceItemEffects>());
