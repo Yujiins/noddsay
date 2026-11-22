@@ -28,6 +28,14 @@ namespace Noddsay.Christmas
 
         public bool Rolling => wait <= 0f;
         public int Hits { get; private set; }
+        /// <summary>Course distance of the ball now (it rolls towards smaller distances).</summary>
+        public float Distance => distance;
+        /// <summary>Lane offset of this run, metres right of the centre line.</summary>
+        public float Lane => lane;
+        /// <summary>Counts runs, so a dodge asked for one run is not carried into the next.</summary>
+        public int Run => run;
+        /// <summary>Flat distance from the ball's centre at which it reaches a sled.</summary>
+        public float Reach => radius + 1.5f;
 
         private void Start()
         {
@@ -61,7 +69,7 @@ namespace Noddsay.Christmas
             {
                 if (!motor || !motor.isActiveAndEnabled) continue;
                 Vector3 gap = motor.transform.position - transform.position; gap.y = 0f;
-                if (gap.magnitude > radius + 1.5f) continue;
+                if (gap.magnitude > Reach) continue;
                 motor.Knock(-ChristmasCourse.Forward(distance));
                 Hits++;
                 Burst();
