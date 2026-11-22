@@ -29,8 +29,12 @@ namespace Noddsay.Nodleihi
         private readonly List<NodleihiDefeatPose> defeated = new List<NodleihiDefeatPose>();
         private readonly List<float> seatedFloorOffsets = new List<float>();
         private readonly List<Transform> rain = new List<Transform>();
-        private readonly List<(Transform drop, Transform head, int side)> tears = new List<(Transform, Transform, int)>();
-        private readonly List<(LineRenderer ribbon, LineRenderer core, Transform head, int side)> tearStreams = new List<(LineRenderer, LineRenderer, Transform, int)>();
+        /// <summary>Large tear drops that swell on an eye, fall and splash; <c>eye</c> is the lower eye edge in head-bone space.</summary>
+        private readonly List<(Transform drop, Transform head, Vector3 eye, float phase, LineRenderer splash)> tearDrops = new List<(Transform, Transform, Vector3, float, LineRenderer)>();
+        /// <summary>One growing tear puddle in front of each runner-up, fed by that character's drops.</summary>
+        private readonly List<(Transform puddle, Transform head, Vector3 left, Vector3 right)> tearPuddles = new List<(Transform, Transform, Vector3, Vector3)>();
+        private const float TearCycle = 1.5f;
+        private static readonly Vector3 TearSize = new Vector3(.19f, .25f, .19f);
         private readonly List<LineRenderer> puddleRipples = new List<LineRenderer>();
         private Transform rainCloud;
         /// <summary>Where the runners-up sit, under their rain cloud.</summary>
@@ -39,8 +43,8 @@ namespace Noddsay.Nodleihi
         public int WinnerTeam { get; private set; } = -1;
         public int DancerCount => dancers.Count;
         public int DefeatedCount => defeated.Count;
-        public int TearCount => tears.Count;
-        public int TearStreamCount => tearStreams.Count;
+        public int TearCount => tearDrops.Count;
+        public int TearPuddleCount => tearPuddles.Count;
         public bool HasVolumetricCloud => rainCloud && rainCloud.GetComponent<MeshRenderer>();
         public float DanceTime => clock;
         /// <summary>
@@ -90,7 +94,7 @@ namespace Noddsay.Nodleihi
                 d.ReferenceCheer = true;
                 dancers.Add(d);
             }
-            // Runners-up lower their heads under a rain cloud, with visible tear drops. Only the winners dance.
+            // Runners-up sit under a rain cloud, big tears dropping from each eye into a puddle. Only the winners dance.
             int losingTeam=1-team;
             var shade=new MaterialPropertyBlock();
             for(int side=0;side<2;side++)
@@ -121,27 +125,43 @@ namespace Noddsay.Nodleihi
                 model.transform.localPosition=new Vector3(-2.55f-side*1.6f,.16f,.35f);
                 var pose=model.AddComponent<NodleihiDefeatPose>();pose.Initialize(definition.characterId=="final-04");defeated.Add(pose);
                 pose.ReferenceSeated = true;
-                pose.Sample(0);
-                float floorOffset = stage.transform.position.y - .32f - VisibleFloor(model);
-                seatedFloorOffsets.Add(floorOffset); model.transform.position += Vector3.up * floorOffset;
                 var head = System.Array.Find(model.GetComponentsInChildren<Transform>(true), joint => joint.name == "Head" || joint.name == "mixamorig:Head");
                 if (head)
                 {
-                    var tearMaterial = MaterialFor(new Color(.25f, .72f, 1f, 1));
-                    for (int cheek = -1; cheek <= 1; cheek += 2)
+                    // Authored eyes are measured on the rest pose, so convert them into head space before the crying pose bends the neck.
+                    var eyes = definition.defeatTearOrigins != null && definition.defeatTearOrigins.Length == 2 ? definition.defeatTearOrigins : null;
+                    var tearMaterial = MaterialFor(new Color(.30f, .74f, 1f), true);
+                    var local = new Vector3[2];
+                    for (int e = 0; e < 2; e++)
                     {
-                        var tear = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                        tear.name = "Runner-up tear " + side + " " + cheek;
-                        Destroy(tear.GetComponent<Collider>());
-                        tear.transform.SetParent(stage.transform, false);
-                        tear.transform.localScale = new Vector3(.13f, .34f, .09f);
-                        tear.GetComponent<Renderer>().sharedMaterial = tearMaterial;
-                        tears.Add((tear.transform, head, cheek));
-                        var ribbon = Line("Flowing tear", .085f, new Color(.24f, .70f, 1), 14);
-                        var core = Line("Tear highlight", .025f, new Color(.82f, .97f, 1), 14);
-                        tearStreams.Add((ribbon, core, head, cheek));
+                        // Unmeasured characters fall back to a point in front of the head bone.
+                        Vector3 eye = eyes != null ? model.transform.TransformPoint(eyes[e])
+                            : head.position + model.transform.up * .27f + model.transform.forward * .45f + model.transform.right * (e == 0 ? .2f : -.2f);
+                        local[e] = head.InverseTransformPoint(eye);
+                        for (int n = 0; n < 2; n++)
+                        {
+                            var drop = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                            drop.name = "Runner-up tear " + side + "." + e + "." + n;
+                            Destroy(drop.GetComponent<Collider>());
+                            drop.transform.SetParent(stage.transform, false);
+                            drop.GetComponent<Renderer>().sharedMaterial = tearMaterial;
+                            var splash = Line("Tear splash", .022f, new Color(.55f, .87f, 1), 25);
+                            // Eyes and drops are staggered so the four drops of one character never land together.
+                            tearDrops.Add((drop.transform, head, local[e], n * .5f + e * .23f + side * .11f, splash));
+                        }
                     }
+                    var puddle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    puddle.name = "Runner-up tear puddle " + side;
+                    Destroy(puddle.GetComponent<Collider>());
+                    puddle.transform.SetParent(stage.transform, false);
+                    var water = MaterialFor(new Color(.22f, .60f, 1f, .55f));
+                    water.renderQueue = 3001; // above the shared rain puddle
+                    puddle.GetComponent<Renderer>().sharedMaterial = water;
+                    tearPuddles.Add((puddle.transform, head, local[0], local[1]));
                 }
+                pose.Sample(0);
+                float floorOffset = stage.transform.position.y - .32f - VisibleFloor(model);
+                seatedFloorOffsets.Add(floorOffset); model.transform.position += Vector3.up * floorOffset;
             }
             if (defeated.Count > 0) RainCloud();
             if (trophyPrefab && dancers.Count == 2)
@@ -280,25 +300,43 @@ namespace Noddsay.Nodleihi
             }
             for (int i = 0; i < dancers.Count; i++) dancers[i].Sample(clock);
             for(int i=0;i<defeated.Count;i++) { defeated[i].Sample(clock+i*.21f); defeated[i].transform.position += Vector3.up * seatedFloorOffsets[i]; }
-            foreach (var tear in tears)
+            float tearFloor = stage.transform.position.y - .31f;
+            foreach (var tear in tearDrops)
             {
-                float fall = Mathf.Repeat(clock * 1.8f + (tear.side > 0 ? .4f : 0), 1);
-                Vector3 front = lens ? Vector3.ProjectOnPlane(lens.transform.position - tear.head.position, Vector3.up).normalized : Vector3.forward;
-                Vector3 right = Vector3.Cross(Vector3.up, front);
-                tear.drop.position = tear.head.position + Vector3.up * (.28f - fall * .46f) + front * .65f + right * (tear.side * .23f);
-            }
-            foreach (var stream in tearStreams)
-            {
-                Vector3 front = Vector3.ProjectOnPlane(lens.transform.position - stream.head.position, Vector3.up).normalized;
-                Vector3 right = Vector3.Cross(Vector3.up, front);
-                Vector3 start = stream.head.position + Vector3.up * .27f + front * .65f + right * (stream.side * .23f);
-                for (int point = 0; point < 14; point++)
+                Vector3 eye = TearEye(tear.head, tear.eye);
+                float t = Mathf.Repeat(clock / TearCycle + tear.phase, 1);
+                if (t < .38f)
                 {
-                    float t = point / 13f;
-                    Vector3 p = start + right * (stream.side * (.28f * Mathf.Sin(t * Mathf.PI) + .035f * Mathf.Sin(clock * 7 + t * 5) * t));
-                    p.y = Mathf.Lerp(start.y, stage.transform.position.y - .30f, t * t);
-                    stream.ribbon.SetPosition(point, p); stream.core.SetPosition(point, p + front * .012f);
+                    // Swells on the lower eyelid before letting go.
+                    float grow = Mathf.SmoothStep(.15f, 1, t / .38f);
+                    tear.drop.position = eye + Vector3.down * (TearSize.y * .5f * grow);
+                    tear.drop.localScale = TearSize * grow;
                 }
+                else
+                {
+                    float fall = (t - .38f) / .62f;
+                    tear.drop.position = new Vector3(eye.x, Mathf.Lerp(eye.y - TearSize.y * .5f, tearFloor + TearSize.y * .3f, fall * fall), eye.z);
+                    tear.drop.localScale = Vector3.Scale(TearSize, new Vector3(1 - .15f * fall, 1 + .45f * fall, 1 - .15f * fall));
+                }
+                // The splash ring follows each landing; none before the drop has fallen once.
+                bool landed = clock / TearCycle + tear.phase >= 1 && t < .42f;
+                tear.splash.enabled = landed;
+                if (landed)
+                {
+                    float radius = .07f + t / .42f * .32f;
+                    for (int point = 0; point < 25; point++)
+                    {
+                        float angle = point * Mathf.PI * 2 / 24;
+                        tear.splash.SetPosition(point, new Vector3(eye.x + Mathf.Cos(angle) * radius, tearFloor + .02f, eye.z + Mathf.Sin(angle) * radius * .6f));
+                    }
+                }
+            }
+            foreach (var pool in tearPuddles)
+            {
+                Vector3 centre = (TearEye(pool.head, pool.left) + TearEye(pool.head, pool.right)) * .5f;
+                float fill = Mathf.SmoothStep(.25f, 1, Mathf.Clamp01((clock - TearCycle * .5f) / 6f)) * (1 + .03f * Mathf.Sin(clock * 3));
+                pool.puddle.position = new Vector3(centre.x, tearFloor, centre.z);
+                pool.puddle.localScale = new Vector3(1.25f * fill, .008f, .62f * fill);
             }
             for (int ripple = 0; ripple < puddleRipples.Count; ripple++)
             {
@@ -339,6 +377,11 @@ namespace Noddsay.Nodleihi
                 confetti[i].localEulerAngles = new Vector3(20, 180 + Mathf.Sin(clock * 2 + i) * 50, clock * 70 + i * 27);
             }
         }
+        /// <summary>
+        /// The lower eye edge, moved straight toward the orthographic camera: it stays on the eye on screen while drawing in front
+        /// of hands that cover the face, and its drops land in front of the knees.
+        /// </summary>
+        private Vector3 TearEye(Transform head, Vector3 eye) => head.TransformPoint(eye) - lens.transform.forward * .45f;
         private void OnDisable() => Release();
         private void OnDestroy() => Release();
         private void Release()
@@ -349,9 +392,9 @@ namespace Noddsay.Nodleihi
             if (texture) { texture.Release(); Destroy(texture); }
             foreach (var m in materials) if (m) Destroy(m);
             foreach (var mesh in meshes) if (mesh) Destroy(mesh);
-            meshes.Clear(); sparkles.Clear(); tearStreams.Clear(); puddleRipples.Clear();
+            meshes.Clear(); sparkles.Clear(); tearDrops.Clear(); tearPuddles.Clear(); puddleRipples.Clear();
             seatedFloorOffsets.Clear();
-            materials.Clear(); dancers.Clear(); confetti.Clear();defeated.Clear();rain.Clear();tears.Clear(); rainCloud = null;
+            materials.Clear(); dancers.Clear(); confetti.Clear();defeated.Clear();rain.Clear(); rainCloud = null;
             stage = null; lens = null; raft = null; trophy = null; texture = null; WinnerTeam = -1;
         }
     }

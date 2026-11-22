@@ -122,8 +122,8 @@ namespace Noddsay.Nodleihi.Editor
                         if (!reveal.RankingVisible || motionFrames < 16) return;
                         Check(countdowns.SetEquals(new[] { 1, 2, 3, 4, 5 }), "countdown displays 5, 4, 3, 2, 1 before the automatic ranking transition (seen: " + string.Join(",", countdowns.OrderByDescending(value => value)) + ")");
                         var stage = flow.pages[(int)NodleihiPage.Result].GetComponent<NodleihiVictoryStage>();
-                        Check(stage.DancerCount == 2 && stage.DefeatedCount == 2 && stage.TearCount == 4 && stage.DanceTime > 4, "two winners dance while two runners-up have animated tears");
-                        Check(stage.TearStreamCount == 4 && stage.HasVolumetricCloud, "reference celebration uses a lit continuous cloud and four flowing tear streams");
+                        Check(stage.DancerCount == 2 && stage.DefeatedCount == 2 && stage.DanceTime > 4, "two winners dance while two runners-up cry");
+                        Check(stage.TearCount == 8 && stage.TearPuddleCount == 2 && stage.HasVolumetricCloud, "reference celebration uses a lit continuous cloud, two big falling tear drops per eye and a tear puddle per runner-up");
                         Check(!stage.Rendering, "the hidden podium camera stops after the transition");
                         var selected = albums.Select(album => album.SelectedIndex).ToArray();
                         var textures = albums.Select(album => album.picture.texture).ToArray();

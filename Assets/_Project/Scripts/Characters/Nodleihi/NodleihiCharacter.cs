@@ -29,6 +29,9 @@ namespace Noddsay.Nodleihi.Characters
         public Mesh defeatExpressionMesh;
         [Tooltip("Authored mouth region in selection-model coordinates; used by the scoped expression mesh generator.")]
         public Bounds defeatMouthRegion;
+        [Tooltip("Lower edge of each eye in selection-model coordinates, where the result screen's flowing tears start. " +
+                 "A one-eyed character lists the two lower corners of its single eye.")]
+        public Vector3[] defeatTearOrigins = new Vector3[0];
 
         public bool IsRegisteredOnServer => !string.IsNullOrWhiteSpace(assetKey);
     }
