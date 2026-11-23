@@ -40,7 +40,8 @@ namespace Noddsay.Christmas
         [SerializeField, Min(.1f)] private float riseSeconds = .45f;
         [SerializeField, Min(.1f), Tooltip("The snowman leans back with the snowball raised before throwing.")] private float windUpSeconds = .5f;
         [SerializeField, Min(.5f), Tooltip("Seconds the snowball flies from the snowman's hand to the crew.")] private float flightSeconds = 2f;
-        [SerializeField, Min(0f), Tooltip("The dodge must be done this long before the snowball arrives, so it never sweeps through a head.")] private float commitLead = .35f;
+        [SerializeField, Min(0f), Tooltip("A dodge seen up to this long before the snowball arrives still counts (0 = right up to arrival). " +
+            "A late dodge swerves the snowball aside fast, so it still never sweeps through a head.")] private float commitLead = 0f;
         [SerializeField, Min(0f)] private float retryDelay = .5f;
         [SerializeField, Min(0f), Tooltip("A rower lost from tracking for less than this does not cancel the throw.")] private float trackingGrace = .5f;
         [SerializeField, Min(0f), Tooltip("A throw whose spot the sled passed by more than this (it could not be thrown there) is skipped, metres.")] private float missedSlack = 30f;
@@ -247,7 +248,9 @@ namespace Noddsay.Christmas
                         if (!Ready(team))
                         {
                             if (t.LostSince < 0f) t.LostSince = Time.time;
-                            if (Time.time - t.LostSince > trackingGrace) { Abort(t); break; }
+                            // Once the snowball is in the air a tracking blip (a head leaning into the next seat while dodging) no longer
+                            // cancels the throw: whoever was already seen dodging stays dodged, the rest take the hit.
+                            if (t.Phase != Phase.Flying && Time.time - t.LostSince > trackingGrace) { Abort(t); break; }
                         }
                         else t.LostSince = -1f;
                         if (t.Phase == Phase.Rising && Time.time - t.Since >= riseSeconds) WindUp(t);
@@ -384,7 +387,9 @@ namespace Noddsay.Christmas
             }
             int leaned = 0; foreach (bool l in t.Leaned) if (l) leaned++;
             float aim = t.Committed ? (t.Dodged ? 1f : 0f) : leaned / (float)PlayersPerTeam;
-            t.Miss = Mathf.MoveTowards(t.Miss, aim, 4f * Time.deltaTime);
+            // Swerve in 0.25 s, or faster for a dodge seen just before arrival, so the snowball is clear of the heads when it gets there.
+            float swerve = Mathf.Max(4f, Mathf.Abs(aim - t.Miss) / Mathf.Max(flightSeconds - elapsed, .08f));
+            t.Miss = Mathf.MoveTowards(t.Miss, aim, swerve * Time.deltaTime);
             Vector3 face = FaceOf(t);
             // A hit stops in front of the faces (no ball inside a head); a dodge passes well clear of the leaning heads.
             Vector3 hitPoint = face + Flat(t.From - face) * (BallRadius + .25f);

@@ -35,6 +35,7 @@
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/RowingCueTracker.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraItemWatch.cs" />
     <Compile Include="CameraCrocodileChecks.cs" />
+    <Compile Include="CameraDodgeChecks.cs" />
     <Compile Include="CameraEagleChecks.cs" />
     <Compile Include="CameraReplayChecks.cs" />
     <Compile Include="CameraShadowChecks.cs" />

@@ -21,6 +21,8 @@ namespace Noddsay.Motion
         public P2 lw, rw, nose, tl, tr;
         public P2 hip;              // 엉덩이 가운데(어깨너비 단위, 부호 그대로 — 어깨보다 위면 음수)
         public double spread, lean, torso;
+        public double upper;        // 윗몸 기울기: 코 - 엉덩이 가운데 가로 ÷ 몸통(+ = 자기 왼쪽). 고개 · 윗몸을 옆으로 빼는 피하기
+        public double tilt;         // 고개 기울기(도): 두 눈을 잇는 선의 각도(+ = 자기 왼쪽으로 꺾음 — 왼쪽 눈이 내려감)
     }
 
     // 한 사람 동작 기준값 묶음(S15P31A206-258). 기본값은 아래 MoveRules 상수 그대로이고 게임은 늘 Default를 쓴다.
@@ -33,7 +35,7 @@ namespace Noddsay.Motion
         public double OAbove = MoveRules.OAbove, OStill = MoveRules.OStill;
         public double EagleSpread = MoveRules.EagleSpread, EagleLow = MoveRules.EagleLow, EagleStill = MoveRules.EagleStill;
         public double PeekX = MoveRules.PeekX, PeekLow = MoveRules.PeekLow, PeekAbove = MoveRules.PeekAbove, PeekStill = MoveRules.PeekStill;
-        public double Lean = MoveRules.Lean;
+        public double Lean = MoveRules.Lean, UpperLean = MoveRules.UpperLean, HeadTilt = MoveRules.HeadTilt;
         public double UpHigh = MoveRules.UpHigh, UpOut = MoveRules.UpOut, DownLow0 = MoveRules.DownLow0, DownLow1 = MoveRules.DownLow1,
             DownOut = MoveRules.DownOut, UpStill = MoveRules.UpStill;
         public double BowNose = MoveRules.BowNose, BowTorso = MoveRules.BowTorso, BowHip = MoveRules.BowHip;
@@ -49,7 +51,7 @@ namespace Noddsay.Motion
             ["EagleStill"] = (t => t.EagleStill, (t, v) => t.EagleStill = v),
             ["PeekX"] = (t => t.PeekX, (t, v) => t.PeekX = v), ["PeekLow"] = (t => t.PeekLow, (t, v) => t.PeekLow = v),
             ["PeekAbove"] = (t => t.PeekAbove, (t, v) => t.PeekAbove = v), ["PeekStill"] = (t => t.PeekStill, (t, v) => t.PeekStill = v),
-            ["Lean"] = (t => t.Lean, (t, v) => t.Lean = v),
+            ["Lean"] = (t => t.Lean, (t, v) => t.Lean = v), ["UpperLean"] = (t => t.UpperLean, (t, v) => t.UpperLean = v), ["HeadTilt"] = (t => t.HeadTilt, (t, v) => t.HeadTilt = v),
             ["UpHigh"] = (t => t.UpHigh, (t, v) => t.UpHigh = v), ["UpOut"] = (t => t.UpOut, (t, v) => t.UpOut = v),
             ["DownLow0"] = (t => t.DownLow0, (t, v) => t.DownLow0 = v), ["DownLow1"] = (t => t.DownLow1, (t, v) => t.DownLow1 = v),
             ["DownOut"] = (t => t.DownOut, (t, v) => t.DownOut = v), ["UpStill"] = (t => t.UpStill, (t, v) => t.UpStill = v),
@@ -153,7 +155,22 @@ namespace Noddsay.Motion
         //   노 젓는 중 잘못 켜짐 1P 0 → 4번 · 2P 3 → 9번(각 4~5분), 숙이기 · 악어박수 요청 중 켜짐 0 그대로)
         public const double EagleSpread = 1.7, EagleLow = 1.0, EagleStill = 0.5;
         public const double PeekX = 0.4, PeekLow = 0.15, PeekAbove = 0.3, PeekStill = 0.15;
-        public const double Lean = 0.3;
+        // 피하기: 몸 기울기(어깨 가운데 - 엉덩이 가운데 가로 ÷ 몸통, + = 자기 왼쪽)가 그 사람 평소 자세보다 0.25(약 14도) 넘게 기욺.
+        //   평소 자세 = 1~20초 전 숙이지 않은 장면 기울기 중앙값(MoveJudge.LeanZero). 2026-11-22 크리스마스 맵 피하기 연결 때: 카메라 원근 탓에
+        //   똑바로 서도 운영 48판 중앙값 1P +0.12 · 2P +0.07 · 3P -0.05 · 4P -0.10이라 가장자리 자리는 한쪽 피하기가 훨씬 어려웠다.
+        //   노 젓는 평소 2.5초 창에서 잘못 켜짐(왼 · 오 각각): 예전(그대로 0.3) 3.2% → 평소 자세 기준 0.25 2.7%, 자리별 1.6~3.8%.
+        public const double Lean = 0.25;
+        // 평소 자세 창 20초: 같은 날 2차 시험 녹화 재생에서 1P가 요청 전 12초 동안 그쪽으로 기울어 있다가(윗몸 -0.44, 30초로 보면 평소 -0.27) 더 크게 기울었는데,
+        //   4초 창은 기운 자세를 평소로 잡아 놓쳤다. 운영 48판 요청 중 판정(어깨 또는 윗몸) 잘못 켜짐 4초 3.5% → 20초 2.9% → 30초 2.8%.
+        public const double LeanBaseFromMs = 20000, LeanBaseToMs = 1000; public const int LeanBaseMin = 10;
+        // 피하기 요청 중에만 더 보는 윗몸 기울기(코 - 엉덩이 가운데, 평소 자세 기준) 0.45(MoveJudge.DodgeLeftWide · DodgeRightWide).
+        //   2026-11-22 크리스마스 맵 시험: 허리를 굽혀 고개를 옆으로 빼는 사람은 어깨 기준이 0.15에 그쳤는데 이 값은 0.5 — 이 기준이면 1팀 두 사람이
+        //   눈이 닿기 0.56초 전(요청 뒤 2.39초)에 인정됐다. 노 젓는 평소 2.5초 창 잘못 켜짐 4.6%라 요청 밖 판정(On · 노 젓기 멈춤)에는 안 쓴다.
+        public const double UpperLean = 0.45;
+        // 피하기 요청 중에만 더 보는 고개 기울기(두 눈 잇는 선, 평소 자세 기준) 20도. 2026-11-22 2차 카메라 시험(4명, 노트북 카메라 8.8fps): 몸통은 세운 채
+        //   목만 30~40도 꺾어 피하는 사람이 많아 어깨 · 윗몸 기준으로는 16번 중 6번을 놓쳤는데, 이 기준을 더하면 놓친 것 중 4번이 눈 도착 전에 인정된다(남은 것은
+        //   허리를 90도 꺾어 관절 모델이 얼굴도 못 잡은 경우와 게임이 던지기를 취소한 경우). 운영 48판 요청 중 잘못 켜짐 2.9% → 7.8%(요청 밖 판정에는 안 씀).
+        public const double HeadTilt = 20;
         public const double UpHigh = 0, UpOut = 0.4, DownLow0 = 0.4, DownLow1 = 1.45, DownOut = 0.5, UpStill = 1.0;
         // 숙이기: 코가 어깨선보다 어깨너비 0.3 위까지 와도 인정(2026-11-05 실제 플레이에서 허리만 굽히고 고개를 드는 사람이 안 잡혀 0 → -0.3,
         //   녹화 요청 채점 숙이기 10/12 → 11/12, 노 젓기 구간에서 숙이기 켜짐 0% 그대로). 몸통/어깨 < 1이 같이 맞아야 한다.
@@ -176,6 +193,8 @@ namespace Noddsay.Motion
             b.hip = new P2(((lm[L_HIP].x + lm[R_HIP].x) / 2 - cx) / sw, ((lm[L_HIP].y + lm[R_HIP].y) / 2 - cy) * ar / sw);
             b.spread = b.lw.x - b.rw.x;
             b.lean = (cx - (lm[L_HIP].x + lm[R_HIP].x) / 2) / tor / ar;
+            b.upper = (lm[NOSE].x - (lm[L_HIP].x + lm[R_HIP].x) / 2) / tor / ar;
+            b.tilt = Math.Atan2((lm[L_EYE].y - lm[R_EYE].y) * ar, lm[L_EYE].x - lm[R_EYE].x) * 180 / Math.PI;
             b.torso = tor * ar / sw;
             return b;
         }
@@ -344,7 +363,7 @@ namespace Noddsay.Motion
     // 한 사람 실시간 판정(moves.mjs moveJudge + escape.mjs escapeJudge). 장면마다 Step을 부르면 지금 켜진 동작을 돌려준다.
     public sealed class MoveJudge
     {
-        struct Hist { public double t; public bool[] hit; public bool shut; }
+        struct Hist { public double t; public bool[] hit; public bool shut, wideL, wideR; }
         struct Pts { public double t; public P2 lw, rw; }
         readonly List<Hist> m_Hist = new();
         readonly List<Pts> m_Pts = new();
@@ -353,6 +372,8 @@ namespace Noddsay.Motion
         double? m_T0, m_OpenT;
         bool m_Armed = true;
         double m_CrocUntil = double.NegativeInfinity, m_CrocT = double.NegativeInfinity;
+        readonly List<(double t, double lean, double upper, double tilt)> m_Lean = new(); // 숙이지 않은 장면의 몸 · 윗몸 · 고개 기울기(피하기 평소 자세)
+        readonly List<double> m_LeanSort = new();
         BodyPoints m_LastBody;
         PoseLandmark[] m_LastLm;
         double m_LastAr, m_LastMove = double.PositiveInfinity;
@@ -368,6 +389,15 @@ namespace Noddsay.Motion
         public long CrocSequence { get; private set; }
         public bool Escape { get; private set; }
         public bool Any { get; private set; }
+        /// <summary>피하기 평소 자세: 1~20초 전 숙이지 않은 장면 몸 기울기 중앙값(모자라면 직전 값, 처음엔 0). 피하기 판정 · 근접 점수는 이만큼 뺀 기울기를 쓴다.</summary>
+        public double LeanZero { get; private set; }
+        /// <summary>윗몸 기울기(코 - 엉덩이 가운데)의 평소 자세. <see cref="LeanZero"/>와 같은 장면들의 중앙값.</summary>
+        public double UpperZero { get; private set; }
+        /// <summary>고개 기울기(두 눈 잇는 선, 도)의 평소 자세.</summary>
+        public double TiltZero { get; private set; }
+        /// <summary>피하기 요청 때만 쓰는 넓은 판정: 몸 기울기(Lean) · 윗몸 기울기(UpperLean) · 고개 기울기(HeadTilt) 중 하나가 최근 0.5초 중 30% 이상. On(노 젓기 멈춤)에는 안 들어간다.</summary>
+        public bool DodgeLeftWide { get; private set; }
+        public bool DodgeRightWide { get; private set; }
 
         // 마지막 장면이 그 동작에 얼마나 가까웠나(MoveRules.Near · NearX, 사람이 없으면 None)
         public NearMiss Near(MoveKind kind) => MoveRules.Near(m_LastBody, m_LastMove, kind, m_T);
@@ -402,6 +432,24 @@ namespace Noddsay.Motion
                         move = Math.Max(move, Math.Max(dl, dr));
                     }
                 }
+                // 피하기는 그 사람 평소 자세(1~20초 전 기울기 중앙값)에서 기운 만큼 본다(MoveRules.Lean 주석)
+                while (m_Lean.Count > 0 && m_Lean[0].t < t - MoveRules.LeanBaseFromMs) m_Lean.RemoveAt(0);
+                m_LeanSort.Clear();
+                foreach (var l in m_Lean) if (l.t <= t - MoveRules.LeanBaseToMs) m_LeanSort.Add(l.lean);
+                if (m_LeanSort.Count >= MoveRules.LeanBaseMin)
+                {
+                    m_LeanSort.Sort(); LeanZero = m_LeanSort[m_LeanSort.Count / 2];
+                    m_LeanSort.Clear();
+                    foreach (var l in m_Lean) if (l.t <= t - MoveRules.LeanBaseToMs) m_LeanSort.Add(l.upper);
+                    m_LeanSort.Sort(); UpperZero = m_LeanSort[m_LeanSort.Count / 2];
+                    m_LeanSort.Clear();
+                    foreach (var l in m_Lean) if (l.t <= t - MoveRules.LeanBaseToMs) m_LeanSort.Add(l.tilt);
+                    m_LeanSort.Sort(); TiltZero = m_LeanSort[m_LeanSort.Count / 2];
+                }
+                if (b.torso >= m_T.BowTorso) m_Lean.Add((t, b.lean, b.upper, b.tilt));
+                b.lean -= LeanZero;
+                b.upper -= UpperZero;
+                b.tilt -= TiltZero;
             }
             m_LastBody = b;
             m_LastLm = lm;
@@ -409,7 +457,10 @@ namespace Noddsay.Motion
             m_LastMove = move;
             var hit = new bool[MoveRules.KindCount];
             MoveRules.Frame(b, move, hit, m_T);
-            m_Hist.Add(new Hist { t = t, hit = hit, shut = MoveRules.CrocShut(b, m_T) });
+            bool upright = b != null && b.torso >= m_T.BowTorso;
+            m_Hist.Add(new Hist { t = t, hit = hit, shut = MoveRules.CrocShut(b, m_T),
+                wideL = upright && (b.lean > m_T.Lean || b.upper > m_T.UpperLean || b.tilt > m_T.HeadTilt),
+                wideR = upright && (b.lean < -m_T.Lean || b.upper < -m_T.UpperLean || b.tilt < -m_T.HeadTilt) });
             while (m_Hist[0].t <= t - m_T.WinMs) m_Hist.RemoveAt(0);
             for (var k = 0; k < MoveRules.KindCount; k++)
             {
@@ -445,6 +496,10 @@ namespace Noddsay.Motion
                 m_Armed = false;
             }
             On[(int)MoveKind.Croc] = t < m_CrocUntil;
+            int wl = 0, wr = 0;
+            foreach (var h in m_Hist) { if (h.wideL) wl++; if (h.wideR) wr++; }
+            DodgeLeftWide = ready && wl / (double)m_Hist.Count >= m_T.Share;
+            DodgeRightWide = ready && wr / (double)m_Hist.Count >= m_T.Share;
             Any = Escape;
             foreach (var o in On) Any |= o;
         }

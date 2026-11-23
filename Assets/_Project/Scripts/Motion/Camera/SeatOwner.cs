@@ -100,6 +100,9 @@ namespace Noddsay.Motion
         public bool Enabled = true;
         public bool AutoAdopt = true;           // 교대 대기에서 주인 자리에 1초 서 있으면 새 주인으로(열린 요청이 없을 때만 — 추적 실패와 교대를 섞지 않게)
         public readonly bool[] HasRequest = new bool[4]; // 그 자리에 열린 요청이 있나(있는 동안은 자동 교대 안 함)
+        // 그 자리가 피하기 중인가(PoseTracker4.Wide와 같음): 옆으로 기울어 어깨가 빨리 움직여도 보류(move)하지 않고, 주인 기준(위치 · 몸통 · 색)도 옮기지 않는다.
+        //   옷 색 · 키(박스) 검사는 그대로(다른 사람으로 넘어간 것은 여전히 거른다). 2026-11-22 시험: 피하다 2P가 HOLD move → REJECT place로 빠졌다.
+        public readonly bool[] Leaning = new bool[4];
         // 교대 대기에서 다른 사람의 관절을 판정에 넘겨도 되는 자리(그 자리에 O 요청이 열려 있을 때만 — 새 사람이 O로 등록할 수 있게). 아니면 판정에 안 넘긴다
         // (11-11 녹화: 교대 대기 5초 동안 뒷사람 관절이 그대로 판정에 들어갔다).
         public readonly bool[] AllowCandidate = new bool[4];
@@ -262,6 +265,7 @@ namespace Noddsay.Motion
                         return Decision.Hold;
                     }
                     if (apply && ColorMatchOf(s.Owner, o) == true) s.AlarmRun = 0; // 색을 잰 장면에서 주인 색이 보였을 때만 경보 횟수를 지운다(색은 두 장면에 한 번 잰다)
+                    if (Leaning[seat]) { if (apply) { s.Last = o; s.LastT = t; } return Decision.Accept; }
                     var move = Math.Abs(o.X - s.Last.X) > MoveBase + MoveSpeed * Math.Min(Math.Max(t - s.LastT, 0), 1000) / 1000;
                     if (move)
                     {

@@ -12,6 +12,13 @@ namespace Noddsay.Motion
         public bool HasValue => m_Smoothed != null;
         public float[] Raw => m_Raw;
 
+        // 짝수 칸(x)에 dx를 더한다 — 칸 그림이 넓어지거나 좁아져 좌표 원점이 옮겨질 때(변화량 · 매끄럽게 한 정도는 그대로)
+        public void ShiftEven(float dx)
+        {
+            if (m_Smoothed != null) for (var i = 0; i < m_Smoothed.Length; i += 2) m_Smoothed[i] += dx;
+            if (m_Raw != null) for (var i = 0; i < m_Raw.Length; i += 2) m_Raw[i] += dx;
+        }
+
         public float[] Apply(float[] value, float alpha)
         {
             if (m_Smoothed == null)
@@ -49,6 +56,9 @@ namespace Noddsay.Motion
         }
 
         float Alpha(double cutoff) => (float)(1.0 / (1.0 + (1.0 / (2 * Math.PI * cutoff)) / (1.0 / m_Frequency)));
+
+        /// <summary>x(짝수 칸) 값을 dx만큼 옮긴다. 변화량(속도) 필터는 그대로라 다음 장면이 튀지 않는다.</summary>
+        public void ShiftEven(float dx) => m_X.ShiftEven(dx);
 
         public float[] Apply(double timeSec, float[] value, float scale = 1f)
         {

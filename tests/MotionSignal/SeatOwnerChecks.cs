@@ -211,5 +211,30 @@ internal static class SeatOwnerChecks
         o2.Enabled = true;
         o2.Clear();
         check(o2.StateOf(1) == SeatOwner.State.None, "owner: clearing at the end of a race forgets every owner");
+
+        // dodging (Christmas snowman throws, 11-22): leaning hard to the side moves the shoulders faster than the follow limit.
+        // Without the dodge flag that is a hold (judging stops); with it the owner is kept, yet another shirt is still turned away.
+        SeatOwner Owned(out double at)
+        {
+            var so = new SeatOwner();
+            at = 0;
+            for (var k = 0; k < 10; k++, at += Frame) so.Check(2, Body(0.60, Maroon), at, out _);
+            so.Register(2, at, "O");
+            for (var k = 0; k < 12; k++, at += Frame) so.Check(2, Body(0.60, Maroon), at, out _);
+            return so;
+        }
+        var plain = Owned(out var tp);
+        check(plain.Check(2, Body(0.78, Maroon), tp, out _) == SeatOwner.Decision.Hold, "owner: a fast sideways shift is held when not dodging");
+        var dodge = Owned(out var td);
+        dodge.Leaning[2] = true;
+        var kept = true;
+        foreach (var x in new[] { 0.70, 0.78, 0.80, 0.74, 0.66, 0.61 }) { kept &= dodge.Check(2, Body(x, Maroon), td, out _) == SeatOwner.Decision.Accept; td += Frame; }
+        dodge.Leaning[2] = false;
+        for (var k = 0; k < 4; k++, td += Frame) kept &= dodge.Check(2, Body(0.60, Maroon), td, out _) == SeatOwner.Decision.Accept;
+        check(kept && dodge.StateOf(2) == SeatOwner.State.Tracking, "owner: leaning out and back while dodging keeps the owner without a hold");
+        dodge.Leaning[2] = true;
+        var other = SeatOwner.Decision.Accept;
+        for (var k = 0; k < 3; k++, td += Frame) other = dodge.Check(2, Body(0.62, Green), td, out _);
+        check(other == SeatOwner.Decision.Reject, "owner: a different shirt is still turned away while dodging");
     }
 }
