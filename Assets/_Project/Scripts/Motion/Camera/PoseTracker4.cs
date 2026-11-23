@@ -340,6 +340,12 @@ namespace Noddsay.Motion
         double m_PendingMs;
         readonly bool[] m_ForgetLater = new bool[4];
         static readonly string[] k_LmOutputs = { "Identity", "Identity_1", "Identity_4" };
+        // 끝난 읽기 결과는 그 프레임에만 꺼낼 수 있다(AsyncGPUReadback). 4칸이 다 끝날 때까지 기다렸다 한꺼번에 읽으면 먼저 끝난 칸은 이미 지워져
+        //   'Cannot access the data as it is not available'이 났다(2026-11-22 카메라 시험: 경기 2.5분 19번 · 카메라만 켠 5분 89번, 날 때마다 그 장면 판정이 빠짐).
+        //   그래서 TryComplete가 매 프레임 볼 때 끝난 출력은 바로 CPU로 복사해 두고(m_Fetched), 첫 관절 읽기(LandmarksRead)는 그 복사본을 쓴다.
+        readonly Tensor<float>[,] m_Fetched = new Tensor<float>[4, 3];
+        int m_ReadFetched = -1; // 이 칸의 다음 LandmarksRead는 m_Fetched를 쓴다(첫 관절 한 번만)
+        public int FetchRetries; // 진단: 끝났다는데 꺼낼 수 없어 다시 요청한 횟수
         const double k_AsyncMaxWaitMs = 500; // 이보다 오래 안 끝나면 기다려서라도 마친다(읽기 요청이 끝나지 않는 일에 대비)
 
         public void Begin(Texture frame, double timeMs, bool flipY = false)
@@ -353,6 +359,7 @@ namespace Noddsay.Motion
             for (var i = 0; i < 4; i++)
                 if (m_Prep[i].go)
                     foreach (var name in k_LmOutputs) m_Landmarkers[i].PeekOutput(name).ReadbackRequest();
+            ClearFetched();
             m_PendingMs = timeMs;
             Pending = true;
         }
@@ -361,15 +368,24 @@ namespace Noddsay.Motion
         public bool TryComplete(double nowMs)
         {
             if (!Pending) return false;
-            if (nowMs - m_PendingMs < k_AsyncMaxWaitMs)
-                for (var i = 0; i < 4; i++)
+            var all = true;
+            for (var i = 0; i < 4; i++)
+            {
+                if (!m_Prep[i].go) continue;
+                for (var k = 0; k < k_LmOutputs.Length; k++)
                 {
-                    if (!m_Prep[i].go) continue;
-                    foreach (var name in k_LmOutputs)
-                        if (!m_Landmarkers[i].PeekOutput(name).IsReadbackRequestDone()) return false;
+                    if (m_Fetched[i, k] != null) continue;
+                    var output = m_Landmarkers[i].PeekOutput(k_LmOutputs[k]) as Tensor<float>;
+                    if (!output.IsReadbackRequestDone()) { all = false; continue; }
+                    try { m_Fetched[i, k] = output.ReadbackAndClone(); } // 끝난 이 프레임에 꺼낸다
+                    catch (InvalidOperationException) { output.ReadbackRequest(); FetchRetries++; all = false; } // 그래도 지워졌으면 다시 요청(출력은 그대로 남아 있다)
                 }
+            }
+            if (!all && nowMs - m_PendingMs < k_AsyncMaxWaitMs) return false;
             Pending = false;
-            for (var i = 0; i < 4; i++) Complete(i, m_PendingMs);
+            for (var i = 0; i < 4; i++) { m_ReadFetched = i; Complete(i, m_PendingMs); }
+            m_ReadFetched = -1;
+            ClearFetched();
             DropSamePerson();
             for (var i = 0; i < 4; i++)
                 if (m_ForgetLater[i]) { m_ForgetLater[i] = false; Forget(i); }
@@ -381,6 +397,7 @@ namespace Noddsay.Motion
         {
             if (!Pending) return;
             Pending = false;
+            ClearFetched();
             for (var i = 0; i < 4; i++)
                 if (m_ForgetLater[i]) { m_ForgetLater[i] = false; Forget(i); }
         }
@@ -854,9 +871,12 @@ namespace Noddsay.Motion
             var M2 = job.M2;
             var theta = job.theta;
             var swL = System.Diagnostics.Stopwatch.StartNew();
-            using var raw = (m_Landmarker.PeekOutput("Identity") as Tensor<float>).ReadbackAndClone();     // (1, 195) = 39 × (x, y, z, 보임, 있음)
-            using var pres = (m_Landmarker.PeekOutput("Identity_1") as Tensor<float>).ReadbackAndClone();  // (1, 1)
-            using var wraw = (m_Landmarker.PeekOutput("Identity_4") as Tensor<float>).ReadbackAndClone();  // (1, 117) = 39 × 3D
+            // 비동기로 맡긴 첫 관절이면 TryComplete가 꺼내 둔 복사본(없으면 — 0.5초 넘게 안 끝남 — 여기서 기다려 읽는다)
+            var cached = m_ReadFetched == m_CurTile;
+            m_ReadFetched = -1;
+            using var raw = Output(cached, 0, "Identity");     // (1, 195) = 39 × (x, y, z, 보임, 있음)
+            using var pres = Output(cached, 1, "Identity_1");  // (1, 1)
+            using var wraw = Output(cached, 2, "Identity_4");  // (1, 117) = 39 × 3D
             MsLandmarkSubmit += job.submitMs; MsLandmarkWait += swL.Elapsed.TotalMilliseconds; NLandmark++;
 
             pts = new float[2 * k_Points];
@@ -1153,8 +1173,33 @@ namespace Noddsay.Motion
             return SeatOwner.Histogram(m_ColorBytes, px.Length);
         }
 
+        // 관절 출력 하나를 CPU 텐서로(쓴 쪽이 Dispose). cached면 꺼내 둔 복사본을 넘겨받는다.
+        Tensor<float> Output(bool cached, int k, string name)
+        {
+            if (cached && m_Fetched[m_CurTile, k] != null)
+            {
+                var t = m_Fetched[m_CurTile, k];
+                m_Fetched[m_CurTile, k] = null;
+                return t;
+            }
+            var output = m_Landmarker.PeekOutput(name) as Tensor<float>;
+            try { return output.ReadbackAndClone(); }
+            catch (InvalidOperationException) { FetchRetries++; return output.ReadbackAndClone(); } // 끝난 비동기 읽기가 지워졌으면 두 번째는 기다려서 읽는다
+        }
+
+        void ClearFetched()
+        {
+            for (var i = 0; i < 4; i++)
+                for (var k = 0; k < k_LmOutputs.Length; k++)
+                {
+                    m_Fetched[i, k]?.Dispose();
+                    m_Fetched[i, k] = null;
+                }
+        }
+
         public void Dispose()
         {
+            ClearFetched();
             if (m_ColorRT != null) m_ColorRT.Release();
             if (m_ColorTex != null) { if (Application.isPlaying) UnityEngine.Object.Destroy(m_ColorTex); else UnityEngine.Object.DestroyImmediate(m_ColorTex); }
             foreach (var w in m_Detectors) w.Dispose();

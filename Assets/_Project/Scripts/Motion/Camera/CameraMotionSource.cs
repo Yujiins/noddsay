@@ -748,7 +748,7 @@ namespace Noddsay.Motion
                 $"pose={(m_PerfCam > 0 ? m_PerfMs / m_PerfCam : 0):0}ms max={m_PerfMaxMs:0}ms detect={(m_Tracker.DetectorCalls - m_PerfDetect) / span:0.0}/s tracked={tracked} smile={SmileMs:0.0}ms " +
                 $"queue={QualitySettings.maxQueuedFrames} quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} " +
                 // 인식 단계별(장면당 ms): 사람 찾기 · 관절 결과 기다림 · 옷 색 읽기, 그리고 장면당 관절 실행 수(추가 관절 = 4 넘는 만큼)
-                $"batched={m_Tracker.Batched} async={asyncPose} skip={m_AsyncSkipped} det={PerFrame(m_Tracker.MsDetect - m_PerfDet):0.0}ms lmWait={PerFrame(m_Tracker.MsLandmarkWait - m_PerfLmWait):0.0}ms " +
+                $"batched={m_Tracker.Batched} async={asyncPose} skip={m_AsyncSkipped} retry={m_Tracker.FetchRetries} det={PerFrame(m_Tracker.MsDetect - m_PerfDet):0.0}ms lmWait={PerFrame(m_Tracker.MsLandmarkWait - m_PerfLmWait):0.0}ms " +
                 $"color={PerFrame(m_Tracker.MsColor - m_PerfColor):0.0}ms lm={PerFrame(m_Tracker.NLandmark - m_PerfNLm):0.0}");
             m_PerfAt = now;
             m_PerfGame = m_PerfCam = 0;
