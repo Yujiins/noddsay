@@ -16,7 +16,7 @@ namespace Noddsay.Motion
     // 결과 자료(PoseLandmark · Joint3 · SeatPose)는 PoseTypes.cs. Seats[i] = 원본 영상 왼쪽부터 i번째 칸(화면 거울로는 4 - i번 자리).
     public sealed class PoseTracker4 : IDisposable
     {
-        const int k_NumAnchors = 2254, k_DetectorSize = 224, k_LandmarkerSize = 256, k_Points = 39;
+        internal const int k_NumAnchors = 2254, k_DetectorSize = 224, k_LandmarkerSize = 256, k_Points = 39;
         const float k_ScoreThreshold = 0.3f, k_PresenceThreshold = 0.3f; // 녹화 도구 · 4명 시험과 같은 기준
         // 칸 몫 여유(2026-11-04 실제 웹캠): 칸 경계 가까이 선 사람이 노를 저으며 몸이 경계를 넘나들 때마다 놓쳐서(1분에 14~15번, 젓는 시간의 15~25%)
         // 이미 따라가던 사람은 어깨 가운데가 몫을 이만큼 넘어도 계속 따라간다. 새로 찾을 때는 몫 안만(칸 그림은 몫보다 0.065 넓어 여유 안쪽이 다 보인다).
@@ -65,11 +65,13 @@ namespace Noddsay.Motion
         // GPU 일괄 실행(docs/design/android-pose-batch.md): 칸마다 관절 실행기 · 입력을 따로 두고, 사람 찾기는 한 장면 예산(DetectPerFrame)만큼 둔다.
         //   4칸 일을 먼저 다 맡기고 결과는 묶음마다 한 번만 기다린다(폰 GPU는 기다림 한 번에 20~30 ms, 칸마다 기다리면 S26 4인 5~6 fps였다).
         //   칸 사이에 공유하는 판단 상태가 없어(SeatOwner는 자리별) 결과는 칸마다 차례로 하던 때와 같다. Batched = false면 예전 순서(비교 · 되돌리기용).
-        readonly Model m_DetectorModel;
-        readonly List<Worker> m_Detectors = new();
-        readonly List<Tensor<float>> m_DetectorInputs = new();
-        readonly Worker[] m_Landmarkers = new Worker[4];
-        readonly Tensor<float>[] m_LandmarkerInputs = new Tensor<float>[4];
+        //   실행기 · 입력은 PoseWorkers에 묶어 두고, 판이 끝나면 떼어 다음 판에 넘긴다(DetachWorkers, CameraWarm).
+        PoseWorkers m_Workers;
+        readonly List<Worker> m_Detectors;
+        readonly List<Tensor<float>> m_DetectorInputs;
+        readonly Worker[] m_Landmarkers;
+        readonly Tensor<float>[] m_LandmarkerInputs;
+        public bool ReusedWorkers { get; } // 앞 판의 실행기를 이어 받았나(켜기 시간 기록용)
         Worker m_Detector => DetectorSlot(0);                        // 진단 도구용(에디터)
         Tensor<float> m_DetectorInput => m_DetectorInputs[0];
         Worker m_Landmarker => m_Landmarkers[m_CurTile];             // 지금 다루는 칸의 실행기 · 입력
@@ -288,33 +290,36 @@ namespace Noddsay.Motion
         Texture2D m_ColorTex;
         byte[] m_ColorBytes;
 
-        public PoseTracker4(ModelAsset detector, ModelAsset landmarker, TextAsset anchorsCsv, bool smooth = true)
+        // reuse: 앞 판에서 떼어 둔 실행기(같은 모델 · 같은 실행 방식일 때만 이어 쓴다). 사람 따라가기 상태는 늘 새로 시작한다.
+        public PoseTracker4(ModelAsset detector, ModelAsset landmarker, TextAsset anchorsCsv, bool smooth = true, PoseWorkers reuse = null)
         {
             m_Smooth = smooth;
             m_Anchors = BlazeUtils.LoadAnchors(anchorsCsv.text, k_NumAnchors);
-            // 사람 찾기 모델은 그대로 돌리고(뒤에 연산을 붙이지 않음) 모든 후보(상자 (1, 2254, 12) · 점수 (1, 2254, 1))를 받아 CPU에서 고른다(DetectionPicker).
-            // 예제는 모델 뒤에 '가장 확실한 한 명' 고르기를 붙였지만, 뒷사람을 잡지 않게 후보 중 가장 가까운 사람을 고르려고 바꿨다.
-            // (모델 뒤에 Clamp · Sigmoid를 붙인 그래프는 에디터에서 GPU 연산 중 Unity가 꺼졌다 — 2026-11-10, 그래서 그래프는 건드리지 않는다)
-            m_DetectorModel = ModelLoader.Load(detector);
-            var landmarkerModel = ModelLoader.Load(landmarker);
-            for (var i = 0; i < 4; i++)
-            {
-                m_Landmarkers[i] = new Worker(landmarkerModel, MotionBackend.Current);
-                m_LandmarkerInputs[i] = new Tensor<float>(new TensorShape(1, k_LandmarkerSize, k_LandmarkerSize, 3));
-                m_State[i] = new SeatState();
-            }
+            if (reuse != null && reuse.Matches(detector, landmarker)) { m_Workers = reuse; ReusedWorkers = true; }
+            else { reuse?.Dispose(); m_Workers = new PoseWorkers(detector, landmarker); }
+            m_Detectors = m_Workers.Detectors;
+            m_DetectorInputs = m_Workers.DetectorInputs;
+            m_Landmarkers = m_Workers.Landmarkers;
+            m_LandmarkerInputs = m_Workers.LandmarkerInputs;
+            for (var i = 0; i < 4; i++) m_State[i] = new SeatState();
             for (var k = 0; k < Mathf.Max(1, DetectPerFrame); k++) DetectorSlot(k);
         }
 
         // k번째 사람 찾기 실행기(모자라면 만든다: DetectPerFrame을 늘린 경우)
         Worker DetectorSlot(int k)
         {
-            while (m_Detectors.Count <= k)
-            {
-                m_Detectors.Add(new Worker(m_DetectorModel, MotionBackend.Current));
-                m_DetectorInputs.Add(new Tensor<float>(new TensorShape(1, k_DetectorSize, k_DetectorSize, 3)));
-            }
+            while (m_Detectors.Count <= k) m_Workers.AddDetector();
             return m_Detectors[k];
+        }
+
+        // 판이 끝날 때: 실행기 · 입력을 떼어 돌려준다(다음 판이 모델을 다시 읽고 실행기를 다시 만들지 않게). 뗀 뒤 Dispose는 나머지만 정리한다.
+        // 맡겨 둔 장면은 먼저 버린다(Abandon) — 다음 판의 첫 결과에 앞 판 장면이 섞이지 않게.
+        public PoseWorkers DetachWorkers()
+        {
+            Abandon();
+            var w = m_Workers;
+            m_Workers = null;
+            return w;
         }
 
         // 그 칸에서 따라가던 사람을 놓고 다음 장면에 다시 찾는다(뒷사람을 잡고 있는 동안 플레이어가 들어오면 찾을 수 있게).
@@ -1202,9 +1207,8 @@ namespace Noddsay.Motion
             ClearFetched();
             if (m_ColorRT != null) m_ColorRT.Release();
             if (m_ColorTex != null) { if (Application.isPlaying) UnityEngine.Object.Destroy(m_ColorTex); else UnityEngine.Object.DestroyImmediate(m_ColorTex); }
-            foreach (var w in m_Detectors) w.Dispose();
-            foreach (var t in m_DetectorInputs) t.Dispose();
-            for (var i = 0; i < 4; i++) { m_Landmarkers[i]?.Dispose(); m_LandmarkerInputs[i]?.Dispose(); }
+            m_Workers?.Dispose(); // DetachWorkers로 뗐으면 null(다음 판 것)
+            m_Workers = null;
             foreach (var st in m_State)
                 if (st?.image != null) st.image.Release();
         }
