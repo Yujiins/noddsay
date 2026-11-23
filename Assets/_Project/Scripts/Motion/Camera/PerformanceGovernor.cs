@@ -1,4 +1,4 @@
-// 자동 성능 조절 적용(단계 정하기는 PerfLevelCore). PC(에디터 · Windows)에서만 돈다 — 폰 판은 따로 맞춘 값(30 fps · 느린 웃음 점수)을 쓴다.
+// 자동 성능 조절 적용(단계 정하기는 PerfLevelCore). 3.2.1부터 꺼 둠(아래 Active, 까닭은 그 위 설명). 켜면 PC(에디터 · Windows)에서만 돈다.
 // 화면 fps 상한(Application.targetFrameRate, PC는 vSync를 끈 채라 상한이 없으면 그래픽카드가 끝없이 그린다), 웃음 점수 간격(CameraMotionSource),
 // 카메라마다 후처리(UniversalAdditionalCameraData)를 바꾼다(그림자는 안 바꿈 — PerfLevelCore 위 설명). 처음 바꿀 때 원래 값을 기억했다가 되돌린다.
 // 배터리 여부(OnBattery)도 여기서 알려 준다: 경기 기록(PERF 줄)과 화면 안내(프론트)에 쓴다.
@@ -16,7 +16,13 @@ namespace Noddsay.Motion
         static PerfLevelCore s_Core = new();
         static readonly Dictionary<Camera, bool> s_Original = new(); // 카메라 → 원래 후처리 켜짐
 
-        public static bool Enabled => Application.platform != RuntimePlatform.Android;
+        // 3.2.1부터 꺼 둔다(fps 상한 · 단계 조절 · 웃음 점수 간격 · 후처리 모두 안 바꿈 = 3.1.0과 같은 화면 속도). 출발 때 PERF 줄(전원)만 남는다.
+        // 3.2.0 운영 4판(11-23 22:46~23:00, 강 맵 · 충전 중): 건너뜀 비율은 비동기 구조라 평소에도 절반이 넘어(16/28) 늘 참이었고,
+        // 관절 결과 확인 · 다음 장면 넘기기가 게임 프레임마다 돌아 30 fps로 묶이자 인식이 초당 12~13장 → 10장 고정, 지연 70~77 → 91~96ms로 나빠졌다.
+        // 묶인 채로는 회복 조건(16장/초)에 닿지 못해 판 · 메뉴 내내 30 fps였다. 다시 켜려면 웹캠 속도 대비 처리 속도로 판단하고
+        // 게임 fps는 인식을 위해 낮추지 않게 다시 설계해, 같은 PC에서 3.1.0보다 인식이 나쁘지 않은지 수치로 확인한 뒤에 켠다.
+        public const bool Active = false;
+        public static bool Enabled => Active && Application.platform != RuntimePlatform.Android;
         public static int Level => s_Core.Level;
         public static string Reason => s_Core.Reason;
         public static double SmileScale => Enabled ? k_SmileScale[s_Core.Level] : 1;
