@@ -33,6 +33,21 @@ namespace Noddsay.Motion
 
         public SmileScorer(ModelAsset model) => m_Worker = new Worker(ModelLoader.Load(model), MotionBackend.Current);
 
+        // 게임을 켤 때 한 번 돌려 GPU 계산을 준비해 둔다(CameraWarm.Prewarm)
+        public void Warm()
+        {
+            m_Worker.Schedule(m_Input);
+            using var p = (m_Worker.PeekOutput() as Tensor<float>).ReadbackAndClone();
+        }
+
+        // 앞 판 것을 이어 쓸 때(CameraWarm): 점수만 비운다
+        public void Reset()
+        {
+            for (var i = 0; i < Happy.Length; i++) Happy[i] = -1;
+            m_Next = 0;
+            LastMs = 0;
+        }
+
         // Resources에서 모델을 찾아 만든다. 모델이 없으면 null(웃음 점수 없이 나머지는 그대로).
         public static SmileScorer TryCreate()
         {

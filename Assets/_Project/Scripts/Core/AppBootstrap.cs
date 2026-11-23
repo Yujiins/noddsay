@@ -75,6 +75,9 @@ namespace Noddsay.Core
                 if (!gate.Passed) yield break;
                 Destroy(gate);
             }
+            // 카메라 인식 모델을 첫 화면 전에 미리 데운다: 첫 판 카메라를 켤 때 약 2초 멈추던 것(모델 읽기 · 첫 GPU 실행)을 여기로 옮긴다(PC만, CameraWarm).
+            yield return null;
+            Noddsay.Motion.CameraWarm.Prewarm();
             if (!loadFrontendOnStart) yield break;
             var existing = SceneManager.GetSceneByName(frontendSceneName);
             if (existing.IsValid() && existing.isLoaded) yield break;

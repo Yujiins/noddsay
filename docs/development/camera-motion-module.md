@@ -14,11 +14,15 @@
 | `.../Camera/MotionBrain.cs` | 4자리 · 2팀 판정을 장면마다 함께 돌림 |
 | `.../Camera/RowingJudge.cs` | 노 젓기(전진 · 후진 · 멈춤): 최근 1.2초 손 움직임 특징 20개(창 특징 40개 중 모델이 고른 것) → 랜덤포레스트 나무 40그루(`rowing-model.json`) |
 | `.../Camera/MoveRules.cs` · `PairRules.cs` | 한 사람 모션(탈출 X · O · 독수리 · 눈 가리기 · 피하기 왼/오 · 숙이기 · 악어박수 · 상상도 못한 정체) · 팀 모션(울라울라 · 상상도 못한 정체 · 패트와매트 · 퓨전 · 짜란) 규칙 |
-| `.../Camera/PoseTracker4.cs` · `PoseFilters.cs` · `BlazeUtils.cs` | 4자리 칸마다 사람 찾기 · 관절(MediaPipe BlazePose, GPU) · 따라가기 · MediaPipe 떨림 필터 |
+| `.../Camera/PoseTracker4.cs` · `PoseWorkers.cs` · `PoseFilters.cs` · `BlazeUtils.cs` | 4자리 칸마다 사람 찾기 · 관절(MediaPipe BlazePose, GPU) · 따라가기 · MediaPipe 떨림 필터. 실행기 묶음(`PoseWorkers`)은 판 사이에 `CameraWarm`이 맡아 이어 쓴다 |
 | `.../Camera/PoseTypes.cs` · `MiniJson.cs` | 관절 자료형, 모델 파일 읽기 |
 | `Assets/_Project/Models/Motion/` | `pose_detection.onnx`(15 MB) · `pose_landmarks_detector_full.onnx`(13 MB) · `anchors.csv` · `rowing-model.json`(노 젓기 숲, 녹화 원본 없음) |
 | `Assets/_Project/Resources/ComputeShaders/ImageTransform.compute` | 웹캠 그림을 모델 입력으로 바꾸는 셰이더(`BlazeUtils`가 이 이름으로 읽음) |
 | `Assets/_Project/Editor/CameraMotionSetup.cs` | 메뉴로 열린 씬의 입력을 카메라 ↔ 키보드로 바꿈 |
+
+켜고 끄기(2026-11-23): 맵 장면마다 CameraMotionSource가 하나라 판이 끝나면 꺼진다. 꺼질 때 관절 실행기(`PoseWorkers`) · 웃음 모델 · 켜 둔 웹캠을 `CameraWarm`에 맡기고, 다음 판이 켜질 때 그대로 이어 쓴다(판마다 모델 읽기 · 실행기 6개 만들기 · 첫 실행 GPU 준비 · 웹캠 다시 열기로 멈칫하던 것). 아무도 안 찾아가면 웹캠은 2분 뒤에 끄고(카메라 불), 실행기 · 웃음 모델은 게임을 끌 때까지 둔다. 첫 판도 멈칫하지 않게 게임을 켤 때(`AppBootstrap`, 첫 화면 전) `CameraWarm.Prewarm`이 `Resources/Models/MotionModels`(`MotionModelSet`)로 모델을 읽어 실행기 · 웃음 모델을 만들고 빈 입력으로 한 번씩 돌려 맡겨 둔다(PC만, 웹캠은 안 켬. 에디터 시험에서 첫 판 켜기 2.2초 중 첫 인식 GPU 준비가 1.7초였다). 켜기 단계별 시간과 첫 결과까지 걸린 시간은 Player.log(에디터는 Console)에 `[camera] 켜기 …` 한 줄로 남는다. 느려서 내린 웹캠 해상도 단계(`CameraResolutionMemory`)는 이제 날짜와 상관없이 계속 쓴다(예전 7일마다 다시 재기가 카메라를 다시 열어 약 2.8초 멈췄다).
+
+자동 성능 조절(2026-11-23, PC만 — `PerfLevelCore` · `PerformanceGovernor`): 인식이 먼저, 화면은 그다음. PC 판은 vSync를 끈 채 화면 fps 상한이 없어 그래픽카드가 화면을 초당 50~70번 그리며 인식과 다퉜고, 노트북이 배터리로 돌자 관절 추론이 44 → 130ms, 카메라 처리가 초당 18 → 7장까지 떨어졌다. 그래서 평소 화면을 60 fps로 묶고, 1초마다 '웹캠은 장면을 주는데 인식이 못 따라가는지'(처리 < 12장/초이고 받은 장면을 25% 넘게 건너뜀)를 3초 이어 보면 한 단계씩 낮춘다: 1단계 45 fps · 웃음 점수 2배 드물게, 2단계 30 fps · 3배 · 카메라 후처리 끔. 그림자는 끄지 않는다 — 끄면 모든 물체의 셰이더 변형이 바뀌어, 에디터 시험에서 컴파일하는 동안 맵이 하늘색 임시 색으로 그려졌다. 넉넉함(처리 ≥ 16장/초 또는 건너뜀 ≤ 5% · 지연 < 50ms)이 15초 이어지면 한 단계 되돌리고, 되돌리자마자 다시 느려지면 다음 되돌리기를 두 배씩(최대 5분) 늦춘다. 노 젓기 · 동작 판정과 사람 찾기는 줄이지 않고, 웹캠 자체가 느린 경우(어두운 방, 1280×720 초당 10장 등 — 건너뜀 없음)는 지연이 길어도 낮추지 않는다. 출발 때와 단계가 바뀔 때 경기 기록에 `PERF` 줄(단계 · 전원 battery/ac · 까닭, [카메라 진단 계약](../api/camera-logs.md))을 남기고, Player.log에는 `[perf] 자동 성능 조절 …`이 남는다. 배터리 여부는 `PerformanceGovernor.OnBattery`로 알 수 있어 화면 안내(프론트)에 쓸 수 있다.
 
 흐름: 웹캠(1280×720, 30 fps 요청. 첫 3초에 15 fps가 안 나오면 800×448 → 640×360으로 다시 연다 — C920은 1280×720이 10 fps) → 화면을 4자리 칸으로 잘라 칸마다 한 사람(직전 관절로 따라가고, 놓치거나 옆 칸 사람을 잡으면 다시 찾기) → 떨림 필터 → 자리 거르기(SeatGate) → 자리마다 모션 판정 · 팀마다 두 명 모션 판정 · 자리마다 노 젓기 → 이벤트. 칸은 원본 영상 왼쪽부터라 화면(거울)으로는 오른쪽 끝이 4P다.
 

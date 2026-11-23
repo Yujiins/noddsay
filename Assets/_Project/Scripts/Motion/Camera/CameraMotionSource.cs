@@ -74,6 +74,11 @@ namespace Noddsay.Motion
         const double k_RedetectMs = 1000; // 뒷사람 · 앉은 사람으로 걸러진 칸은 1초마다 사람을 다시 찾는다(추적기는 한 번 잡은 사람을 놓칠 때까지 따라가서)
         float m_OpenedAt, m_LongestFrame;
         bool m_SpeedChecked;
+        bool m_CamReused;          // 이번에 연 웹캠이 앞 판 것을 이어 받은 것(CameraWarm)
+        // 켜기 단계별 시간(실행기 · 웃음 모델 · 웹캠, 이어 썼는지)과 첫 결과까지 걸린 시간: Player.log에 한 줄([camera] 켜기)
+        string m_Boot = "";
+        double m_BootAt;
+        bool m_BootFirst;
         bool m_Foldable, m_Unfolded; // 폴더블 폰: 연 카메라가 펼침/접힘 중 어느 상태 것인지(상태가 바뀌면 다시 연다)
         // 웃음 점수(웃음 하이라이트용, SmileScorer): 플레이어 자리만, 0.05초마다 한 명씩 돌아가며(4명이면 한 사람당 초당 약 5번).
         // 4명을 한 번에 매기면 약 7ms가 한 장면에 몰려서 나눴다. 모델(Resources/Models/SmileFerPlus)이 없으면 안 함.
@@ -212,6 +217,8 @@ namespace Noddsay.Motion
             if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, m_Stats.MetaJson(m_RaceCamera, m_RaceMeta)))
                 m_RaceUser = null;
             m_Log.Event("RACE", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+            // 출발 때 성능 조절 단계 · 전원(배터리면 느려질 수 있음, 2026-11-23). 단계가 바뀌면 LogPerf가 같은 줄을 더 남긴다.
+            m_Log.Event("PERF", PerformanceGovernor.Level + ",start," + PerformanceGovernor.PowerName + ",");
             m_ItemStage = FindItemStage();
             m_Items.Reset();
             PollItems(); // 출발 때 보유(ITEM start 줄)
@@ -611,8 +618,14 @@ namespace Noddsay.Motion
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
                 Core.RequestPairNear += LogPairNear;
+                PerformanceGovernor.LevelChanged += LogPerf;
+                m_GovAt = Time.realtimeSinceStartupAsDouble; m_GovCam = m_GovSkip = m_GovDone = 0; m_GovLat = 0;
                 // 폰: 웃음 점수는 느리게 매긴다(k_SmileMsAndroid). 하이라이트는 폰에서도 담고, 저장은 HighlightSaver(Android MediaCodec).
-                m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv);
+                // 앞 판이 맡겨 둔 실행기 · 웃음 모델 · 웹캠이 있으면 이어 쓴다(CameraWarm, 카메라 켤 때 멈칫하지 않게). 단계별 시간은 m_Boot에 모아 첫 결과 때 남긴다.
+                CameraWarm.Prepare();
+                var boot = Stopwatch.StartNew();
+                m_Tracker = new PoseTracker4(poseDetector, poseLandmarker, anchorsCsv, true, CameraWarm.TakeWorkers());
+                m_Boot = $"실행기 {boot.Elapsed.TotalMilliseconds:0}ms({(m_Tracker.ReusedWorkers ? "이어 씀" : "새로 만듦")})";
                 m_Tracker.Detected += LogDetect;
                 m_Tracker.Owners.Enabled = ownerLock;
                 m_Tracker.RoiKeep = roiKeep;
@@ -629,11 +642,19 @@ namespace Noddsay.Motion
                     UnityEngine.Debug.Log("[verifyBatch] 켜짐: 일괄 실행 결과를 칸마다 차례로 도는 추적기와 매 장면 비교해요");
                 }
 #endif
-                m_Smile = SmileScorer.TryCreate();
+                boot.Restart();
+                m_Smile = CameraWarm.TakeSmile();
+                var smileReused = m_Smile != null;
+                m_Smile ??= SmileScorer.TryCreate();
+                m_Boot += $" · 웃음 {boot.Elapsed.TotalMilliseconds:0}ms({(smileReused ? "이어 씀" : "새로 만듦")})";
                 // 웃음 모델이 있을 때만 담는다(웃음 점수로 순간을 고름).
                 if (m_Smile != null) m_Highlight = new HighlightRecorder { Log = s => m_Log?.Event("HL", s) };
                 m_Level = k_UseSavedLevel;
+                boot.Restart();
                 OpenCameraWhenAllowed();
+                m_Boot += $" · 웹캠 {boot.Elapsed.TotalMilliseconds:0}ms({(m_CamReused ? "이어 씀" : "새로 엶")}) · 전원 {PerformanceGovernor.PowerName} · 성능 {PerformanceGovernor.Level}단계";
+                m_BootAt = Time.realtimeSinceStartupAsDouble;
+                m_BootFirst = true;
             }
             catch (Exception e)
             {
@@ -677,17 +698,24 @@ namespace Noddsay.Motion
             var saved = m_Level == k_UseSavedLevel;
             if (saved) m_Level = CameraDevicePreference.SavedLevel(name, k_Fallback.Length); // 전에 느려서 내린 단계(CameraResolutionMemory)
             var size = m_Level == 0 ? new Vector2Int(requestWidth, requestHeight) : k_Fallback[m_Level - 1];
-            if (saved && m_Level > 0)
-                UnityEngine.Debug.Log($"CameraMotionSource: {name}은 전에 기본 해상도가 느려서 바로 {size.x}×{size.y}로 열어요(다시 열며 멈추지 않게, {CameraResolutionMemory.RecheckDays}일마다 기본 해상도를 다시 재 봄)");
             if (Application.platform == RuntimePlatform.Android)
                 UnityEngine.Debug.Log($"[camera] open {name} foldable={m_Foldable} unfolded={m_Unfolded} screen={Screen.width}x{Screen.height} devices=" +
                     string.Join(", ", Array.ConvertAll(devices, d => $"{d.name}({(d.isFrontFacing ? "front" : "back")})")));
-            m_Cam = new WebCamTexture(name, size.x, size.y, requestFps);
-            m_Cam.Play();
+            // 앞 판이 켜 둔 같은 웹캠 · 같은 해상도면 그대로 받는다(WebCamTexture.Play가 게임을 멈추는 다시 열기 없이)
+            var parked = CameraWarm.TakeCamera(name, m_Level, out var checkedSpeed);
+            m_CamReused = parked != null;
+            if (m_CamReused) m_Cam = parked;
+            else
+            {
+                if (saved && m_Level > 0)
+                    UnityEngine.Debug.Log($"CameraMotionSource: {name}은 전에 기본 해상도가 느려서 바로 {size.x}×{size.y}로 열어요(다시 열며 멈추지 않게)");
+                m_Cam = new WebCamTexture(name, size.x, size.y, requestFps);
+                m_Cam.Play();
+            }
             m_OpenedAt = Time.unscaledTime;
             m_CamFrames = m_GameFrames = 0;
             m_LongestFrame = 0;
-            m_SpeedChecked = false;
+            m_SpeedChecked = m_CamReused && checkedSpeed; // 이어 받은 웹캠은 앞 판에서 속도를 쟀다
         }
 
         // 첫 장면부터 3초 동안 들어온 장면 수로 웹캠 속도를 보고, 느리면 한 단계 낮은 해상도로 다시 연다.
@@ -846,13 +874,15 @@ namespace Noddsay.Motion
                 m_PendMainMs += swc.Elapsed.TotalMilliseconds;
                 if (done) AfterTrack(m_PendT, Now() - m_PendT, m_PendMainMs);
             }
+            GovernorTick();
             if (!m_Cam.isPlaying || !m_Cam.didUpdateThisFrame || m_Cam.width < 100) return;
             if (m_CamFrames++ == 0) { m_OpenedAt = Time.unscaledTime; m_GameFrames = 0; m_LongestFrame = 0; } // 첫 장면부터 잰다(웹캠이 켜지는 시간은 빼고)
             CheckCameraSpeed();
             if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
+            m_GovCam++;
             var t = Now(); // 이 장면을 받은 시각
             m_LastCamT = t;
-            if (m_Tracker.Pending) { m_AsyncSkipped++; return; } // 앞 장면 관절을 기다리는 중: 이 장면은 건너뜀(동기일 때 막혀서 못 받던 장면과 같다)
+            if (m_Tracker.Pending) { m_AsyncSkipped++; m_GovSkip++; return; } // 앞 장면 관절을 기다리는 중: 이 장면은 건너뜀(동기일 때 막혀서 못 받던 장면과 같다)
             var sw = Stopwatch.StartNew();
             UpdateUpright();
             UpdateWideTiles(t);
@@ -877,14 +907,40 @@ namespace Noddsay.Motion
         double m_PendT, m_PendMainMs, m_LastCamT;
         int m_AsyncSkipped;
 
+        // 자동 성능 조절(PerformanceGovernor · PerfLevelCore): 1초마다 웹캠이 준 장면 · 관절까지 끝난 장면 · 건너뛴 장면 · 평균 지연을 넘긴다.
+        // 느리면 화면 fps 상한 · 웃음 점수 간격 · 후처리 · 그림자를 한 단계씩 줄이고, 바뀔 때마다 경기 기록에 PERF 줄을 남긴다.
+        int m_GovCam, m_GovSkip, m_GovDone;
+        double m_GovLat, m_GovAt;
+
+        void GovernorTick()
+        {
+            var now = Time.realtimeSinceStartupAsDouble;
+            var span = now - m_GovAt;
+            if (span < 1) return;
+            PerformanceGovernor.Report(now, m_GovCam, m_GovDone, m_GovSkip, m_GovDone > 0 ? m_GovLat / m_GovDone : double.NaN, span);
+            m_GovAt = now;
+            m_GovCam = m_GovSkip = m_GovDone = 0;
+            m_GovLat = 0;
+        }
+
+        void LogPerf(int before, int after, string reason) =>
+            m_Log?.Event("PERF", after + "," + before + "," + PerformanceGovernor.PowerName + "," + reason.Replace(',', ' '));
+
         // 추적기가 한 장면을 마친 뒤: 판정 · 로그 · 통계. t = 그 장면을 받은 시각, latencyMs = 받은 뒤 관절이 나올 때까지,
         // mainMs = 그중 게임(메인 스레드)이 실제로 막힌 시간(동기면 둘이 같다)
         void AfterTrack(double t, double latencyMs, double mainMs)
         {
+            if (m_BootFirst)
+            {
+                m_BootFirst = false;
+                UnityEngine.Debug.Log($"[camera] 켜기 {m_Boot} · 첫 결과까지 {(Time.realtimeSinceStartupAsDouble - m_BootAt) * 1000:0}ms(첫 인식 {latencyMs:0}ms)");
+            }
 #if UNITY_EDITOR
             if (m_Verify != null) VerifyCompare();
 #endif
             m_PerfCam++;
+            m_GovDone++;
+            m_GovLat += latencyMs;
             m_PerfMs += mainMs;
             m_PerfMaxMs = Math.Max(m_PerfMaxMs, mainMs);
             var ar = m_Cam.height / (double)m_Cam.width;
@@ -897,7 +953,7 @@ namespace Noddsay.Motion
             Core.Process(t, m_Tracker.Seats, ar, (float)latencyMs);
             if (m_Smile != null && t >= m_NextSmile)
             {
-                m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs);
+                m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs) * PerformanceGovernor.SmileScale; // 느리면 드물게(자동 성능 조절)
                 m_Smile.ScoreNext(Frame, m_Tracker.Seats, FrameFlipY, Core.Gate.Verdict);
             }
             if (m_Highlight != null && m_Highlight.Recording)
@@ -1080,7 +1136,12 @@ namespace Noddsay.Motion
                 m_Core.SetRound(RoundState.End);
                 m_Core.LoseAll(Now());
             }
-            CloseCamera();
+            // 웹캠 · 관절 실행기 · 웃음 모델은 끄지 않고 다음 판에 맡긴다(CameraWarm: 다음 판 시작 때 다시 열고 만드느라 멈칫하지 않게).
+            // 맡겨 둔 장면은 버리고(DetachWorkers가 Abandon), 아무도 안 찾아가면 CameraWarm이 웹캠을 끈다.
+            ReleaseUpright();
+            var parkCam = m_Cam;
+            m_Cam = null;
+            var parkWorkers = m_Tracker?.DetachWorkers();
             if (m_Stats.Active) // 경기 중에 꺼짐: 이 경기 기록은 버린다
             {
                 m_Stats.Cancel();
@@ -1099,6 +1160,7 @@ namespace Noddsay.Motion
                 m_Core.TeamMotionDetected -= LogTeamMotion;
                 m_Core.RequestNear -= LogNear;
                 m_Core.RequestPairNear -= LogPairNear;
+                PerformanceGovernor.LevelChanged -= LogPerf;
             }
             m_Log?.Dispose();
             m_Log = null;
@@ -1107,7 +1169,7 @@ namespace Noddsay.Motion
             m_Verify?.Dispose();
             m_Verify = null;
 #endif
-            m_Smile?.Dispose();
+            CameraWarm.Park(parkWorkers, m_Smile, parkCam, m_Level, m_SpeedChecked);
             m_Smile = null;
             m_Highlight?.Dispose(); // 경기 중에 꺼지면 담던 것은 버린다(이미 고른 LastHighlights는 남음)
             m_Highlight = null;
