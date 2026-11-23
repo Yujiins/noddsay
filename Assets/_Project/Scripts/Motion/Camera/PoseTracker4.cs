@@ -135,6 +135,13 @@ namespace Noddsay.Motion
         public bool ArmsBand = true;
         public int ArmsBandPx = 48;
         public readonly bool[] ArmsUp = new bool[4]; // 칸별: 손 드는 요청이 열려 있나(CameraMotionSource · 재생 도구가 채움)
+        // 피하기 요청 중 칸 그림 넓히기(2026-11-22 크리스마스 맵 카메라 시험): 칸마다 정해진 범위만 잘라 보기 때문에(k_Tiles) 옆으로 크게 기울어
+        //   머리가 칸 그림 밖으로 나가면 관절이 머리를 못 따라갔다(1P 머리가 영상 0.58까지 갔는데 1P 칸 그림은 0.685~1). 피하기 요청이 열린 칸(Wide,
+        //   CameraMotionSource가 채움 — 요청이 끝난 뒤 잠깐 더)은 칸 그림을 양옆으로 WideMargin(영상 가로 비율)만큼 넓히고, 따라가던 사람의 칸 몫 여유도
+        //   그만큼 준다. 칸 그림 왼쪽이 바뀌면 칸 그림 좌표로 기억한 상태(따라갈 영역 · 떨림 필터 · 기준점 · 믿을 영역)를 같이 옮긴다(ShiftTile).
+        public readonly bool[] Wide = new bool[4];
+        public float WideMargin = 0.15f;
+        readonly float[] m_TileW = new float[4]; // m_TileX0을 정한 원본 영상 너비(같을 때만 상태를 옮긴다)
         public int ArmsBandFrames; // 진단
         public static bool WantsArmsUp(MotionCode[] codes)
         {
@@ -245,7 +252,7 @@ namespace Noddsay.Motion
         {
             var img = m_State[tile].image;
             if (img == null) return;
-            var x0 = Mathf.RoundToInt(k_Tiles[tile][0] * W);
+            var x0 = m_TileX0[tile];
             var size = Mathf.Max(img.width, img.height);
             var scale = size / (float)k_DetectorSize;
             var M = BlazeUtils.mul(BlazeUtils.TranslationMatrix(0.5f * (new float2(img.width, img.height) + new float2(-size, size))), BlazeUtils.ScaleMatrix(new float2(scale, -scale)));
@@ -455,9 +462,13 @@ namespace Noddsay.Motion
             float W = frame.width, H = frame.height;
             m_FrameW = W; m_FrameH = H;
             var tile = k_Tiles[i];
-            var x0 = Mathf.RoundToInt(tile[0] * W);
-            var tw = Mathf.RoundToInt(tile[1] * W) - x0;
+            float left = tile[0], right = tile[1];
+            if (Wide[i]) { left = Mathf.Max(0f, left - WideMargin); right = Mathf.Min(1f, right + WideMargin); }
+            var x0 = Mathf.RoundToInt(left * W);
+            var tw = Mathf.RoundToInt(right * W) - x0;
+            if (m_TileW[i] == W && m_TileX0[i] != x0) ShiftTile(i, m_TileX0[i] - x0);
             m_TileX0[i] = x0;
+            m_TileW[i] = W;
             if (st.image == null || st.image.width != tw || st.image.height != (int)H)
             {
                 if (st.image != null) st.image.Release();
@@ -471,6 +482,27 @@ namespace Noddsay.Motion
                 DetectSchedule(m_DetectSlot[i], st.image);
             }
         }
+
+        // 칸 그림 왼쪽이 dx 픽셀만큼 옮겨졌다(새 좌표 = 예전 + dx): 칸 그림 좌표로 기억한 상태를 같이 옮긴다
+        void ShiftTile(int i, int dx)
+        {
+            var d = new float2(dx, 0);
+            var st = m_State[i];
+            if (st.kp1.HasValue) st.kp1 = st.kp1.Value + d;
+            if (st.kp2.HasValue) st.kp2 = st.kp2.Value + d;
+            st.landmarks?.ShiftEven(dx);
+            st.aux?.ShiftEven(dx);
+            if (m_HasAnchor[i]) m_Anchor[i] += d;
+            ShiftRoi(ref m_TrustStand[i], d);
+            ShiftRoi(ref m_TrustLow[i], d);
+            ShiftRoi(ref m_LastAcc[i], d);
+#if UNITY_EDITOR
+            var h = m_RoiHist[i];
+            for (var k = 0; k < h.Count; k++) h[k] = (h[k].t, h[k].kp1 + d, h[k].kp2 + d, h[k].standing);
+#endif
+        }
+
+        static void ShiftRoi(ref Roi r, float2 d) { r.kp1 += d; r.kp2 += d; r.sh += d; r.hip += d; }
 
         // 사람 찾기 결과를 읽어 따라갈 사람을 정하고(새로 찾는 칸), 보호 · 가림을 정한 뒤 첫 관절 실행을 맡긴다
         void Prepare(int i, double timeSec)
@@ -701,6 +733,7 @@ namespace Noddsay.Motion
             obs = default;
             var cx = (x0 + 0.5f * (pts[2 * 11] + pts[2 * 12])) / W;
             var margin = Owners.Guarding(i) ? k_OwnedMargin : fresh ? 0f : k_KeepMargin; // 새로 찾은 사람은 몫 안만, 따라가던 사람은 여유까지, 주인을 지키는 칸은 칸 그림 끝 가까이까지
+            if (Wide[i] && !fresh) margin = Mathf.Max(margin, WideMargin); // 피하기 중: 옆으로 기운 사람(어깨 가운데가 칸 몫 밖으로 나감)을 놓치지 않게
             if (presence < k_PresenceThreshold) return "presence";
             if (cx < tile[2] - margin || cx >= tile[3] + margin) return "share"; // 칸 몫 밖(옆 사람을 잡음)
             if (!Owners.Enabled) return null; // 주인이 없어도 관측은 쌓아야 등록(O)할 수 있다

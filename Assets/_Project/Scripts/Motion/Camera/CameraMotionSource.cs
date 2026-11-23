@@ -784,6 +784,8 @@ namespace Noddsay.Motion
             Array.Copy(m_Tracker.Owners.AllowCandidate, m_Verify.Owners.AllowCandidate, 4);
             Array.Copy(m_Tracker.Owners.HasRequest, m_Verify.Owners.HasRequest, 4);
             Array.Copy(m_Tracker.ArmsUp, m_Verify.ArmsUp, 4);
+            Array.Copy(m_Tracker.Wide, m_Verify.Wide, 4);
+            Array.Copy(m_Tracker.Owners.Leaning, m_Verify.Owners.Leaning, 4);
             m_Verify.Process(Frame, t, FrameFlipY);
         }
 
@@ -853,6 +855,7 @@ namespace Noddsay.Motion
             if (m_Tracker.Pending) { m_AsyncSkipped++; return; } // 앞 장면 관절을 기다리는 중: 이 장면은 건너뜀(동기일 때 막혀서 못 받던 장면과 같다)
             var sw = Stopwatch.StartNew();
             UpdateUpright();
+            UpdateWideTiles(t);
             if (asyncPose && m_Tracker.Batched)
             {
                 m_Tracker.Begin(Frame, t, FrameFlipY);
@@ -964,6 +967,21 @@ namespace Noddsay.Motion
 
         // 자리마다 열린 요청(자동 교대는 요청이 없을 때만)과 열린 O 요청(교대 대기에서 새 사람의 관절을 판정에 넘겨 O 등록이 되게). 팀 요청(playerSlot 0)은 그 팀 두 자리
         readonly Dictionary<int, MotionRequest> m_OpenReq = new();
+        // 피하기 칸(PoseTracker4.Wide · SeatOwner.Leaning): 피하기 요청이 열린 동안 + 끝난 뒤 k_WideHoldMs(기운 몸을 세우는 동안 머리가 다시 잘리지 않게)
+        const double k_WideHoldMs = 1500;
+        readonly double[] m_WideUntil = { double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity };
+        readonly bool[] m_WideOpen = new bool[4];
+
+        void UpdateWideTiles(double now)
+        {
+            for (var tile = 0; tile < 4; tile++)
+            {
+                if (m_WideOpen[tile]) m_WideUntil[tile] = now + k_WideHoldMs;
+                m_Tracker.Wide[tile] = m_Tracker.Owners.Leaning[tile] = now < m_WideUntil[tile];
+            }
+        }
+
+        static bool IsDodge(MotionCode[] codes) => Array.IndexOf(codes, MotionCode.DodgeLeft) >= 0 || Array.IndexOf(codes, MotionCode.DodgeRight) >= 0;
         void UpdateCandidateSeats()
         {
             if (m_Tracker == null) return;
@@ -973,6 +991,8 @@ namespace Noddsay.Motion
             Array.Clear(allow, 0, allow.Length);
             Array.Clear(has, 0, has.Length);
             Array.Clear(up, 0, up.Length);
+            var now = Now();
+            for (var tile = 0; tile < 4; tile++) { if (m_WideOpen[tile]) m_WideUntil[tile] = now + k_WideHoldMs; m_WideOpen[tile] = false; }
             foreach (var r in m_OpenReq.Values)
                 for (var slot = 1; slot <= 4; slot++)
                     if (r.playerSlot == slot || (r.playerSlot == 0 && MotionBrain.TeamOfSlot(slot) == (int)r.team))
@@ -981,6 +1001,7 @@ namespace Noddsay.Motion
                         has[tile] = true;
                         if (Array.IndexOf(r.motionCodes, MotionCode.CircleO) >= 0) allow[tile] = true;
                         if (PoseTracker4.WantsArmsUp(r.motionCodes)) up[tile] = true; // O 요청: 몸통 밴드 밖 지우기
+                        if (IsDodge(r.motionCodes)) m_WideOpen[tile] = true; // 피하기 요청: 칸 그림 넓히기
                     }
         }
 
