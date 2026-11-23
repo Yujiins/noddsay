@@ -638,7 +638,7 @@ namespace Noddsay.Editor
         [Serializable] public sealed class WinRec { public string game, date, dir, end; public int slot; public double t, sdy, pFwd, pBack, pNone; public double[] x; }
         public const double TrainSettleMs = 500; // 학습 창(1.2초)은 지시 + 0.5초 뒤에 시작하는 것부터 — 사람이 따라 하기 전 장면은 넣지 않는다
 
-        // 게임 RowingLive와 같은 창(장면마다 자리별 특징, 0.1초마다 최근 1.2초, 장면 10개 이상)을 같은 RowingFeatures로 계산해, 지시 구간 안의 것만 라벨(fwd · back)과 함께 낸다.
+        // 게임 RowingLive와 같은 창(장면마다 자리별 특징, 0.1초마다 최근 1.2초, 장면 수는 RowingFeatures.Enough)을 같은 RowingFeatures로 계산해, 지시 구간 안의 것만 라벨(fwd · back)과 함께 낸다.
         // p* = 지금 모델 확률(직전 창과 섞지 않은 값), 라벨 정리(지금 모델과 크게 반대)에 쓴다.
         static List<WinRec> RowingWindows(string text, RowingModel model, string game, string date)
         {

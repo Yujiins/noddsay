@@ -44,6 +44,7 @@
     <Compile Include="MoveRulesChecks.cs" />
     <Compile Include="CameraTrackingChecks.cs" />
     <Compile Include="RowingCueChecks.cs" />
+    <Compile Include="RowingWindowChecks.cs" />
     <Compile Include="CameraLogLineChecks.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraResolutionMemory.cs" />
     <Compile Include="CameraResolutionChecks.cs" />
