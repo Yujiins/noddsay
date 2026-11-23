@@ -382,8 +382,9 @@ namespace Noddsay.Motion
                 MotionCode.EscapeX => j.Escape,
                 MotionCode.CrocClap => j.On[(int)MoveKind.Croc] && pending.crocAfter != null
                     && j.CrocSequence > pending.crocAfter[slot - 1],
-                MotionCode.DodgeLeft => j.On[(int)MoveKind.DodgeLeft],
-                MotionCode.DodgeRight => j.On[(int)MoveKind.DodgeRight],
+                // 피하기 요청은 윗몸을 옆으로 빼거나 고개만 꺾는 것도 인정한다(MoveRules.UpperLean · HeadTilt, 요청 밖 판정에는 안 씀)
+                MotionCode.DodgeLeft => j.On[(int)MoveKind.DodgeLeft] || j.DodgeLeftWide,
+                MotionCode.DodgeRight => j.On[(int)MoveKind.DodgeRight] || j.DodgeRightWide,
                 MotionCode.Bow => j.On[(int)MoveKind.Bow],
                 MotionCode.CircleO => j.On[(int)MoveKind.O],
                 MotionCode.Eagle => j.On[(int)MoveKind.Eagle],
