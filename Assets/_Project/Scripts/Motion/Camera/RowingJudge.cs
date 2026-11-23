@@ -154,10 +154,21 @@ namespace Noddsay.Motion
             return up + dn > 1e-9 ? (dn - up) / (dn + up) : 0;
         }
 
-        // learn.mjs windowFeatures: 한 창(시간순 장면 특징)의 움직임 특징 40개. 장면이 minFrames보다 적으면 null.
-        public static double[] Window(IList<RowFrame> ok, int minFrames = 10)
+        // 창에 장면이 얼마나 있어야 판정하나. 예전에는 10개(FullFrames)만 봤는데, 2026-11-23 운영 경기에서 카메라 처리가 초당 7~8장으로 떨어지자
+        // 1.2초 창에 8~9개뿐이라 네 자리 모두 판정을 건너뛰어 노 젓기가 최대 50초 멈췄다(초당 7장일 때 판정 꺼짐 71%).
+        // 그래서 10개가 안 돼도 MinFrames개 이상이 MinSpanMs 넘게 퍼져 있으면 판정한다. 시간도 보는 건 막 다시 잡힌 짧은 장면 묶음을 빼려고.
+        // 초당 14장 넘는 운영 경기 16판을 초당 7장으로 솎아 원래 판정과 비교: 전진 잡음 0 → 83%, 안 젓는데 전진 3.2%(솎기만 해도 생기는 시점 차이 포함),
+        // 전진 → 후진 0.03%. 장면이 10개 이상인 창은 예전과 같다.
+        public const int FullFrames = 10, MinFrames = 6;
+        public const double MinSpanMs = 800;
+
+        public static bool Enough(IList<RowFrame> ok) =>
+            ok.Count >= FullFrames || (ok.Count >= MinFrames && ok[ok.Count - 1].t - ok[0].t >= MinSpanMs);
+
+        // learn.mjs windowFeatures: 한 창(시간순 장면 특징)의 움직임 특징 40개. 장면이 모자라면(Enough) null.
+        public static double[] Window(IList<RowFrame> ok)
         {
-            if (ok.Count < minFrames) return null;
+            if (!Enough(ok)) return null;
             var n = ok.Count;
             var t = new double[n];
             for (var i = 0; i < n; i++) t[i] = ok[i].t;
