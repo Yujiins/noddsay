@@ -217,6 +217,8 @@ namespace Noddsay.Motion
             if (CameraLogUploader.TryBegin(id, out m_RaceUser, out var csv) && !m_Log.BeginRace(csv, m_Stats.MetaJson(m_RaceCamera, m_RaceMeta)))
                 m_RaceUser = null;
             m_Log.Event("RACE", "begin," + id.ToString("D") + "," + (m_RaceUser != null ? "upload" : "local"));
+            // 출발 때 성능 조절 단계 · 전원(배터리면 느려질 수 있음, 2026-11-23). 단계가 바뀌면 LogPerf가 같은 줄을 더 남긴다.
+            m_Log.Event("PERF", PerformanceGovernor.Level + ",start," + PerformanceGovernor.PowerName + ",");
             m_ItemStage = FindItemStage();
             m_Items.Reset();
             PollItems(); // 출발 때 보유(ITEM start 줄)
@@ -616,6 +618,8 @@ namespace Noddsay.Motion
                 Core.TeamMotionDetected += LogTeamMotion;
                 Core.RequestNear += LogNear;
                 Core.RequestPairNear += LogPairNear;
+                PerformanceGovernor.LevelChanged += LogPerf;
+                m_GovAt = Time.realtimeSinceStartupAsDouble; m_GovCam = m_GovSkip = m_GovDone = 0; m_GovLat = 0;
                 // 폰: 웃음 점수는 느리게 매긴다(k_SmileMsAndroid). 하이라이트는 폰에서도 담고, 저장은 HighlightSaver(Android MediaCodec).
                 // 앞 판이 맡겨 둔 실행기 · 웃음 모델 · 웹캠이 있으면 이어 쓴다(CameraWarm, 카메라 켤 때 멈칫하지 않게). 단계별 시간은 m_Boot에 모아 첫 결과 때 남긴다.
                 CameraWarm.Prepare();
@@ -648,7 +652,7 @@ namespace Noddsay.Motion
                 m_Level = k_UseSavedLevel;
                 boot.Restart();
                 OpenCameraWhenAllowed();
-                m_Boot += $" · 웹캠 {boot.Elapsed.TotalMilliseconds:0}ms({(m_CamReused ? "이어 씀" : "새로 엶")})";
+                m_Boot += $" · 웹캠 {boot.Elapsed.TotalMilliseconds:0}ms({(m_CamReused ? "이어 씀" : "새로 엶")}) · 전원 {PerformanceGovernor.PowerName} · 성능 {PerformanceGovernor.Level}단계";
                 m_BootAt = Time.realtimeSinceStartupAsDouble;
                 m_BootFirst = true;
             }
@@ -870,13 +874,15 @@ namespace Noddsay.Motion
                 m_PendMainMs += swc.Elapsed.TotalMilliseconds;
                 if (done) AfterTrack(m_PendT, Now() - m_PendT, m_PendMainMs);
             }
+            GovernorTick();
             if (!m_Cam.isPlaying || !m_Cam.didUpdateThisFrame || m_Cam.width < 100) return;
             if (m_CamFrames++ == 0) { m_OpenedAt = Time.unscaledTime; m_GameFrames = 0; m_LongestFrame = 0; } // 첫 장면부터 잰다(웹캠이 켜지는 시간은 빼고)
             CheckCameraSpeed();
             if (m_Cam == null || !m_Cam.didUpdateThisFrame) return; // 방금 다시 열었으면 다음 장면부터
+            m_GovCam++;
             var t = Now(); // 이 장면을 받은 시각
             m_LastCamT = t;
-            if (m_Tracker.Pending) { m_AsyncSkipped++; return; } // 앞 장면 관절을 기다리는 중: 이 장면은 건너뜀(동기일 때 막혀서 못 받던 장면과 같다)
+            if (m_Tracker.Pending) { m_AsyncSkipped++; m_GovSkip++; return; } // 앞 장면 관절을 기다리는 중: 이 장면은 건너뜀(동기일 때 막혀서 못 받던 장면과 같다)
             var sw = Stopwatch.StartNew();
             UpdateUpright();
             UpdateWideTiles(t);
@@ -901,6 +907,25 @@ namespace Noddsay.Motion
         double m_PendT, m_PendMainMs, m_LastCamT;
         int m_AsyncSkipped;
 
+        // 자동 성능 조절(PerformanceGovernor · PerfLevelCore): 1초마다 웹캠이 준 장면 · 관절까지 끝난 장면 · 건너뛴 장면 · 평균 지연을 넘긴다.
+        // 느리면 화면 fps 상한 · 웃음 점수 간격 · 후처리 · 그림자를 한 단계씩 줄이고, 바뀔 때마다 경기 기록에 PERF 줄을 남긴다.
+        int m_GovCam, m_GovSkip, m_GovDone;
+        double m_GovLat, m_GovAt;
+
+        void GovernorTick()
+        {
+            var now = Time.realtimeSinceStartupAsDouble;
+            var span = now - m_GovAt;
+            if (span < 1) return;
+            PerformanceGovernor.Report(now, m_GovCam, m_GovDone, m_GovSkip, m_GovDone > 0 ? m_GovLat / m_GovDone : double.NaN, span);
+            m_GovAt = now;
+            m_GovCam = m_GovSkip = m_GovDone = 0;
+            m_GovLat = 0;
+        }
+
+        void LogPerf(int before, int after, string reason) =>
+            m_Log?.Event("PERF", after + "," + before + "," + PerformanceGovernor.PowerName + "," + reason.Replace(',', ' '));
+
         // 추적기가 한 장면을 마친 뒤: 판정 · 로그 · 통계. t = 그 장면을 받은 시각, latencyMs = 받은 뒤 관절이 나올 때까지,
         // mainMs = 그중 게임(메인 스레드)이 실제로 막힌 시간(동기면 둘이 같다)
         void AfterTrack(double t, double latencyMs, double mainMs)
@@ -914,6 +939,8 @@ namespace Noddsay.Motion
             if (m_Verify != null) VerifyCompare();
 #endif
             m_PerfCam++;
+            m_GovDone++;
+            m_GovLat += latencyMs;
             m_PerfMs += mainMs;
             m_PerfMaxMs = Math.Max(m_PerfMaxMs, mainMs);
             var ar = m_Cam.height / (double)m_Cam.width;
@@ -926,7 +953,7 @@ namespace Noddsay.Motion
             Core.Process(t, m_Tracker.Seats, ar, (float)latencyMs);
             if (m_Smile != null && t >= m_NextSmile)
             {
-                m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs);
+                m_NextSmile = t + (Application.platform == RuntimePlatform.Android ? k_SmileMsAndroid : k_SmileMs) * PerformanceGovernor.SmileScale; // 느리면 드물게(자동 성능 조절)
                 m_Smile.ScoreNext(Frame, m_Tracker.Seats, FrameFlipY, Core.Gate.Verdict);
             }
             if (m_Highlight != null && m_Highlight.Recording)
@@ -1133,6 +1160,7 @@ namespace Noddsay.Motion
                 m_Core.TeamMotionDetected -= LogTeamMotion;
                 m_Core.RequestNear -= LogNear;
                 m_Core.RequestPairNear -= LogPairNear;
+                PerformanceGovernor.LevelChanged -= LogPerf;
             }
             m_Log?.Dispose();
             m_Log = null;

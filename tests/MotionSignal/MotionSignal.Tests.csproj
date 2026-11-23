@@ -47,6 +47,8 @@
     <Compile Include="RowingWindowChecks.cs" />
     <Compile Include="CameraLogLineChecks.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/CameraResolutionMemory.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Motion/Camera/PerfLevelCore.cs" />
+    <Compile Include="PerfLevelChecks.cs" />
     <Compile Include="CameraResolutionChecks.cs" />
     <Compile Include="Program.cs" />
     <None Include="../../Assets/_Project/Models/Motion/rowing-model.json" Link="rowing-model.json" CopyToOutputDirectory="PreserveNewest" />
