@@ -8,7 +8,7 @@ S15P31A206-260(API) / 261(Unity 팀명) / 262(웹). 기존 `/dev-dashboard`와 �
 - 팀명은 선택 필드다. 생략/null은 미수집이며 계정 닉네임이나 다른 경기 이름으로 채우지 않는다. 유효한 이름은 앞뒤 공백·제어문자 없이 UTF-16 길이 1~12이다. 경기 중 변경 또는 final/live 이름 불일치는 409 `SESSION_METADATA_CHANGED`다.
 - 기존 JSONB 본문에 저장하므로 새 DB 마이그레이션은 없다. SQL view `gameplay_team_results` 구조는 유지한다. 개발자 API의 `teamNames`와 CSV는 final→live 순서로 이름을 읽는다.
 - 카메라 요약은 `(user_id,event_id)`가 정확히 일치할 때만 연결한다. 시각/맵 유사성으로 연결하지 않는다. 1.0.0처럼 별도 ID로 저장된 과거 요약은 미연결 상태로 남는다.
-- 목록 행은 `cameraCollected`만 추가한다. 전체 요약은 상세 응답 `camera`에만 포함한다. 내부 집계용 `_camera`는 응답에 노출하지 않는다. DB에서도 현재 집계에 필요한 기본 필드만 투영한다.
+- 목록 행은 `cameraCollected`와 `cameraDigest`(인식 속도 `fps` · 추론 `inferMs` · 플레이어 수 `players`(잡힌 비율 0.2 이상 자리) · 독수리 팀 대기 창을 뺀 `recognized` · `timedOut` · `cancelled`, 카메라 요약이 없으면 null — 2026-11-24 경기 목록 개편)를 추가한다. 전체 요약은 상세 응답 `camera`에만 포함한다. 내부 집계용 `_camera`는 응답에 노출하지 않는다. DB에서도 현재 집계에 필요한 기본 필드만 투영한다.
 - 실시간 플레이 통계는 기존처럼 3초마다 갱신한다. 카메라 요약은 경기 종료 후 업로드되므로 진행 중 인식률로 오해하지 않도록 구분한다.
 
 ## 집계 규칙
@@ -21,6 +21,7 @@ S15P31A206-260(API) / 261(Unity 팀명) / 262(웹). 기존 `/dev-dashboard`와 �
 | motions | `(motion,target)`별 고유 경기 수 및 asked/recognized/timedOut/cancelled/trackingLostTimeouts 합; 동일 지표를 byVersion에도 제공 |
 | successRate | recognized / (recognized + timedOut); 분모 0이면 null |
 | listeningWindows | Eagle + team 요청 별도 합계. 대소문자 차이 허용. 카메라 동작 통계와 기존 상단/맵별 실시간 성공률에서 제외 |
+| slowGames | 카메라 인식이 초당 10장 미만인 경기 수(대개 노트북 배터리 모드, 2026-11-23). 웹 경기 목록의 '인식이 느렸던 경기' 카드 |
 | byVersion | clientVersion별 games, minutes; cameraFps/inferMs/gameFps는 durationMs 가중 평균; 끊김은 총 초 / 경기 수 |
 | seats.presentRatio | 자리별 durationMs 가중 평균. presentMinutes는 null 아닌 값의 가중치(분) |
 | seats.lostPerMin / flipsPerMin / sustainedBackwardPerMin | 해당 횟수 합 / 경기 시간 합(분) |

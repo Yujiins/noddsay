@@ -4197,6 +4197,18 @@ components:
         cameraCollected:
           type: boolean
           description: Camera summary exists for this exact userId/eventId pair. No time-based matching.
+        cameraDigest:
+          type: object
+          nullable: true
+          description: List rows only. Compact camera summary for the game list (null without a camera summary). Eagle team listening windows are excluded from request counts.
+          required: [fps, inferMs, players, recognized, timedOut, cancelled]
+          properties:
+            fps: {type: number, nullable: true, description: "Camera frames recognized per second (summary camera.fps)."}
+            inferMs: {type: number, nullable: true, description: "Average pose inference latency (summary perf.inferMsAvg)."}
+            players: {type: integer, minimum: 0, description: "Seats tracked in at least 20% of camera frames."}
+            recognized: {type: integer, minimum: 0}
+            timedOut: {type: integer, minimum: 0}
+            cancelled: {type: integer, minimum: 0, description: "Requests the game withdrew before their window ended (obstacle passed, request replaced, race end)."}
         camera:
           type: object
           nullable: true
@@ -4336,7 +4348,7 @@ components:
       properties:
         camera:
           type: object
-          required: [games, motions, byVersion, seats, listeningWindows]
+          required: [games, motions, byVersion, seats, listeningWindows, slowGames]
           description: Aggregates all filtered games, independent of pagination. See docs/development/camera-dashboard.md for fields and weighting. Future shadow/near/raw-latency metrics are not included.
           properties:
             games: {type: integer, minimum: 0, maximum: 5000}
@@ -4352,6 +4364,7 @@ components:
             listeningWindows:
               type: object
               description: Eagle/team counts excluded from motion success metrics; retained in raw CSVs.
+            slowGames: {type: integer, minimum: 0, maximum: 5000, description: "Games whose camera recognized fewer than 10 frames per second (usually a laptop on battery)."}
         serverTime:
           type: string
           format: date-time
