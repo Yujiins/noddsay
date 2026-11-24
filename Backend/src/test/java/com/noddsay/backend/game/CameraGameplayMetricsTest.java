@@ -3,6 +3,8 @@ package com.noddsay.backend.game;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import static org.assertj.core.api.Assertions.*;
 import static com.noddsay.backend.game.GameSupport.object;
@@ -28,11 +30,26 @@ class CameraGameplayMetricsTest {
         assertThat(motion.path("successRate").asDouble()).isEqualTo(.75);
         assertThat(motion.path("medianMs").isNull()).isTrue(); // never average the per-game medians
         assertThat(result.path("listeningWindows").path("asked").asInt()).isEqualTo(200);
+        assertThat(json.valueToTree(CameraGameplayMetrics.aggregate(List.of(summary(60,8,1.),summary(60,12,1.)))).path("slowGames").asInt()).isEqualTo(1);
         assertThat(seat.path("presentRatio").asDouble()).isEqualTo(1);
         assertThat(seat.path("presentMinutes").asDouble()).isEqualTo(1);
         assertThat(seat.path("lostPerMin").asDouble()).isEqualTo(1);
         assertThat(seat.path("forwardShare").asDouble()).isEqualTo(.5);
         assertThat(seat.path("noneShare").asDouble()).isEqualTo(.25);
+    }
+    @Test void digestCountsPlayersAndRequestsWithoutListeningWindows() {
+        var s=summary(60,12,1.);
+        ((ArrayNode)s.get("seats")).add((JsonNode)json.valueToTree(object("slot",2,"presentRatio",0.1)));
+        var d=json.valueToTree(CameraGameplayMetrics.digest(s));
+        assertThat(d.path("fps").asDouble()).isEqualTo(12);
+        assertThat(d.path("inferMs").asDouble()).isEqualTo(12);
+        assertThat(d.path("players").asInt()).isEqualTo(1); // 0.1만 잡힌 자리는 플레이어가 아님
+        assertThat(d.path("recognized").asInt()).isEqualTo(3); // 독수리 팀 대기 창(1/99)은 뺌
+        assertThat(d.path("timedOut").asInt()).isEqualTo(1);
+        assertThat(d.path("cancelled").asInt()).isEqualTo(3);
+        var empty=json.valueToTree(CameraGameplayMetrics.digest(json.valueToTree(object("seats",List.of(),"requests",List.of()))));
+        assertThat(empty.path("fps").isNull()).isTrue();
+        assertThat(empty.path("players").asInt()).isZero();
     }
     @Test void zeroDurationAndAbsentSummaryDoNotCreateMeasurements() {
         var zero=summary(0,0,null);zero.putArray("requests");

@@ -23,6 +23,25 @@ final class CameraGameplayMetrics {
         return "Eagle".equals(motion(request.path("motion").asText())) && "team".equals(request.path("target").asText());
     }
 
+    /** 경기 목록 한 줄에 붙이는 카메라 요약(개발자 대시보드 목록의 인식 속도 · 인원 · 요청 결과). 독수리 팀 대기 창은 뺀다. */
+    static Map<String,Object> digest(JsonNode summary) {
+        long players = 0, recognized = 0, timedOut = 0, cancelled = 0;
+        for (var seat : summary.path("seats")) if (seat.path("presentRatio").asDouble(0) >= PLAYER_PRESENT) players++;
+        for (var request : summary.path("requests")) {
+            if (listening(request)) continue;
+            recognized += request.path("recognized").asLong();
+            timedOut += request.path("timedOut").asLong();
+            cancelled += request.path("cancelled").asLong();
+        }
+        return object("fps", number(summary.path("camera").path("fps")), "inferMs", number(summary.path("perf").path("inferMsAvg")),
+                "players", players, "recognized", recognized, "timedOut", timedOut, "cancelled", cancelled);
+    }
+    /** 이 비율 이상 잡힌 자리만 플레이어로 센다(지나가던 사람이 잠깐 잡힌 자리는 빼려고). */
+    static final double PLAYER_PRESENT = 0.2;
+    /** 초당 인식 장면이 이보다 적으면 '느린 경기'(2026-11-23 배터리 모드 7~8장, 충전 중 12~17장). */
+    static final double SLOW_FPS = 10;
+    private static Double number(JsonNode value) { return value.isNumber() ? value.asDouble() : null; }
+
     static Map<String,Object> aggregate(List<JsonNode> summaries) {
         var versions = new TreeMap<String, Health>();
         var motions = new TreeMap<String, Motion>();
@@ -47,9 +66,10 @@ final class CameraGameplayMetrics {
             }
             if (heard) listening.games++;
         }
+        long slow = summaries.stream().filter(s -> s.path("camera").path("fps").isNumber() && s.path("camera").path("fps").asDouble() < SLOW_FPS).count();
         return object("games", summaries.size(), "motions", motions.values().stream().map(Motion::view).toList(),
                 "byVersion", versions.values().stream().map(Health::view).toList(),
-                "seats", seats.values().stream().map(Seat::view).toList(), "listeningWindows", listening.view());
+                "seats", seats.values().stream().map(Seat::view).toList(), "listeningWindows", listening.view(), "slowGames", slow);
     }
 
     static class Counts {
