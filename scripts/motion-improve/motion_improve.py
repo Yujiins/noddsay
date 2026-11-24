@@ -27,6 +27,7 @@ MOTION_IMPROVE_PC_TOKEN(서버 PC API 기계 토큰). 저장소 · 작업 폴더
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import importlib.util
 import json
@@ -51,6 +52,7 @@ APPROVAL_SCHEMA = 1
 
 DEFAULTS: dict = {
     'unity': '',                          # Unity.exe(빈 칸 = 환경 변수 UNITY_EXE → ProjectVersion.txt의 Hub 기본 경로)
+    'unityHub': '',                       # Unity Hub 실행 파일 또는 shell:AppsFolder\… (빈 칸 = 일반 설치 경로 → 스토어 앱). 배치 라이선스용
     'project': '',                        # 벤치를 돌릴 Unity 프로젝트(빈 칸 = 이 저장소). 에디터를 켜 둔 채 돌리려면 따로 둔 작업 폴더
     'updateProject': False,               # project가 이 저장소가 아닐 때 벤치 전에 origin/develop으로 맞춤
     'logDirs': ['Logs/camera-report/prod'],  # 이 저장소 기준 상대 경로 가능
@@ -271,6 +273,45 @@ def unity_locked(project: Path) -> bool:
         return True  # 에디터가 프로젝트를 열고 있으면 잠겨 있다
 
 
+HUB_STORE_APP = r'shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub'
+HUB_CLASSIC = Path(r'C:\Program Files\Unity Hub\Unity Hub.exe')
+_hub_started = False
+
+
+def process_running(image: str) -> bool:
+    out = subprocess.run(['tasklist', '/FI', f'IMAGENAME eq {image}', '/NH', '/FO', 'CSV'],
+                         capture_output=True, text=True, errors='replace').stdout
+    return f'"{image.lower()}"' in out.lower()
+
+
+def ensure_unity_hub(cfg: dict) -> None:
+    """Unity 배치는 로그인한 Unity Hub가 떠 있어야 라이선스를 받는다. Hub가 꺼져 있으면 'Access token is unavailable' →
+    'No valid Unity Editor license' → 종료 코드 198(2026-11-20 · 11-24 밤 작업이 이걸로 멈춤, 11-24 낮에 Hub를 켜니 같은 배치가 통과).
+    Hub가 안 떠 있으면 켜고 라이선스 클라이언트가 뜰 때까지 기다린다. 이 작업이 켠 Hub는 끝날 때 닫는다."""
+    global _hub_started
+    if os.name != 'nt' or _hub_started or process_running('Unity Hub.exe'):
+        return
+    hub = cfg.get('unityHub') or (str(HUB_CLASSIC) if HUB_CLASSIC.exists() else HUB_STORE_APP)
+    try:
+        subprocess.Popen(['explorer.exe', hub] if hub.lower().startswith('shell:') else [hub])
+    except OSError as e:
+        say(f'  Unity Hub를 못 켰어요({e}) — 라이선스 없이 시도해요.')
+        return
+    for _ in range(60):
+        time.sleep(1)
+        if process_running('Unity Hub.exe') and process_running('Unity.Licensing.Client.exe'):
+            break
+    time.sleep(5)  # Hub가 라이선스 클라이언트에 로그인 정보를 넘길 틈
+    _hub_started = True
+    atexit.register(stop_unity_hub)
+    say('  Unity Hub를 켰어요(배치 라이선스용, 작업이 끝나면 닫아요).')
+
+
+def stop_unity_hub() -> None:
+    if _hub_started:
+        subprocess.run(['taskkill', '/IM', 'Unity Hub.exe', '/T', '/F'], capture_output=True)
+
+
 def update_project(cfg: dict, project: Path) -> None:
     if not cfg.get('updateProject') or project == ROOT:
         return
@@ -294,6 +335,7 @@ def run_bench(cfg: dict, candidates: Path, out_dir: Path) -> dict:
         raise SystemExit(f'Unity 에디터가 이 프로젝트를 열고 있어 배치 벤치를 못 돌려요: {project}\n'
                          '  에디터를 닫거나, config.json "project"에 벤치 전용 작업 폴더(git worktree)를 두세요.')
     unity = find_unity(cfg, project)
+    ensure_unity_hub(cfg)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / 'replay.json'
     if out.exists():
@@ -321,7 +363,11 @@ def run_bench(cfg: dict, candidates: Path, out_dir: Path) -> dict:
     if done.returncode != 0 or not out.exists():
         tail = ''
         if log.exists():
-            lines = [l for l in log.read_text(encoding='utf-8', errors='replace').splitlines() if 'CameraReplayBench' in l or 'error' in l.lower()]
+            text = log.read_text(encoding='utf-8', errors='replace')
+            if 'No valid Unity Editor license' in text:
+                raise SystemExit(f'벤치 실패: Unity 라이선스를 못 받았어요(종료 코드 {done.returncode}). '
+                                 f'Unity Hub에 로그인돼 있는지 확인하세요(로그인이 풀리면 밤 작업이 못 돌아요). 로그: {log}')
+            lines = [l for l in text.splitlines() if 'CameraReplayBench' in l or 'error' in l.lower()]
             tail = '\n    '.join(lines[-8:])
         raise SystemExit(f'벤치 실패(종료 코드 {done.returncode}, {wall:.0f}초). 로그: {log}\n    {tail}')
     data = read_json(out)

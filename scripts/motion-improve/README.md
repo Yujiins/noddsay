@@ -100,7 +100,8 @@ python -I -X utf8 scripts/motion-improve/test_motion_improve.py          # 검�
 ## 설정(`Logs/motion-improve/config.json`, 없으면 기본값)
 
 [config.example.json](config.example.json)을 복사해 고친다. 주요 칸: `logDirs`(기본 `Logs/camera-report/prod`), `fixedDirs`(고정 시험지 — 날짜와 상관없이 늘 넣음), `days`(최근 며칠, 기본 14),
-`project`(벤치를 돌릴 Unity 프로젝트 — 비우면 이 저장소), `updateProject`(따로 둔 벤치 폴더면 벤치 전에 `origin/develop`으로 맞춤), `unity`(Unity.exe, 비우면 `ProjectVersion.txt`의 Hub 경로).
+`project`(벤치를 돌릴 Unity 프로젝트 — 비우면 이 저장소), `updateProject`(따로 둔 벤치 폴더면 벤치 전에 `origin/develop`으로 맞춤), `unity`(Unity.exe, 비우면 `ProjectVersion.txt`의 Hub 경로),
+`unityHub`(Unity Hub 실행 파일 또는 `shell:AppsFolder\…`, 비우면 일반 설치 경로 → 스토어 앱).
 
 ## 밤 작업 등록(Windows 작업 스케줄러)
 
@@ -118,6 +119,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/motion-improve/regis
 - MR까지 자동으로 만들려면 `-CreateMr`를 붙이고 `GITLAB_TOKEN` · `jiraKey`를 준비한다. 없으면 MR 미리 보기만 만든다.
 - 운영 로그를 받으려면 사용자 환경 변수 `NODDSAY_SSH_KEY`(키 파일 경로). 없으면 받아 둔 로그로 돈다.
 - **Unity 에디터가 이 프로젝트를 열고 있으면 배치 벤치가 못 돈다**(밤 작업이 멈추고 기록에 남김). 퇴근할 때 에디터를 닫거나, 벤치 전용 worktree를 두고 `config.json`에 `"project": "C:/…/S15P31A206-bench", "updateProject": true`.
+  만들기: `git worktree add --detach ../S15P31A206-bench origin/develop` 뒤 이 저장소 `Library`를 그 폴더로 복사하면(5.6 GB, 약 11초) 첫 벤치가 처음부터 가져오지 않는다(2026-11-24 첫 기준 벤치 157초).
+- **Unity 라이선스**: 배치 Unity는 로그인한 Unity Hub가 떠 있어야 라이선스를 받는다. Hub가 꺼져 있으면 `No valid Unity Editor license` · 종료 코드 198로 멈춘다(2026-11-20 · 11-24 새벽).
+  그래서 벤치 전에 Hub가 안 떠 있으면 밤 작업이 켜고(일반 설치 → 스토어 앱 순서, `unityHub`로 바꿈), 자기가 켠 Hub는 끝날 때 닫는다. Hub 로그인이 풀리면 그래도 실패하니 기록의 '라이선스를 못 받았어요'를 보면 Hub에 다시 로그인한다.
 - 확인 · 바로 돌리기 · 지우기: `Get-ScheduledTaskInfo -TaskName noddsay-motion-improve`, `Start-ScheduledTask -TaskName noddsay-motion-improve`, `Unregister-ScheduledTask -TaskName noddsay-motion-improve`.
 
 ## 노 젓기 모델 재학습
