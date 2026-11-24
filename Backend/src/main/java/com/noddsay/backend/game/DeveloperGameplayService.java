@@ -58,7 +58,8 @@ public class DeveloperGameplayService {
         return object("serverTime",now,"total",all.size(),"activeCount",all.stream().filter(r->Set.of("PLAYING","PAUSED").contains(r.get("state"))).count(),"games",all.subList(Math.min(offset,all.size()),Math.min(offset+limit,all.size())).stream().map(DeveloperGameplayService::publicGame).toList(),"stats",stats.values(),"camera",CameraGameplayMetrics.aggregate(all.stream().map(row->(JsonNode)row.get("_camera")).filter(Objects::nonNull).toList()));
     }
     private static Map<String,Object> publicGame(Map<String,Object> source) {
-        var result=new LinkedHashMap<>(source);result.remove("_camera");return result;
+        var result=new LinkedHashMap<>(source);var camera=(JsonNode)result.remove("_camera");
+        result.put("cameraDigest",camera==null?null:CameraGameplayMetrics.digest(camera));return result;
     }
     private static String teamName(JsonNode result,JsonNode live,int id) {
         String name=GameplayTeamNames.name(result,id);return name!=null?name:GameplayTeamNames.name(live,id);
