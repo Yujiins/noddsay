@@ -48,4 +48,4 @@ Synty (POLYGON Nature Biomes 등), AllSkyFree, Farland Skies, CGM_EgyptPack, Che
 
 ## 커밋 기록
 
-원본 저장소의 기록에서 공개할 파일만 남겨 다시 만들었습니다. 팀원의 이메일은 익명 주소로 바꿨습니다.
+원본 저장소의 기록에서 공개할 파일만 남겨 다시 만들었습니다. 팀원의 이메일은 익명 주소로 바꿨습니다. 서버 주소, 내부 협업 링크, 개인 PC 경로는 과거 커밋까지 포함해 지우거나 `example.com` 같은 예시 값으로 바꿨습니다.
