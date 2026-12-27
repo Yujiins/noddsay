@@ -1,0 +1,23 @@
+# Unity local caches and build output
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+/Artifacts/
+/MemoryCaptures/
+/Recordings/
+
+# Generated IDE files
+*.csproj
+!/tests/UnityApi/UnityApi.Tests.csproj
+!/tests/MotionSignal/MotionSignal.Tests.csproj
+*.sln
+*.slnx
+*.user
+*.pidb
+*.booproj
+*.suo
+*.userprefs

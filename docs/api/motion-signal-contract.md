@@ -13,7 +13,7 @@ Story S15P31A206-191(Epic S15P31A206-169)의 **협의용 초안**이다. Unity �
 - 게임 코드는 관절 좌표나 카메라 영상을 직접 쓰지 않고 아래 이벤트만 쓴다(인식 방식이 바뀌어도 게임 코드는 그대로 두기 위해서다).
 - 명령 모션은 **게임이 요청할 때만** 본다. 평소에는 노 젓기만 판정하고, 게임이 "누구에게 어떤 모션"을 요청하면 그 사람의 해당 모션만 판정한다. 모션끼리 헷갈리는 오인식과 노 젓기 중 모션 오인식을 없애기 위해서다.
 - **시간 판정은 게임이 한다.** 카메라는 요청한 모션을 감지한 순간을 알리고, 성공 · 실패는 게임 타이머가 정한다.
-- 이전 온라인 계약([mvp-api-contract.md](mvp-api-contract.md))의 `motion.stroke` · `motion.tracking` · `motion.gesture`와 `Assets/_Project/Scripts/Motion/StrokeEvent.cs`의 필드 이름을 이어받는다.
+- 이전 온라인 계약(mvp-api-contract.md)의 `motion.stroke` · `motion.tracking` · `motion.gesture`와 `Assets/_Project/Scripts/Motion/StrokeEvent.cs`의 필드 이름을 이어받는다.
 
 ## 2. 주고받는 방식
 
@@ -44,7 +44,7 @@ namespace Noddsay.Motion
 
 ## 3. 자리 · 팀 · 시각
 
-- `playerSlot`: **1~4**. 화면(거울) 왼쪽부터 1P~4P다([게임 설계 v1](../planning/game-design-v1.md#자리-배정)).
+- `playerSlot`: **1~4**. 화면(거울) 왼쪽부터 1P~4P다([게임 설계 v1](../planning/game-design.md#자리-배정)).
 - `team`: `Team.A`(1P · 2P), `Team.B`(3P · 4P).
 - 노 젓는 쪽은 자리로 고정이다(1P · 3P 왼쪽 노, 2P · 4P 오른쪽 노). 카메라는 쪽을 보내지 않는다.
 - `capturedAtMs`: 그 판정의 근거가 된 카메라 장면을 받은 시각(ms, `Time.realtimeSinceStartupAsDouble × 1000`). 네 명이 같은 장면에서 나오므로 **싱크(같은 팀 당긴 시각 차 0.25초)** 는 `capturedAtMs` 차이로 비교한다. 게임 프레임 시각이나 벽시계가 아니다.

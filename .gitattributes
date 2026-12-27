@@ -1,7 +1,5 @@
 .githooks/* text eol=lf
-scripts/*.sh text eol=lf
-infra/scripts/*.sh text eol=lf
-tests/*.sh text eol=lf
+*.sh text eol=lf
 
 # Keep Unity serialized assets readable in Git diffs.
 *.cs text eol=lf
@@ -9,9 +7,3 @@ tests/*.sh text eol=lf
 *.unity text eol=lf
 *.prefab text eol=lf
 *.asset text eol=lf
-
-# Synty TerrainData is binary; preserve its bytes during checkout and commit.
-Assets/Synty/PolygonNatureBiomes/PNB_Tropical_Jungle/Terrain/Terrain_Tropical_01.asset binary
-
-# Unified diff context lines intentionally contain one space on otherwise blank lines.
-docs/integration/*.patch text eol=lf -whitespace

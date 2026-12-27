@@ -1,6 +1,6 @@
 # noddsay 로컬 4인 API 계약
 
-2026-10-30 사용자 흐름과 Story 127~134의 구현 기준이다. 배포 완료를 의미하지 않는다. 상세 스키마와 예시는 [OpenAPI](openapi.yaml), Unity 연결은 [로컬 4인 안내](../development/unity-local4-api.md)를 따른다.
+2026-10-30 사용자 흐름과 Story 127~134의 구현 기준이다. 배포 완료를 의미하지 않는다. 상세 스키마와 예시는 [OpenAPI](openapi.yaml), Unity 연결은 [로컬 4인 안내](../frontend/unity-local4-api.md)를 따른다.
 
 ## 사용자 흐름과 소유권
 
@@ -11,7 +11,7 @@
 
 ## 활성 API 34개
 
-기본 경로는 `/api/v1`. 게임 API는 Bearer access token, 아래 웹 API는 쿠키·CSRF를 사용한다. [웹 연동 안내](../development/web-auth-guide.md)를 따른다.
+기본 경로는 `/api/v1`. 게임 API는 Bearer access token, 아래 웹 API는 쿠키·CSRF를 사용한다. [웹 연동 안내](../backend/web-auth-guide.md)를 따른다.
 
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@
 
 ### 웹에서 Unity 실행 인증 인계
 
-[연동 순서와 담당 경계](../development/web-unity-handoff.md)를 따른다. 실행 요청 ID만으로는 로그인할 수 없다.
+[연동 순서와 담당 경계](../frontend/web-unity-handoff.md)를 따른다. 실행 요청 ID만으로는 로그인할 수 없다.
 
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
@@ -75,7 +75,7 @@
 
 ### 모션 개선 후보 (Story 288)
 
-[상태·동시성·PC 연동 계약](../development/motion-improve-api.md). 아래 경로는 공통 `/api/v1` 접두사를 사용한다.
+[상태·동시성·PC 연동 계약](../ai/motion-improve-api.md). 아래 경로는 공통 `/api/v1` 접두사를 사용한다.
 
 | 요청 | 목적 | 인증 |
 | --- | --- | --- |
@@ -95,12 +95,12 @@
 - 응답 User: `userId`(UUID), `email`, `displayName`, `createdAt`. 팀 필드는 반환하지 않는다.
 - 표시 이름은 NFC 정규화·앞뒤 공백 제거 후 2~40 code point, 제어/format 문자 금지, 중복 허용.
 - 과도기 `teamName` 요청 별칭은 종전 2~10자 한글·영문·숫자·밑줄 형식으로만 받고 표시 이름에 저장한다. 팀 생성/조회는 없다. 두 이름을 함께 보내면 정규화 후 같아야 한다. 새 Unity DTO는 displayName만 전송한다.
-- 이메일 가입은 [인증번호 발송·확인](../development/signup-email-verification.md) 후 같은 이메일의 일회용 signupToken이 있어야 가능하다. 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
+- 이메일 가입은 [인증번호 발송·확인](../backend/signup-email-verification.md) 후 같은 이메일의 일회용 signupToken이 있어야 가능하다. 이메일 정규화 후 유일. 비밀번호는 12~128 code point이며 자르거나 공백을 제거하지 않는다. Google 전용 계정의 password_hash는 null이다.
 - 기본 Access 15분, 로그인 세션 절대 수명 7일. 무작위 opaque token을 발급하고 PostgreSQL에는 SHA-256 해시만 저장한다. Refresh 재사용 시 해당 세션 전체 폐기. 다른 로그인 세션에는 영향 없다.
 - 같은 이메일의 Google 계정을 자동 연결하지 않는다. 기존 계정 로그인 및 비밀번호 재확인으로 명시적 연결한다.
-- [비밀번호 찾기](../development/password-reset.md)는 이메일 가입 계정만 지원한다. 변경 성공 시 계정 credential version을 증가시켜 기존 웹·Access/Refresh 세션과 그 세션에서 인계된 앱 로그인을 무효화한다. Google 연결은 유지하며 자동 로그인하지 않는다.
+- [비밀번호 찾기](../backend/password-reset.md)는 이메일 가입 계정만 지원한다. 변경 성공 시 계정 credential version을 증가시켜 기존 웹·Access/Refresh 세션과 그 세션에서 인계된 앱 로그인을 무효화한다. Google 연결은 유지하며 자동 로그인하지 않는다.
 - 인증 요청은 기본 IP당 분당 60회, 본문 16 KiB. `server.forward-headers-strategy: native` 유지. 프록시는 신뢰 범위와 X-Forwarded-For 덮어쓰기를 함께 구성해야 한다.
-- Google 설정 및 실제 동의 화면 검증은 [Google 안내](../development/google-login-guide.md)를 참고한다.
+- Google 설정 및 실제 동의 화면 검증은 [Google 안내](../backend/google-login-guide.md)를 참고한다.
 
 ## 콘텐츠와 로컬 처리
 
@@ -147,7 +147,7 @@ GET /api/v1/rankings?mapId=tropical-river&limit=10
 
 - 로그인 없이 조회한다. Authorization 헤더는 읽지 않으므로 만료된 토큰을 보내도 401이 되지 않는다. 응답에 계정·이메일·userId는 넣지 않는다.
 - 대상: 요청한 맵의 **현재 활성** mapVersion·rulesVersion과 같은 경기 로그, `inputMode=CAMERA`, 완주(`completed=true`)했고 보정 후 팀명이 있는 팀, 활성 계정의 기록. 키보드·자동 테스트 경기, 미완주, 보정 대상이 아닌 팀명 없는 이전 버전 로그, 이전 맵 버전 기록, 비활성 계정 기록은 제외한다.
-- Story 279: 별도 `ranking_team_name_overrides`에서 확인된 계정·전체 경기 ID·팀 ID와 맵·완주 시간이 일치할 때만 BLG·황덕의 표시명을 보정한다. 원본 경기 JSON·해시·접수 시각은 보존한다. 정확한 대상과 검증은 [랭킹 보정 운영 기록](../development/ranking-policy.md)을 참고한다.
+- Story 279: 별도 `ranking_team_name_overrides`에서 확인된 계정·전체 경기 ID·팀 ID와 맵·완주 시간이 일치할 때만 BLG·황덕의 표시명을 보정한다. 원본 경기 JSON·해시·접수 시각은 보존한다. 정확한 대상과 검증은 [랭킹 보정 운영 기록](../backend/ranking-policy.md)을 참고한다.
 - 보정 후 팀명이 정확히 `개발자`인 팀은 항상 제외한다. 같은 계정 또는 같은 경기의 다른 팀은 독립적으로 판정한다.
 - `received_at <= 2026-11-13T00:59:57Z`(한국시간 11월 13일 09:59:57)인 팀 기록 중 `tropical-river`는 **138050ms 미만**, `desert-oasis`는 **135362ms 미만**만 제외한다. 같은 완주 기록과 기준 시각 이후 신기록은 유지하며 다른 맵에는 이 시간 기준을 적용하지 않는다. 클라이언트 시작·종료 시각은 이 조건에 사용하지 않는다.
 - **표시명 보정 → 제외 → 계정·팀명별 최고 기록 선택 → 순위·limit 적용** 순서다. 제외된 최고 기록 대신 다음 유효 기록이 집계된다.
@@ -180,4 +180,4 @@ Flyway V1~V11 이력은 변경하지 않았다. V12는 계정 표시 이름을 �
 | `POST /web/developer/members/{userId}` | 관리자만 CSRF/Origin 검증 후 개발자 부여·회수 |
 | `GET /web/developer/access-events` | 관리자만 변경 이력 조회 |
 
-초기 관리자 지정·보호 규칙은 [개발자 권한 관리](../development/developer-access.md)를 따른다.
+초기 관리자 지정·보호 규칙은 개발자 권한 관리를 따른다.

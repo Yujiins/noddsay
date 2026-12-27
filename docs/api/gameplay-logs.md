@@ -4,7 +4,7 @@ S15P31A206-125 / 221 / 222. 업적 진행도와 별개로 원본을 보존한다
 
 Story 267부터 `inputMode=CAMERA` 로그의 팀명·완주 시간은 공개 [맵별 완주 랭킹](local4-api-contract.md#맵별-완주-랭킹-story-267)에도 표시된다. 계정·이메일·userId는 공개하지 않는다.
 
-Story 279의 팀명 보정·개발 기록 제외는 공개 랭킹 조회에만 적용한다. 원본 경기 로그 및 개발자 대시보드·CSV는 변경하지 않으며, [랭킹 보정 규칙](../development/ranking-policy.md)에 따라 별도로 집계한다.
+Story 279의 팀명 보정·개발 기록 제외는 공개 랭킹 조회에만 적용한다. 원본 경기 로그 및 개발자 대시보드·CSV는 변경하지 않으며, [랭킹 보정 규칙](../backend/ranking-policy.md)에 따라 별도로 집계한다.
 
 ## 콘텐츠 등록
 
@@ -14,7 +14,7 @@ Story 279의 팀명 보정·개발 기록 제외는 공개 랭킹 조회에만 �
 아이템은 wings(4초 비행), siren(3초 기절), lightning-arrow(5초 방어 창)이며 USE는 EAGLE,
 번개 COUNTER는 HULA/SURPRISE/PATMAT/FUSION/TADA다. 날개 속도 등 자세한 값은 경기별 rules에 저장한다.
 
-`python scripts/generate-game-content.py --check`로 원본/등록 파일의 차이를 검사한다.
+`python frontend/scripts/generate-game-content.py --check`로 원본/등록 파일의 차이를 검사한다.
 이미 적용한 V23을 수정하지 않는다. 다음 콘텐츠 변경은 버전을 올리고 새 마이그레이션에서 maps/items와
 `gameplay_content_versions`에 버전 정보를 추가한다. 과거 버전을 삭제하지 않아 오프라인 로그 재시도를 받는다.
 Unity는 배포에 포함된 `Resources/gameplay-content.json`과 Stage/GameRules의 서버 ID를 사용한다.
@@ -67,14 +67,14 @@ SELECT * FROM noddsay.gameplay_collision_timeline WHERE event_id='<경기 UUID>'
 ```
 
 ```powershell
-python -m pip install -r scripts/gameplay-requirements.txt
+python -m pip install -r backend/scripts/gameplay-requirements.txt
 $env:PGHOST='127.0.0.1'
 $env:PGPORT='5432'
 $env:PGDATABASE='noddsay'
 $env:PGUSER='조회 권한이 있는 DB 계정'
 # PGPASSWORD는 로컬 보안 환경에서 설정한다. 명령줄·저장소에 비밀번호를 넣지 않는다.
-python scripts/export-gameplay-csv.py --output ./Artifacts/gameplay-export
-python scripts/export-gameplay-csv.py --output ./Artifacts/one-game --event-id '경기 UUID' --stats-mode ALL
+python backend/scripts/export-gameplay-csv.py --output ./Artifacts/gameplay-export
+python backend/scripts/export-gameplay-csv.py --output ./Artifacts/one-game --event-id '경기 UUID' --stats-mode ALL
 ```
 
 리모트 DB는 기존 SSH 터널 등 승인된 개발자 접속 경로를 이용한다. 위 명령은 연결된 DB를 읽기 전용 트랜잭션으로 조회한다.
@@ -107,15 +107,6 @@ NODDSAY_REVIEW_STAGE(Stage01_River 또는 Stage02_Desert)를 프로세스 환경
 아이템 인벤토리와 임시 벽/바위는 재현 가능한 테스트 fixture이고 입력 모드는 AUTOMATED_TEST다.
 `Artifacts/Gameplay222/<맵>/`에 화면·전송 전 기대 JSON·검증 상태를 남긴다. 실제 카메라 4인 플레이 검증과 구분한다.
 
-Unity 종료 후 같은 PG* 환경에서 `python scripts/verify-gameplay-review.py`를 실행하면
-두 맵의 정상 종료/중단 기록을 DB 원본 JSON 및 CSV 8종과 대조한다. 결과는
-`Artifacts/Gameplay222/verified-csv/verification.json`과 경기 UUID별 폴더에 남는다.
-
-응답 유실 검증은 별도 로컬 서버 `python scripts/gameplay-review-proxy.py`(127.0.0.1:18082)를 띄우고
-NODDSAY_REVIEW_API=http://127.0.0.1:18082/api/v1, NODDSAY_REVIEW_MODE=RESILIENCE로 같은 Unity 진입점을 실행한다.
-이 모드는 2초 일시정지 후 중단하며, 프록시는 DB에 이미 저장된 최초 영수증을 503으로 바꾼다.
-디스크 보존→재전송→duplicate 영수증→파일 제거를 확인한다. 프록시는 로컬 18081 서버만 연결하고
-토큰·요청 본문은 기록하지 않는다. 결과는 `Artifacts/Gameplay222/Resilience/`에 남긴다.
 # 실시간 개발자 대시보드
 
-자리별 젓기·동작 요청과 웹 CSV는 [개발자 대시보드 안내](../development/developer-dashboard.md)를 참고한다. 기존 불변 경기 결과 API와 함께 같은 경기 ID로 연결한다.
+자리별 젓기·동작 요청과 웹 CSV는 개발자 대시보드 안내를 참고한다. 기존 불변 경기 결과 API와 함께 같은 경기 ID로 연결한다.

@@ -4349,7 +4349,7 @@ components:
         camera:
           type: object
           required: [games, motions, byVersion, seats, listeningWindows, slowGames]
-          description: Aggregates all filtered games, independent of pagination. See docs/development/camera-dashboard.md for fields and weighting. Future shadow/near/raw-latency metrics are not included.
+          description: Aggregates all filtered games, independent of pagination. See docs/api/camera-logs.md for the collected fields. Future shadow/near/raw-latency metrics are not included.
           properties:
             games: {type: integer, minimum: 0, maximum: 5000}
             motions:

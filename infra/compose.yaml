@@ -22,7 +22,7 @@ services:
       timeout: 3s
       retries: 12
   api:
-    build: ../Backend
+    build: ../backend
     container_name: ${COMPOSE_PROJECT_NAME:-noddsay}-api
     restart: unless-stopped
     environment:
@@ -48,7 +48,7 @@ services:
       WEB_UNVERIFIED_REQUESTS_PER_MINUTE: ${WEB_UNVERIFIED_REQUESTS_PER_MINUTE:-120}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      # Website sign-in (docs/development/web-auth-guide.md). The site and the API share this origin.
+      # Website sign-in (docs/backend/web-auth-guide.md). The site and the API share this origin.
       WEB_ORIGIN: ${WEB_ORIGIN:-https://noddsay.example.com}
       WEB_SECURE_COOKIE: ${WEB_SECURE_COOKIE:-true}
       GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}

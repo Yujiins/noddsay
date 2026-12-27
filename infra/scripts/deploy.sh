@@ -3,7 +3,7 @@
 # The production clone (/srv/noddsay) follows master with the defaults; the test clone sets DEPLOY_BRANCH,
 # COMPOSE_PROJECT_NAME, API_PORT and DB_PORT in its infra/.env. The last commit that passed readiness is kept in
 # $HOME/.<project>-deployed, so a failed deploy is retried on the next run even though the clone already moved.
-# Rebuilds only when Backend or infra changed since that commit.
+# Rebuilds only when backend or infra changed since that commit.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -48,9 +48,9 @@ main() {
         echo "$(date -Is) deploy skip: already at $target"
         return 0
     fi
-    if [ -n "$deployed" ] && git diff --quiet "$deployed" "$target" -- Backend infra; then
+    if [ -n "$deployed" ] && git diff --quiet "$deployed" "$target" -- backend infra; then
         echo "$target" > "$state"
-        echo "$(date -Is) deploy skip: $deployed -> $target has no Backend or infra change"
+        echo "$(date -Is) deploy skip: $deployed -> $target has no backend or infra change"
         return 0
     fi
 
