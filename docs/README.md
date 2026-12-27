@@ -4,6 +4,8 @@
 
 문서 속 `Assets/...` 경로는 `frontend/`를 기준으로 합니다. 개발 중 작성한 문서라 이슈 번호와 당시 날짜가 남아 있습니다.
 
+팀원별 작업 기록: [정유진](contribution-yujin.md)
+
 ## planning
 
 | 문서 | 내용 |

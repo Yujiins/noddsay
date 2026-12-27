@@ -45,7 +45,17 @@ flowchart LR
 | 결과 화면과 우승 연출 | [NodleihiVictoryStage.cs](frontend/Assets/_Project/Scripts/UI/Nodleihi/NodleihiVictoryStage.cs), [ResultTeamMediaView.cs](frontend/Assets/_Project/Scripts/UI/Nodleihi/ResultTeamMediaView.cs) |
 | 맵별 랭킹 화면 | [RankingBoardView.cs](frontend/Assets/_Project/Scripts/UI/Nodleihi/Widgets/RankingBoardView.cs) |
 
-담당 커밋은 작성자 `YUJIN`, `정유진`으로 확인할 수 있습니다. 팀 프로젝트라 일부 파일에는 다른 팀원의 작업도 함께 들어 있습니다.
+![정유진 기간별 완료 스토리 포인트](docs/images/jira-yujin.png)
+
+Jira 담당 이슈 44개를 모두 완료했고 Merge Request 49개가 병합되었습니다. 자세한 내용은 [작업 기록](docs/contribution-yujin.md)에 정리했습니다. 담당 커밋은 작성자 `YUJIN`, `정유진`으로 확인할 수 있습니다. 팀 프로젝트라 일부 파일에는 다른 팀원의 작업도 함께 들어 있습니다.
+
+## 팀 협업
+
+Jira에서 이슈 304개를 관리하며 일주일 단위 스프린트를 5번 진행했습니다. 스프린트마다 작업량을 스토리 포인트로 계획하고, Merge Request 리뷰를 거쳐 코드를 합쳤습니다.
+
+![팀 스프린트별 계획과 완료 스토리 포인트](docs/images/jira-team-velocity.png)
+
+협업 규칙: [Git 컨벤션](docs/planning/git-convention.md) · [Jira 컨벤션](docs/planning/jira-convention.md)
 
 ## 기술 스택
 
